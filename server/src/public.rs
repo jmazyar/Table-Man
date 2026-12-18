@@ -50,6 +50,8 @@ async fn restaurant(State(st): State<St>, P(slug): P<String>) -> ApiResult {
     let mut object = profile(&row)?;
     object.insert("menu".into(), json!(menu::items(&mut c, id, &slug).await?));
     object.insert("opening_hours".into(), reservations::opening_hours(&mut c, id).await?);
+    // Whether guests can be promised confirmation emails.
+    object.insert("email_enabled".into(), json!(st.mailer.enabled()));
     Ok(Json(Value::Object(object)))
 }
 

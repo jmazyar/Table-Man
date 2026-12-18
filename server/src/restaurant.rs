@@ -21,7 +21,7 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled";
 
 const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
 
@@ -35,10 +35,11 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
-    for column in ["delivery_enabled", "accept_cash", "accept_card"] {
+    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled"] {
         object.insert(column.into(), json!(row.flag(column)?));
     }
     object.insert("hero_image_url".into(), json!(hero));
+    object.insert("reservation_duration".into(), json!(row.int("reservation_duration_minutes")?));
     Ok(object)
 }
 
@@ -64,6 +65,7 @@ async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
     object.insert("id".into(), json!(row.int("id")?));
     object.insert("slug".into(), json!(row.text("slug")?));
     object.insert("role".into(), json!(user.role.id()));
+    object.insert("email_enabled".into(), json!(st.mailer.enabled()));
     match user.staff_id {
         Some(staff_id) => {
             let staff = sqlx::query("SELECT name,email FROM staff WHERE id=$1").bind(staff_id).fetch_optional(&mut *c).await?.ok_or_else(|| not_found("Not found"))?;
@@ -94,6 +96,10 @@ struct Settings {
     accept_cash: Option<bool>,
     #[serde(default, deserialize_with = "de::flag")]
     accept_card: Option<bool>,
+    #[serde(default, deserialize_with = "de::flag")]
+    ordering_enabled: Option<bool>,
+    #[serde(default, deserialize_with = "de::flag")]
+    reservations_enabled: Option<bool>,
     selected_providers: Option<Vec<Option<String>>>,
 }
 
@@ -168,6 +174,12 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     }
     if let Some(value) = s.accept_card {
         sql.push(", accept_card=").arg(value);
+    }
+    if let Some(value) = s.ordering_enabled {
+        sql.push(", ordering_enabled=").arg(value);
+    }
+    if let Some(value) = s.reservations_enabled {
+        sql.push(", reservations_enabled=").arg(value);
     }
     sql.push(" WHERE id=").arg(owner);
     sql.query().execute(&mut *tx).await?;

@@ -15,14 +15,21 @@ import GuestDesign from './GuestDesign';
 import Settings from './Settings';
 import Staff from './Staff';
 import Account from './Account';
+import Manage, {SetupChecklist} from './Manage';
 
 const rank = {owner: 0, manager: 1, staff: 2};
-/** [id, label, minimum role] */
-const TABS = [
-  ['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['service', 'Service', 'staff'],
-  ['reservations', 'Reservations', 'staff'], ['orders', 'Orders', 'staff'], ['menu', 'Menu', 'staff'],
-  ['tables', 'Links & QR', 'manager'], ['reports', 'Reports', 'manager'], ['design', 'Guest page', 'manager'],
-  ['settings', 'Settings', 'manager'], ['staff', 'Team', 'owner'], ['account', 'Account', 'staff'],
+/** The screens used during service: always one tap away. [id, label, minimum role] */
+const SERVICE = [['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['orders', 'Orders', 'staff'], ['reservations', 'Bookings', 'staff']];
+/** Everything else, as tiles under "More". [id, label, minimum role, description] */
+const MANAGE = [
+  ['service', 'Table requests', 'staff', 'Water, help and bill requests from guests at their tables.'],
+  ['menu', 'Menu', 'staff', 'Dishes, prices and photos. Mark dishes sold out.'],
+  ['tables', 'Links & QR', 'manager', 'Table QR codes, your guest link and connecting tablets.'],
+  ['reports', 'Reports', 'manager', 'Sales, best sellers, bookings and spreadsheet export.'],
+  ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
+  ['settings', 'Settings', 'manager', 'Restaurant details, what guests can do, opening hours.'],
+  ['staff', 'Team', 'owner', 'Sign-ins for managers and staff.'],
+  ['account', 'Account', 'staff', 'Your password.'],
 ];
 export const can = (me, role) => rank[me.role] <= rank[role];
 
@@ -45,8 +52,10 @@ export default function Dashboard({logout, onTokenChange}) {
 }
 
 function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
-  const tabs = TABS.filter(([, , role]) => can(me, role));
-  const fromHash = () => tabs.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
+  const service = SERVICE.filter(([, , role]) => can(me, role));
+  const manage = MANAGE.filter(([, , role]) => can(me, role));
+  const ids = [...service, ...manage].map(([id]) => id).concat('manage');
+  const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
   const [active, setActive] = useState(fromHash);
   const [alerts, setAlerts] = useState(alertsEnabled);
   const live = useLive();
@@ -56,13 +65,15 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     return () => window.removeEventListener('hashchange', update);
   }, [me.role]);
   const badges = {
+    floor: live.requests.length,
     kitchen: live.orders.filter(o => o.status === 'new').length,
-    service: live.requests.length,
   };
+  const inManage = active === 'manage' || manage.some(([id]) => id === active);
   async function toggleAlerts() { await setAlertsEnabled(!alerts); setAlerts(!alerts); }
 
   const views = {
-    floor: <Floor restaurant={me}/>,
+    floor: <>{can(me, 'manager') && <SetupChecklist me={me} compact/>}<Floor restaurant={me}/></>,
+    manage: <Manage me={me} pages={manage}/>,
     kitchen: <Kitchen/>,
     service: <Service/>,
     reservations: <Reservations restaurant={me}/>,
@@ -89,11 +100,13 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
       </div>
     </div>
     <nav className="dashboard-nav" aria-label="Restaurant management">
-      {tabs.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'page' : undefined}>
+      {service.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'page' : undefined}>
         {label}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}
       </a>)}
+      <a href="#manage" aria-current={inManage ? 'page' : undefined}>More</a>
     </nav>
     {live.error && <p role="alert">{live.error}</p>}
+    {active !== 'manage' && inManage && <a className="back-link" href="#manage">← More</a>}
     {views[active]}
   </>;
 }

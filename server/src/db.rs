@@ -12,7 +12,8 @@ use crate::{error::*, util::iso};
 
 pub type Conn = AnyConnection;
 
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql"))];
+/// Numbered schema changes, applied in order. Add new ones at the end; never edit an applied one.
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql"))];
 
 pub async fn connect(url: &str) -> Result<AnyPool, Box<dyn std::error::Error>> {
     sqlx::any::install_default_drivers();
@@ -133,7 +134,7 @@ enum Kind {
 /// Column naming conventions: `*_at` are times, `*_id`, `*_count`, `*_number` and `*_total` are
 /// numbers, `items` is JSON, and a few known yes/no and number columns are listed here.
 fn kind(name: &str) -> Kind {
-    const FLAGS: [&str; 5] = ["available", "delivery_enabled", "accept_cash", "accept_card", "auto_confirm"];
+    const FLAGS: [&str; 7] = ["available", "delivery_enabled", "accept_cash", "accept_card", "auto_confirm", "ordering_enabled", "reservations_enabled"];
     const INTS: [&str; 8] = ["id", "total", "price", "position", "party_size", "weekday", "capacity", "token_version"];
     if name.ends_with("_at") {
         Kind::Time
@@ -239,6 +240,9 @@ mod tests {
         assert!(sqlite.contains("INTEGER PRIMARY KEY AUTOINCREMENT"));
         assert!(postgres.contains("BYTEA"));
         assert_eq!(sqlite.split(';').count(), postgres.split(';').count());
+        for (_, migration) in &MIGRATIONS[1..] {
+            assert!(!render(migration, true).contains('{') && !render(migration, false).contains('{'));
+        }
     }
 
     #[test]

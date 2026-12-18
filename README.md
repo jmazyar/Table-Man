@@ -18,7 +18,9 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Book a table from the available times, see the booking's status and cancel it online.
 
 **For the restaurant**
-- Tables view with status, open bills and settling the bill by cash, card or other method.
+- Made for a tablet at the counter: four large service buttons (Tables, Kitchen, Orders, Bookings), everything else under More, and a checklist that walks a new restaurant to its first service.
+- Turn guest ordering, online booking and delivery on or off; with ordering off, the guest page is a menu to read.
+- Tables view with status, waiting table requests, open bills, quick dish search when adding to a bill, and settling the bill by cash, card or other method.
 - Kitchen board by stage with late-ticket highlighting, a full-screen kitchen display, and sound and browser alerts for new orders and requests.
 - Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff.
 - Menu editing with photos, ordering and availability.
@@ -54,7 +56,7 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
 
 1. Download the program for your computer from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) (Windows, macOS or Linux).
 2. Start it. On macOS and Linux, allow it to run first (`chmod +x tableman`); Windows and macOS show a one-time warning because the program is not signed.
-3. Open http://localhost:8080 and create a restaurant. The program's window, and the dashboard's **Links & QR** tab, show the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
+3. Open http://localhost:8080 and create a restaurant. The program's window, and the dashboard's **More → Links & QR** page, show the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 
 Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. If the program sits somewhere it cannot write, such as Program Files, it uses the system's app-data folder instead and says so when it starts.
 
@@ -62,7 +64,7 @@ Useful addresses:
 
 - `/?owner=1` opens the dashboard or sign-in.
 - `/?kitchen=1` opens the full-screen kitchen display for a screen in the kitchen.
-- `/r/<slug>` is the guest page. The dashboard's "Links & QR" tab shows the links and prints table QR codes.
+- `/r/<slug>` is the guest page. The dashboard's **More → Links & QR** page shows the links and prints table QR codes.
 
 Table QR codes and links use the computer's network address (or `PUBLIC_URL` when set), even when the dashboard is opened as `localhost`. The in-page camera scanner needs HTTPS or localhost; phone cameras can scan the printed codes directly.
 

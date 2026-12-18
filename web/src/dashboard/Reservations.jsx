@@ -34,11 +34,17 @@ export default function Reservations({restaurant}) {
     if (group) group.items.push(r); else groups.push({day, items: [r]});
   });
   const pending = (list.data || []).filter(r => r.status === 'pending').length;
+  // Bookings at the same table whose seating times overlap. Availability counts seats, not tables,
+  // so staff decide which table suits a party; this flags double assignments.
+  const length = (restaurant.reservation_duration || 90) * 60000;
+  const holding = (list.data || []).filter(r => r.table_number && ['pending', 'confirmed', 'seated'].includes(r.status));
+  const clashes = r => holding.filter(o => o.id !== r.id && o.table_number === r.table_number
+    && Math.abs(new Date(o.starts_at) - new Date(r.starts_at)) < length);
 
   return <section>
     <div className="sectionhead">
       <div><p className="eyebrow">GUEST REQUESTS</p><h2>Reservations</h2>
-        <p>{scope === 'upcoming' ? `${pending} waiting for a decision. Guests who gave an email address are notified when you confirm or decline.` : 'Past reservations, newest first.'}</p></div>
+        <p>{scope === 'upcoming' ? `${pending} waiting for a decision. ${restaurant.email_enabled ? 'Guests who gave an email address are notified when you confirm or decline.' : 'Email is not set up, so guests are not notified: call or message them when you confirm or decline.'}` : 'Past reservations, newest first.'}</p></div>
       <div className="inline-controls">
         <div className="segmented" role="group" aria-label="Show">
           {['upcoming', 'past'].map(s => <button key={s} className={scope === s ? '' : 'secondary'} aria-pressed={scope === s} onClick={() => setScope(s)}>{s === 'upcoming' ? 'Upcoming' : 'Past'}</button>)}
@@ -69,6 +75,8 @@ export default function Reservations({restaurant}) {
             <strong>{time(r.starts_at)} · {r.guest_name} · {r.party_size} {r.party_size === 1 ? 'guest' : 'guests'}</strong>
             <p>{r.contact.includes('@') ? <a href={`mailto:${r.contact}`}>{r.contact}</a> : <a href={`tel:${r.contact}`}>{r.contact}</a>}</p>
             {r.note && <p>Note: {r.note}</p>}
+            {['pending', 'confirmed', 'seated'].includes(r.status) && r.table_number && clashes(r).map(o =>
+              <p key={o.id} className="clash" role="status">Table {r.table_number} is also booked at {time(o.starts_at)} for {o.guest_name}.</p>)}
           </div>
           <div className="order-controls">
             <select aria-label="Table" value={r.table_number || ''} disabled={busy} onChange={e => update(r.id, e.target.value ? {table_number: Number(e.target.value)} : {clear_table: true})}>

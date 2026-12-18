@@ -9,14 +9,14 @@ This guide follows a restaurant from setup to the end of an evening. You can try
 
 ## Set up your restaurant
 
-Sign in and open the dashboard. Do these once, in order:
+Sign in and open the dashboard. The four buttons along the top (**Tables**, **Kitchen**, **Orders**, **Bookings**) are for service. Everything else is under **More**, together with a **Ready for service** checklist that ticks itself off as you go. Do these once, in order:
 
-1. **Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Turn on **restaurant delivery** if you deliver yourself. Add your Google review link if you want guests to see a "Review us on Google" button.
-2. **Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
+1. **More → Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Under **What guests can do on your guest page**, choose whether guests may order from their phone, book a table online and ask for delivery. Turn off what you don't offer; guests then just see your menu, or no booking form. Add your Google review link if you want guests to see a "Review us on Google" button.
+2. **More → Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
 3. **Menu.** Add your dishes with a category (such as Starters, Mains, Drinks), price, description, allergens and an optional photo. Use the arrows to set the order guests see.
 4. **Guest page.** Choose a colour style, a welcome message and an optional title photo. Click **View guest page** to see it as guests will.
-5. **Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
-6. **Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
+5. **More → Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
+6. **More → Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
 
 ### Who can do what
 
@@ -54,7 +54,7 @@ Click **Turn on sound alerts** at the top of the dashboard to hear a chime for e
 
 ### Service requests
 
-Guests at a table can ask for **assistance**, **water** or **the bill** from their phone. Requests appear under **Service** and as a dot on the table. Mark them done when handled.
+Guests at a table can ask for **assistance**, **water** or **the bill** from their phone. Requests appear at the top of the **Tables** screen and as a dot on the table. The full list is under **More → Table requests**. Mark them done when handled.
 
 ### Orders
 
@@ -77,13 +77,13 @@ From your restaurant link (without a table), guests choose **eat in**, **takeawa
 
 TableMan does not take card payments online. Guests pay at the table or counter as usual, and staff record the payment.
 
-## Reservations
+## Bookings
 
 ![A guest booking a table](screenshots/guest-booking.png)
 
 Guests open the **Reservations** part of your guest page, choose the party size and date, and see the free times. A time is offered only when the whole booking fits within opening hours and enough seats are free.
 
-New requests appear under **Reservations** in the dashboard as **pending**, unless automatic confirmation is on. Click **Confirm** or **Decline** on a pending request. The status list on each booking also marks it **seated** when the guests arrive, **no-show** if they don't come, or **cancelled**. Assign a table to a booking so it shows on the Tables screen.
+New requests appear under **Bookings** in the dashboard as **pending**, unless automatic confirmation is on. Click **Confirm** or **Decline** on a pending request. The status list on each booking also marks it **seated** when the guests arrive, **no-show** if they don't come, or **cancelled**. Assign a table to a booking so it shows on the Tables screen. Bookings for the same table that overlap are marked, because the seat count alone does not stop two parties getting one table.
 
 Use **Add a booking** for bookings taken by phone or in person. These are saved as confirmed.
 

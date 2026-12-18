@@ -44,6 +44,8 @@ function RestaurantSettings({me, reload}) {
     d.delivery_enabled = d.delivery_enabled === 'on';
     d.accept_cash = d.accept_cash === 'on';
     d.accept_card = d.accept_card === 'on';
+    d.ordering_enabled = d.ordering_enabled === 'on';
+    d.reservations_enabled = d.reservations_enabled === 'on';
     if (listed) d.selected_providers = selected;
     run(async () => { await api('/me', send('PUT', d)); await reload(); }, 'Settings saved.');
   }
@@ -64,7 +66,15 @@ function RestaurantSettings({me, reload}) {
       <label className="delivery-toggle"><input name="accept_card" type="checkbox" defaultChecked={me.accept_card}/> Card in person</label>
       <p>Guests pay the restaurant directly. Staff record payment on the Tables or Orders tab.</p>
     </fieldset>
-    <label className="delivery-toggle"><input name="delivery_enabled" type="checkbox" defaultChecked={me.delivery_enabled}/> Offer restaurant-managed delivery</label>
+    <fieldset className="payment-settings">
+      <legend>What guests can do on your guest page</legend>
+      <label className="delivery-toggle"><input name="ordering_enabled" type="checkbox" defaultChecked={me.ordering_enabled}/> Order food from their phone</label>
+      <label className="delivery-toggle"><input name="reservations_enabled" type="checkbox" defaultChecked={me.reservations_enabled}/> Book a table online</label>
+      <label className="delivery-toggle"><input name="delivery_enabled" type="checkbox" defaultChecked={me.delivery_enabled}/> Order restaurant-managed delivery</label>
+      <p>Switch off what you don't use. Guests still see your menu, and staff can still take orders and phone bookings.</p>
+    </fieldset>
+    <details className="provider-details">
+    <summary>Payment and delivery services (optional)</summary>
     <fieldset className="payment-settings provider-settings">
       <legend>Payment and delivery services</legend>
       <p>Record the providers your restaurant works with. They are saved as preferences; TableMan does not send orders or payments to them.</p>
@@ -84,6 +94,7 @@ function RestaurantSettings({me, reload}) {
       })}
       <small>Provider eligibility and local delivery coverage depend on the provider and your location.</small>
     </fieldset>
+    </details>
     <label>Google review link <span className="optional">(optional)</span><input name="google_review_url" type="url" maxLength="2048" defaultValue={me.google_review_url || ''} placeholder="https://g.page/..."/></label>
     <p>Add your Google review link to show a review button on your guest page.</p>
     <p role="status">{message}</p>

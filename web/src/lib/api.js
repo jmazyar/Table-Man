@@ -27,7 +27,11 @@ export async function api(path, options = {}) {
     window.dispatchEvent(new CustomEvent('tableman:unauthorized'));
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(data.detail || (response.status >= 500 ? 'The server is unavailable. Please try again.' : 'Please check the form'));
+  if (!response.ok) {
+    const error = Error(data.detail || (response.status >= 500 ? 'The server is unavailable. Please try again.' : 'Please check the form'));
+    error.status = response.status; // absent when the request never reached the server
+    throw error;
+  }
   return data;
 }
 

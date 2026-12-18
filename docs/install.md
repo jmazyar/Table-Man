@@ -62,17 +62,17 @@ chmod +x tableman-linux-x64
 
 The browser opens by itself; if it doesn't, go to **[http://localhost:8080](http://localhost:8080)** on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
 
-Then open **Settings** in the dashboard and set the number of tables, your currency, opening hours and seats for reservations. The [user guide](guide.md) explains each screen.
+Then follow the **Ready for service** checklist under **More** in the dashboard. It starts with **Settings**, where you set the number of tables, your currency, opening hours and seats for reservations. The [user guide](guide.md) explains each screen.
 
 ## 4. Connect tablets, phones and the kitchen screen
 
 Other devices use the computer's network address instead of `localhost`. TableMan finds it for you:
 
 - The TableMan window shows it when it starts: `On tablets and phones on the same network, open http://192.168.1.20:8080`.
-- In the dashboard, the **Links & QR** tab shows the same address in large type with a QR code.
+- In the dashboard, **More → Links & QR** shows the same address in large type with a QR code.
 - Devices that support it can also use the name **http://tableman.local:8080**, which never changes. It works on iPhones, iPads, Macs, Windows computers and most Linux computers. Many Android phones and tablets don't support these names: use the QR code or the number address there.
 
-On each tablet or phone, connect to the same Wi-Fi, then **scan that QR code with the camera**, or type the address into the browser. Sign in with your account, or with a team account you create under **Team**. Each waiter only does this once: after adding TableMan to the home screen (below), it opens with one tap.
+On each tablet or phone, connect to the same Wi-Fi, then **scan that QR code with the camera**, or type the address into the browser. Sign in with your account, or with a team account you create under **More → Team**. Each waiter only does this once: after adding TableMan to the home screen (below), it opens with one tap.
 
 Tips:
 
@@ -82,7 +82,7 @@ Tips:
 
 ## 5. Print the table QR codes
 
-Go to **Links & QR** and click **Print all codes**. The codes contain the computer's network address, so they work on guests' phones even when you print them from the TableMan computer itself. Put each code on its table. Guests scan it with their phone camera to see the menu, order and call staff.
+Go to **More → Links & QR** and click **Print all codes**. The codes contain the computer's network address, so they work on guests' phones even when you print them from the TableMan computer itself. Put each code on its table. Guests scan it with their phone camera to see the menu, order and call staff.
 
 ### Guest Wi-Fi
 
@@ -209,5 +209,5 @@ Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true
 | `tableman.local` doesn't open | The device may not support `.local` names (common on Android), or another TableMan already uses the name. Use the number address or QR code, or set a different `LOCAL_NAME`. |
 | The window says "No network address found" | The computer is not connected to a network. Connect it to your Wi-Fi or router and start TableMan again. |
 | QR codes stopped working | The computer's address changed. Reserve its address in the router, then print the codes again. |
-| Forgot a password | Click **Forgot password** on the sign-in page. Without email settings, the reset link appears in the TableMan window. The owner can also set a new password for team members under **Team**. |
+| Forgot a password | Click **Forgot password** on the sign-in page. Without email settings, the reset link appears in the TableMan window. The owner can also set a new password for team members under **More → Team**. |
 | "This page can't be reached" on the computer itself | Check that the TableMan window is open and says it is running. |

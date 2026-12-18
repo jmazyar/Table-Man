@@ -3,6 +3,7 @@ import {api, send} from '../lib/api';
 import {countItems, money, summarizeItems, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import {useLive} from './live';
+import Service from './Service';
 
 const statuses = ['available', 'occupied', 'reserved', 'cleaning'];
 
@@ -21,6 +22,7 @@ export default function Floor({restaurant}) {
       <div><p className="eyebrow">DINING ROOM</p><h2>Tables</h2><p>Select a table to change its status, take an order or settle the bill.</p></div>
       <button className="secondary" onClick={refresh}>Refresh</button>
     </div>
+    <Service compact/>
     {tables.error && <p role="alert">{tables.error}</p>}
     {!tables.data ? <p role="status">Loading tables…</p> : <div className="floor-grid">
       {tables.data.map(table => <button key={table.table_number} className={`floor-table floor-${table.status} ${selected === table.table_number ? 'selected' : ''}`}
@@ -43,9 +45,17 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
   const number = table.table_number;
   const [cart, setCart] = useState([]);
   const [note, setNote] = useState('');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
   const {busy, message, run} = useAction();
   const bill = useResource(`/tables/${number}/bill`, {poll: 15000});
-  const items = menu.filter(item => item.available);
+  const available = menu.filter(item => item.available);
+  const categoryOf = item => item.category?.trim() || 'Other';
+  const categories = [...new Set(available.map(categoryOf))];
+  // Search wins over the category filter, so staff can type a dish name from any category.
+  const q = query.trim().toLowerCase();
+  const items = q ? available.filter(item => `${item.name} ${item.category}`.toLowerCase().includes(q))
+    : category ? available.filter(item => categoryOf(item) === category) : available;
   const total = cart.reduce((sum, id) => sum + (menu.find(item => item.id === id)?.price || 0), 0);
 
   const changeStatus = status => run(async () => { await api(`/tables/${number}`, send('PUT', {status})); await onChange(); });
@@ -74,12 +84,19 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
       <div>
         <h3>Take an order</h3>
         <p>Select dishes to send them to the kitchen for this table.</p>
+        {available.length > 8 && <div className="floor-filters">
+          <input type="search" aria-label="Search dishes" placeholder="Search dishes" value={query} onChange={e => setQuery(e.target.value)}/>
+          {categories.length > 1 && <div className="segmented" role="group" aria-label="Category">
+            {['', ...categories].map(c => <button type="button" key={c || 'all'} className={category === c && !q ? '' : 'secondary'}
+              aria-pressed={category === c && !q} onClick={() => { setCategory(c); setQuery(''); }}>{c || 'All'}</button>)}
+          </div>}
+        </div>}
         <div className="floor-menu">
           {items.map(item => <button key={item.id} className="secondary" disabled={busy || cart.length >= 100} onClick={() => setCart([...cart, item.id])}>
             <span>{item.name}</span><strong>{money(item.price, restaurant.currency)}</strong>
           </button>)}
         </div>
-        {!items.length && <p>No available menu items.</p>}
+        {!items.length && <p>{q ? `No dishes match “${query}”.` : 'No available menu items.'}</p>}
         {cart.length > 0 && <div className="floor-cart">
           {countItems(cart).map(({id, count}) => <div key={id}><span>{count} × {menu.find(entry => entry.id === id)?.name || 'Unavailable item'}</span>
             <button className="text" disabled={busy} onClick={() => remove(id)}>Remove one</button></div>)}

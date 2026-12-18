@@ -105,7 +105,7 @@ function seed() {
       id: 1, name: 'Demo Bistro', email: 'owner@demo-bistro.example', slug: SLUG, tables_count: 8, currency: 'EUR',
       delivery_enabled: true, google_review_url: null, country_code: 'DE', accept_cash: true, accept_card: true,
       hero_color: '#355e43', hero_message: 'Make yourself at home. Good food is just a few taps away.', hero_style: 'garden',
-      timezone: localZone(), duration: 90, capacity: null, auto_confirm: false,
+      timezone: localZone(), duration: 90, capacity: null, auto_confirm: false, ordering_enabled: true, reservations_enabled: true,
     },
     providers: {DE: ['stripe']},
     hours, menu, orders, reservations,
@@ -146,9 +146,10 @@ const r = () => db.restaurant;
 
 function profile() {
   const {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
-    delivery_enabled, accept_cash, accept_card} = r();
+    delivery_enabled, accept_cash, accept_card, ordering_enabled = true, reservations_enabled = true} = r();
   return {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
-    delivery_enabled, accept_cash, accept_card, hero_image_url: photos.hero || null};
+    delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled,
+    hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false};
 }
 
 const menuItems = () => [...db.menu].sort((a, b) => a.position - b.position || a.id - b.id)
@@ -383,7 +384,7 @@ const routes = [
     Object.assign(r(), {name, tables_count: tables});
     if (body.google_review_url !== undefined) r().google_review_url = review;
     if (body.country_code !== undefined) r().country_code = body.country_code || null;
-    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card']) if (body[key] !== undefined) r()[key] = body[key];
+    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled']) if (body[key] !== undefined) r()[key] = body[key];
     return OK;
   }],
   ['DELETE', /^\/me$/, () => { throw bad('The demo restaurant cannot be deleted. Use "Reset demo" at the top to start over.'); }],
@@ -584,7 +585,11 @@ const routes = [
   ['GET', /^\/reports\/orders\.csv$/, (m, body, query) => csv(query)],
 
   ['GET', /^\/public\/([^/]+)$/, m => { checkSlug(m[1]); return {...profile(), menu: menuItems(), opening_hours: hoursView()}; }],
-  ['POST', /^\/public\/([^/]+)\/orders$/, (m, body) => { checkSlug(m[1]); return placeOrder(body, 'guest'); }],
+  ['POST', /^\/public\/([^/]+)\/orders$/, (m, body) => {
+    checkSlug(m[1]);
+    if (r().ordering_enabled === false) throw bad('This restaurant does not take orders online. Please order with a member of staff.');
+    return placeOrder(body, 'guest');
+  }],
   ['GET', /^\/public\/([^/]+)\/orders\/([^/]+)$/, m => {
     checkSlug(m[1]);
     const o = db.orders.find(order => order.public_token === m[2]);
@@ -619,6 +624,7 @@ const routes = [
   }],
   ['POST', /^\/public\/([^/]+)\/reservations$/, (m, body) => {
     checkSlug(m[1]);
+    if (r().reservations_enabled === false) throw bad('This restaurant does not take reservations online. Please call the restaurant.');
     const booking = validBooking(body);
     if (booking.start <= Date.now()) throw bad('Choose a future date and time');
     if (booking.start > Date.now() + 180 * DAY) throw bad('Reservations open up to 180 days ahead');

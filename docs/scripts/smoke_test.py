@@ -99,12 +99,24 @@ def main():
     cake = call("POST", "/menu", {"name": "Cake", "price": 400, "category": "Desserts"}, token=token)["id"]
     call("POST", f"/menu/{cake}/move", {"direction": "up"}, token=token)
     check([i["id"] for i in call("GET", "/menu", token=token)] == [soup, cake, steak], "menu reordered")
-    menu = call("GET", f"/public/{slug}")["menu"]
+    public = call("GET", f"/public/{slug}")
+    check(public["email_enabled"] is False and public["reservation_duration"] == 90, "email status and seating time are public")
+    menu = public["menu"]
     photo_url = next(i["photo_url"] for i in menu if i["id"] == steak)
     check(photo_url and photo_url.startswith(f"/api/public/{slug}/menu/"), "photo url")
     check(urllib.request.urlopen(BASE + photo_url).read()[:4] == b"\x89PNG", "photo served")
     call("DELETE", f"/menu/{steak}/photo", token=token)
     call("PUT", f"/menu/{cake}/availability", {"available": False}, token=token)
+
+    # Switching off guest ordering and online reservations
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "ordering_enabled": False, "reservations_enabled": False}, token=token)
+    switched = call("GET", f"/public/{slug}")
+    check(switched["ordering_enabled"] is False and switched["reservations_enabled"] is False, "switches are public")
+    call("POST", f"/public/{slug}/orders", {"items": [soup]}, expect=400)
+    call("POST", f"/public/{slug}/reservations", {"guest_name": "Off", "contact": "off@example.com", "party_size": 2,
+                                                 "starts_at": "2099-06-01T19:00:00Z"}, expect=400)
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "ordering_enabled": True, "reservations_enabled": True}, token=token)
+    check(call("GET", f"/public/{slug}")["ordering_enabled"] is True, "ordering switched back on")
 
     # Guest orders and tracking
     call("POST", f"/public/{slug}/orders", {"items": [cake]}, expect=400)  # sold out

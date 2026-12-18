@@ -310,6 +310,11 @@ impl Mailer {
         Self { transport, from: cfg.mail_from.clone() }
     }
 
+    /// Whether emails are really sent, rather than written to the log.
+    pub fn enabled(&self) -> bool {
+        self.transport.is_some()
+    }
+
     pub fn send(&self, to: &str, subject: &str, text: String) {
         let to = to.trim();
         if to.is_empty() {

@@ -130,7 +130,7 @@ fn when(start: DateTime<Utc>, zone: Tz) -> String {
 // Database helpers
 
 const RESTAURANT: &str = "SELECT id,name,email,slug,tables_count,timezone,reservation_duration_minutes,reservation_capacity,\
-    reservation_auto_confirm FROM owners";
+    reservation_auto_confirm,reservations_enabled FROM owners";
 
 async fn restaurant_by_slug(c: &mut Conn, slug: &str) -> Result<AnyRow, ApiError> {
     let row = sqlx::query(&format!("{RESTAURANT} WHERE slug=$1")).bind(slug).fetch_optional(&mut *c).await?;
@@ -289,6 +289,9 @@ pub async fn request(st: &St, slug: &str, body: BookingRequest) -> ApiResult {
     let _guard = st.lock.lock().await;
     let mut c = st.db.acquire().await?;
     let restaurant = restaurant_by_slug(&mut c, slug).await?;
+    if !restaurant.flag("reservations_enabled")? {
+        return Err(bad("This restaurant does not take reservations online. Please call the restaurant."));
+    }
     let rules = rules(&mut c, &restaurant).await?;
     let owner = restaurant.int("id")?;
     let now = Utc::now();

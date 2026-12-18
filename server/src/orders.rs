@@ -57,11 +57,14 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
 
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
-    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card FROM owners WHERE id=$1")
+    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled FROM owners WHERE id=$1")
         .bind(restaurant_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| not_found("Restaurant not found"))?;
+    if source == "guest" && !restaurant.flag("ordering_enabled")? {
+        return Err(bad("This restaurant does not take orders online. Please order with a member of staff."));
+    }
     if let Some(table) = order.table_number {
         if table > restaurant.int("tables_count")? {
             return Err(not_found("Table not found"));

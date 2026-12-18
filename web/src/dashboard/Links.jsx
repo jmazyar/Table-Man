@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import QRCard, {printCodes, tableCodeImage} from '../components/QRCard';
 import {dashboardUrl, isLocalAddress, restaurantUrl} from '../lib/format';
+import {markSetup} from './Manage';
 
 function ShareLink({label, url, copyLabel, viewLabel, onMessage}) {
   return <div className="card share-link">
@@ -35,6 +36,7 @@ export default function Links({restaurant, network}) {
   // Opened as localhost without a network address: links would point to this computer only.
   const local = isLocalAddress() && !network?.address;
   async function printAll() {
+    markSetup(restaurant, 'qr');
     const codes = await Promise.all(Array.from({length: restaurant.tables_count}, async (_, i) =>
       ({label: `${restaurant.name} · Table ${i + 1}`, image: await tableCodeImage(restaurant.slug, i + 1)})));
     printCodes(`${restaurant.name} table codes`, codes);

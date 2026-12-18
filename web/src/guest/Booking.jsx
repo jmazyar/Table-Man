@@ -85,7 +85,9 @@ export default function Booking({slug, restaurant, reservationToken}) {
         <label>Email or phone<input name="contact" minLength="3" maxLength="200" required autoComplete="email"/></label>
       </div>
       <label>Note <span className="optional">(optional)</span><input name="note" maxLength="500" placeholder="e.g. high chair, birthday, allergy"/></label>
-      <small>With an email address you receive a confirmation and a link to manage your booking.</small>
+      <small>{restaurant.email_enabled
+        ? 'With an email address you receive a confirmation and a link to manage your booking.'
+        : 'The restaurant confirms your booking by phone or email. You can also follow its status on this page, on this device.'}</small>
       <button disabled={hasHours && !slot}>Request table</button>
       <p role="status">{message}</p>
     </form>
@@ -108,10 +110,16 @@ function MyReservations({slug, stored, setStored}) {
   const [message, setMessage] = useState('');
   const tokens = stored.map(r => r.token).join();
   async function load() {
+    // null: the restaurant says the booking does not exist. undefined: no answer, so keep it.
     const results = await Promise.all(stored.map(r => api(`/public/${encodeURIComponent(slug)}/reservations/${encodeURIComponent(r.token)}`)
-      .then(data => [r.token, data]).catch(() => [r.token, null])));
-    setItems(Object.fromEntries(results));
-    const gone = results.filter(([token, data]) => data === null || new Date(data.starts_at) < new Date(Date.now() - 864e5)).map(([token]) => token);
+      .then(data => [r.token, data]).catch(error => [r.token, error.status === 404 ? null : undefined])));
+    setItems(previous => {
+      const next = {...previous};
+      results.forEach(([token, data]) => { if (data !== undefined) next[token] = data; });
+      return next;
+    });
+    if (results.some(([, data]) => data === undefined)) setMessage("Can't reach the restaurant right now. Your bookings are kept; reload the page to check again.");
+    const gone = results.filter(([, data]) => data === null || (data && new Date(data.starts_at) < new Date(Date.now() - 864e5))).map(([token]) => token);
     if (gone.length) setStored(previous => previous.filter(r => !gone.includes(r.token)));
   }
   useEffect(() => { if (stored.length) load(); }, [tokens]);

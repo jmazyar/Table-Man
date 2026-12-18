@@ -48,16 +48,16 @@ export default function GuestPage({slug, initialTable, reservationToken}) {
       <div><p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p></div>
       <div className="guest-hero-mark" aria-hidden="true">✳</div>
     </div>
-    <nav className="guest-tabs" aria-label="Guest page">
-      <a href="#guest-menu" aria-current={tab === 'order' ? 'page' : undefined}>Order food</a>
+    {restaurant.reservations_enabled && <nav className="guest-tabs" aria-label="Guest page">
+      <a href="#guest-menu" aria-current={tab === 'order' ? 'page' : undefined}>{restaurant.ordering_enabled ? 'Order food' : 'Menu'}</a>
       <a href="#book" aria-current={tab === 'book' ? 'page' : undefined}>Reservations</a>
-    </nav>
+    </nav>}
     <div className="guest-actions guest-quick-actions">
       {restaurant.google_review_url && <a className="button-link review-link" href={restaurant.google_review_url} target="_blank" rel="noopener noreferrer">Review us on Google</a>}
       {table === null && <button className="secondary" onClick={() => setScanner(true)}>Scan table QR</button>}
     </div>
-    <div hidden={tab !== 'order'}><OrderView slug={slug} restaurant={restaurant} table={table}/></div>
-    <div hidden={tab !== 'book'}><Booking slug={slug} restaurant={restaurant} reservationToken={reservationToken}/></div>
+    <div hidden={tab !== 'order' && restaurant.reservations_enabled}><OrderView slug={slug} restaurant={restaurant} table={table}/></div>
+    {restaurant.reservations_enabled && <div hidden={tab !== 'book'}><Booking slug={slug} restaurant={restaurant} reservationToken={reservationToken}/></div>}
     {scanner && <Suspense fallback={<div className="modal-backdrop"><p role="status" className="scanner-panel">Starting camera…</p></div>}><Scanner slug={slug} onClose={() => setScanner(false)}/></Suspense>}
   </div>;
 }
@@ -74,6 +74,8 @@ function OrderView({slug, restaurant, table}) {
   const [stored, setStored] = useStoredList(`tableman_orders_${slug}`);
   const pending = useRef(false);
   const currency = restaurant.currency;
+  // With guest ordering off, the page shows the menu and table service only.
+  const ordering = restaurant.ordering_enabled;
   const typeLabel = table !== null ? `Table ${table}` : ({delivery: 'Delivery', eat_in: 'Eat in', takeaway: 'Takeaway'})[fulfillment];
 
   const visible = useMemo(() => {
@@ -115,7 +117,7 @@ function OrderView({slug, restaurant, table}) {
 
   return <>
     <MyOrders slug={slug} stored={stored} setStored={setStored}/>
-    {table === null && <section className="fulfillment">
+    {ordering && table === null && <section className="fulfillment">
       <p className="eyebrow">YOUR ORDER</p>
       <h2>How would you like your order?</h2>
       <div className="card fulfillment-options">
@@ -155,10 +157,10 @@ function OrderView({slug, restaurant, table}) {
                   <strong>{money(item.price, currency)}</strong>
                   {!item.available && <p>Currently unavailable</p>}
                 </div>
-                <div className="quantity">
+                {ordering && <div className="quantity">
                   {inCart > 0 && <><button className="add-button" aria-label={`Remove one ${item.name}`} onClick={() => removeOne(item.id)}>−</button><span aria-label={`${inCart} in order`}>{inCart}</span></>}
                   <button className="add-button" disabled={!item.available || cart.length >= 100} aria-label={`Add ${item.name}`} onClick={() => add(item.id)}>+</button>
-                </div>
+                </div>}
               </div>;
             })}</div>
           </section>)}
@@ -173,7 +175,7 @@ function OrderView({slug, restaurant, table}) {
       </div>
       <p role="status">{serviceMessage}</p>
     </section>}
-    {(restaurant.accept_cash || restaurant.accept_card) && <section className="payment-preference">
+    {ordering && (restaurant.accept_cash || restaurant.accept_card) && <section className="payment-preference">
       <p className="eyebrow">PAYMENT</p>
       <h2>How will you pay?</h2>
       <div className="card fulfillment-options">
@@ -182,7 +184,7 @@ function OrderView({slug, restaurant, table}) {
         <p>Pay the restaurant directly when you receive your order.</p>
       </div>
     </section>}
-    <div className="card checkout">
+    {ordering && <div className="card checkout">
       <div className="checkout-summary">
         <strong>Your order</strong>
         <p>{cart.length} {cart.length === 1 ? 'item' : 'items'} · {money(total, currency)}</p>
@@ -201,6 +203,7 @@ function OrderView({slug, restaurant, table}) {
       <span className="table-pill">{typeLabel}</span>
       <button disabled={!cart.length} onClick={order}>Place order</button>
       <button className="text" disabled={!cart.length} onClick={() => setCart([])}>Clear</button>
-    </div>
+    </div>}
+    {!ordering && <p className="card">To order, please ask a member of staff.</p>}
   </>;
 }

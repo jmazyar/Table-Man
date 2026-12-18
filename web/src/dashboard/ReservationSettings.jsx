@@ -53,6 +53,7 @@ export default function ReservationSettings() {
       <label>Seats for reservations<input type="number" min="1" max="5000" value={form.capacity} placeholder={`${form.default_capacity} (4 per table)`} onChange={e => set({capacity: e.target.value})}/></label>
     </div>
     <label className="delivery-toggle"><input type="checkbox" checked={form.auto_confirm} onChange={e => set({auto_confirm: e.target.checked})}/> Confirm available bookings automatically</label>
+    <small>Availability counts seats, not individual tables: a large party may fit the seat count but not one table. Leave automatic confirmation off to check each request yourself.</small>
     <fieldset className="payment-settings hours">
       <legend>Opening hours</legend>
       {weekdays.map((name, index) => {
