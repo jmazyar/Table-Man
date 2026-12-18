@@ -79,10 +79,17 @@ impl Config {
             .or_else(|| dirs::data_dir().map(|dir| dir.join("TableMan")))
             .unwrap_or_else(|| PathBuf::from("data"));
         fs::create_dir_all(&data_dir).map_err(|e| format!("Cannot create the data folder {}: {e}", data_dir.display()))?;
-        let database_url = var("DATABASE_URL").unwrap_or_else(|| {
-            let file = data_dir.join("tableman.db").display().to_string().replace('\\', "/");
-            format!("sqlite://{file}?mode=rwc")
-        });
+        let data_dir = std::path::absolute(&data_dir).unwrap_or(data_dir);
+        let database_url = match var("DATABASE_URL") {
+            Some(url) => url,
+            None => {
+                // A full path does not survive the database URL on Windows ("C:" is read as a host
+                // name, and spaces in user names get encoded), so TableMan works inside the data
+                // folder and opens the file by its name alone.
+                env::set_current_dir(&data_dir).map_err(|e| format!("Cannot open the data folder {}: {e}", data_dir.display()))?;
+                "sqlite:tableman.db?mode=rwc".to_string()
+            }
+        };
         let jwt_secret = match var("JWT_SECRET") {
             Some(secret) if secret.len() < 32 => return Err("JWT_SECRET must be at least 32 bytes".into()),
             Some(secret) => {

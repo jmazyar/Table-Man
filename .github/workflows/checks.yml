@@ -127,3 +127,62 @@ jobs:
           git -c user.name="$ACTOR" -c user.email="$ACTOR_ID+$ACTOR@users.noreply.github.com" \
             commit -m "Update screenshots"
           git push
+
+  # Runs the Windows program the way a restaurant would: default data folder in %APPDATA%,
+  # no settings. Catches Windows-only problems such as file paths with drive letters.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
+      RATE_LIMIT_PER_MINUTE: "500"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the web app
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - name: Build the program
+        working-directory: server
+        shell: bash
+        run: |
+          mkdir -p ../.cache
+          cargo build --release 2>&1 | tee ../.cache/cargo.log || { python ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: End-to-end tests on Windows
+        shell: pwsh
+        run: |
+          $server = Start-Process -FilePath server\target\release\tableman.exe -PassThru -NoNewWindow `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\windows.log" -RedirectStandardError "$env:RUNNER_TEMP\windows-errors.log"
+          $ready = $false
+          foreach ($i in 1..60) {
+            try { Invoke-RestMethod http://localhost:8080/api/health | Out-Null; $ready = $true; break } catch { Start-Sleep -Seconds 1 }
+          }
+          if (-not $ready) { Write-Error "TableMan did not start"; exit 1 }
+          if (-not (Test-Path "$env:APPDATA\TableMan\tableman.db")) { Write-Error "No database in %APPDATA%\TableMan"; exit 1 }
+          python docs/scripts/smoke_test.py http://localhost:8080
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Stop-Process -Id $server.Id
+
+      - name: Server logs
+        if: failure()
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\windows*.log" -Tail 200 -ErrorAction SilentlyContinue
+

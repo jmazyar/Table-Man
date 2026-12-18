@@ -86,6 +86,7 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 | `JWT_SECRET` | Signs sign-in tokens. Without it, a random secret is created once and kept in the data folder. |
 | `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Empty means this computer's network address, found automatically. Set it with Docker, or for a domain name. |
 | `LOCAL_NAME` | Name announced on the network, so devices can open `http://tableman.local:8080` (default `tableman`; `off` to turn it off). |
+| `OPEN_BROWSER` | `false` stops TableMan opening the dashboard in the browser when started from a desktop. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | SMTP server for email. Without `MAIL_HOST`, emails are written to the program's log, which is where password reset links appear on a local installation. |
 | `RATE_LIMIT_PER_MINUTE` | Sign-in, registration and reset requests per client address per minute (default 30; guest submissions get four times this). |
 | `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Real-IP`. |

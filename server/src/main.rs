@@ -19,7 +19,7 @@ mod tables;
 mod util;
 mod web;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{io::IsTerminal, net::SocketAddr, sync::Arc};
 
 use axum::{extract::DefaultBodyLimit, middleware, Router};
 use tower_http::compression::CompressionLayer;
@@ -43,7 +43,29 @@ async fn main() {
     tracing_subscriber::fmt().with_target(false).init();
     if let Err(error) = run().await {
         tracing::error!("{error}");
+        // A double-clicked program's window closes when it exits: keep it open so the message can be read.
+        if std::io::stdin().is_terminal() {
+            eprintln!("TableMan could not start. Press Enter to close this window.");
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
         std::process::exit(1);
+    }
+}
+
+/// Opens the dashboard in the browser when TableMan was started by hand on a desktop computer.
+fn open_browser(url: &str) {
+    if !std::io::stdin().is_terminal() || std::env::var("OPEN_BROWSER").is_ok_and(|v| v == "false") {
+        return;
+    }
+    let result = if cfg!(windows) {
+        std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else {
+        return;
+    };
+    if result.is_err() {
+        tracing::info!("Open {url} in your browser.");
     }
 }
 
@@ -85,6 +107,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
         None => tracing::info!("No network address found: other devices cannot reach TableMan yet."),
     }
+    tracing::info!("Keep this window open while you use TableMan. Close it, or press Ctrl+C, to stop.");
+    open_browser(&format!("http://localhost:{}/?owner=1", state.cfg.port));
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await?;
     if let Some(announcement) = announcement {
         announcement.stop();

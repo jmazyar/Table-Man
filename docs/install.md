@@ -38,7 +38,9 @@ Move the file somewhere permanent, for example a `TableMan` folder in your Docum
 2. Windows may say it protected your PC, because the program is not from the Microsoft Store. Click **More info**, then **Run anyway**.
 3. When Windows Firewall asks, allow access on **private networks**. Tablets and phones cannot reach TableMan without this.
 
-A black window opens and says `TableMan is running`, followed by the address for tablets and phones. Keep it open (you can minimise it). Closing it stops TableMan.
+A black window opens and says `TableMan is running`, followed by the address for tablets and phones, and your browser opens the dashboard. Keep the window open (you can minimise it). Closing it stops TableMan.
+
+If Windows shows nothing at all, check for a notification that **Smart App Control** or your antivirus blocked the program, and allow it there.
 
 ### Mac
 
@@ -47,7 +49,7 @@ A black window opens and says `TableMan is running`, followed by the address for
 3. In Finder, Control-click the file and choose **Open**, then **Open** again. macOS asks once, because the program is not from the App Store.
 4. If the Mac asks whether TableMan may accept incoming network connections, click **Allow**.
 
-A Terminal window opens and says `TableMan is running`. Keep it open.
+A Terminal window opens and says `TableMan is running`, and your browser opens the dashboard. Keep the window open.
 
 ### Linux
 
@@ -58,7 +60,7 @@ chmod +x tableman-linux-x64
 
 ## 3. Create your restaurant
 
-On the same computer, open a browser and go to **[http://localhost:8080](http://localhost:8080)**. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
+The browser opens by itself; if it doesn't, go to **[http://localhost:8080](http://localhost:8080)** on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
 
 Then open **Settings** in the dashboard and set the number of tables, your currency, opening hours and seats for reservations. The [user guide](guide.md) explains each screen.
 
@@ -143,6 +145,7 @@ export PUBLIC_URL=http://192.168.1.20:8080
 | `PORT` | The port in the address (default `8080`). Change it if another program already uses 8080. |
 | `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Leave it out to use this computer's network address, found automatically. |
 | `LOCAL_NAME` | The network name, default `tableman` for `http://tableman.local:8080`. Give each copy its own name if two run on one network, such as `cafe-rosa`. `off` turns it off. |
+| `OPEN_BROWSER` | Set to `false` to stop TableMan opening the browser when it starts. |
 | `DATA_DIR` | A different data folder, for example on another drive. |
 | `DATABASE_URL` | Use PostgreSQL instead of the built-in database (see below). |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your email provider's SMTP settings, for password resets and reservation emails. |
@@ -204,7 +207,7 @@ Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true
 
 | Problem | What to do |
 | --- | --- |
-| The window closes right away, or says the address is in use | Another program uses port 8080. Set `PORT=8081` and use `:8081` in the address. |
+| The window says "TableMan could not start" | Read the message above it. "Cannot listen" means another program uses port 8080: set `PORT=8081` and use `:8081` in the address. Otherwise the message names the folder or setting at fault. |
 | Tablets show "can't connect" | Check the address and `:8080`, that the device is on the same Wi-Fi, and that the firewall allows TableMan (Windows: Settings → Privacy & security → Windows Security → Firewall → **Allow an app through firewall**). |
 | Guests can't open the QR code | Their phone must be on a Wi-Fi network that can reach the TableMan computer (see [Guest Wi-Fi](#guest-wi-fi)). |
 | `tableman.local` doesn't open | The device may not support `.local` names (common on Android), or another TableMan already uses the name. Use the number address or QR code, or set a different `LOCAL_NAME`. |
