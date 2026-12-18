@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {countItems, money, summarizeItems, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
@@ -65,7 +66,7 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
     await Promise.all([onChange(), bill.reload()]);
     return result;
   }, 'Order sent to the kitchen.');
-  const settle = method => confirm(`Record payment by ${method} for table ${number} and mark it for cleaning?`) && run(async () => {
+  const settle = async method => await ask(`Record payment by ${method} for table ${number} and mark it for cleaning?`, {action: 'Settle bill'}) && run(async () => {
     await api(`/tables/${number}/settle`, send('POST', {payment_method: method}));
     await Promise.all([onChange(), bill.reload()]);
   }, 'Bill settled. The table is marked for cleaning.');

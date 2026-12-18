@@ -3,25 +3,34 @@ import QRCode from 'qrcode';
 import {restaurantUrl} from '../lib/format';
 
 /** Opens a print window with one or more labelled QR images. */
+/** Prints the codes from this page (no pop-up window, so it also works inside the TableMan app). */
 export function printCodes(title, codes) {
-  const w = window.open('', '_blank');
-  if (!w) return;
-  w.document.title = title;
-  const style = w.document.createElement('style');
-  style.textContent = 'body{font-family:sans-serif;display:flex;flex-wrap:wrap;gap:24px;justify-content:center}figure{margin:0;padding:18px;border:1px dashed #999;text-align:center;break-inside:avoid}figcaption{font-size:20px;font-weight:700;margin-bottom:8px}img{width:220px;height:220px}';
-  w.document.head.append(style);
+  document.getElementById('print-area')?.remove();
+  const area = document.createElement('div');
+  area.id = 'print-area';
+  const heading = document.createElement('h1');
+  heading.textContent = title;
+  area.append(heading);
   let pending = codes.length;
+  const ready = () => {
+    const cleanup = () => { area.remove(); document.title = previousTitle; window.removeEventListener('afterprint', cleanup); };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  };
+  const previousTitle = document.title;
+  document.title = title;
   codes.forEach(code => {
-    const figure = w.document.createElement('figure');
-    const caption = w.document.createElement('figcaption');
+    const figure = document.createElement('figure');
+    const caption = document.createElement('figcaption');
     caption.textContent = code.label;
-    const img = w.document.createElement('img');
+    const img = document.createElement('img');
     img.alt = code.label;
-    img.onload = () => { pending -= 1; if (pending === 0) w.print(); };
+    img.onload = img.onerror = () => { pending -= 1; if (pending === 0) ready(); };
     img.src = code.image;
     figure.append(caption, img);
-    w.document.body.append(figure);
+    area.append(figure);
   });
+  document.body.append(area);
 }
 
 export async function tableCodeImage(slug, table) {

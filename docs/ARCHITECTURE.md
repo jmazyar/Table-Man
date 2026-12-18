@@ -1,11 +1,12 @@
 # How TableMan works
 
-TableMan is one program. It serves the React web app and the API from the same address, and stores its data in a single SQLite file, or in PostgreSQL for larger setups. Restaurant owners and their team open it in a browser to run the dining room, the kitchen, reservations and the menu. Guests use a restaurant-specific page to browse the menu, order, call staff to their table, follow their order and book a table.
+TableMan is one program. It serves the React web app and the API from the same address, and stores its data in a single SQLite file, or in PostgreSQL for larger setups. On the computer that runs it, a small control panel window shows its status, the address for tablets and the data folder. Restaurant owners and their team open the web app in a browser to run the dining room, the kitchen, reservations and the menu. Guests use a restaurant-specific page to browse the menu, order, call staff to their table, follow their order and book a table.
 
 ```mermaid
 flowchart LR
     Owner[Owner, managers and staff] --> Browser[Browser on computer, tablet or phone]
     Guest[Restaurant guest] --> Browser
+    Panel[Control panel window\non the server computer] --- App
     Browser -->|HTTP on port 8080| App[tableman program\nweb app + API]
     App --> DB[(SQLite file in the data folder\nor PostgreSQL)]
     App -.->|optional SMTP| Mail[Mail server]
@@ -15,7 +16,7 @@ flowchart LR
 
 - The program is written in Rust (`axum` web framework, `sqlx` database access). The built web app (`web/dist`) is embedded in the program at build time, so one file is all a restaurant needs.
 - Requests under `/api/` go to the API. Every other path returns a file of the web app, or `index.html` for app routes such as `/r/<slug>`. Hashed files under `assets/` are cached for a year; everything else is revalidated.
-- Every response carries security headers (Content Security Policy, frame denial, `nosniff`, referrer policy). Responses are gzip-compressed and request bodies are limited to 6 MB.
+- Every response carries security headers (Content Security Policy, frame denial, `nosniff`, referrer policy). Responses are gzip-compressed and request bodies are limited to 6 MB (512 MB for restoring a backup).
 - Other devices on the same network open the computer's address, for example `http://192.168.1.20:8080`. The program finds that address at startup and logs it, announces `tableman.local` with multicast DNS for devices that support `.local` names (Apple devices, Windows, most Linux; often not Android), and `GET /api/network` gives it to the dashboard (or `PUBLIC_URL` when set). The dashboard then uses it for table QR codes and links even when it was opened as `localhost`, and shows it with a QR code for staff devices. Each signed-in request also records the device's address and browser in memory (not this computer's own requests), so `GET /api/network` can list, to managers, the devices seen in the last 15 minutes.
 - The program stops cleanly on Ctrl+C or a stop signal from the system or Docker.
 
@@ -43,7 +44,9 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 
 | File | Responsibility |
 | --- | --- |
-| `main.rs` | Startup, shared state, routing and middleware. |
+| `main.rs` | Startup, shared state, routing, middleware and the log (console and `tableman.log` in the data folder). With the control panel, the server runs on a background thread. |
+| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build and Docker leave the feature out. |
+| `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". |
 | `config.rs` | Environment settings, data folder, the stored secret and the computer's network address. |
 | `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number. |
 | `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |

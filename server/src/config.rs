@@ -135,7 +135,7 @@ impl Config {
 /// its data move and back up together. When that folder cannot be created or written, because the
 /// program is in a protected place such as Program Files, the user's application data folder is used.
 fn default_data_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = env::current_exe().ok().and_then(|exe| exe.parent().map(|parent| parent.join("tableman-data"))) {
+    if let Some(dir) = beside_program() {
         if fs::create_dir_all(&dir).is_ok() && writable(&dir) {
             return Ok(dir);
         }
@@ -144,6 +144,25 @@ fn default_data_dir() -> Result<PathBuf, String> {
     let dir = dirs::data_dir().map(|base| base.join("TableMan")).unwrap_or_else(|| PathBuf::from("tableman-data"));
     fs::create_dir_all(&dir).map_err(|e| format!("Cannot create the data folder {}: {e}", dir.display()))?;
     Ok(dir)
+}
+
+/// The "tableman-data" folder next to the program. For the Mac app that is next to TableMan.app,
+/// not inside it, so replacing the app with a new version keeps the data.
+fn beside_program() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let mut folder = exe.parent()?;
+    if folder.ends_with("Contents/MacOS") {
+        folder = folder.parent()?.parent()?.parent()?;
+    }
+    Some(folder.join("tableman-data"))
+}
+
+impl Config {
+    /// Where the data folder is, or would be, for showing it when TableMan could not start.
+    #[allow(dead_code)]
+    pub fn data_dir_hint() -> Option<PathBuf> {
+        var("DATA_DIR").map(PathBuf::from).or_else(beside_program)
+    }
 }
 
 fn writable(dir: &Path) -> bool {

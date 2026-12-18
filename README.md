@@ -2,6 +2,13 @@
 
 TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
 
+[![Latest release](https://img.shields.io/github/v/release/jmazyar/Table-Man?label=latest%20release&logo=github&sort=semver)](https://github.com/jmazyar/Table-Man/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/jmazyar/Table-Man/total?logo=github)](https://github.com/jmazyar/Table-Man/releases)
+[![Checks](https://github.com/jmazyar/Table-Man/actions/workflows/checks.yml/badge.svg)](https://github.com/jmazyar/Table-Man/actions/workflows/checks.yml)
+[![Built with Rust](https://img.shields.io/badge/built%20with-Rust-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Built with FLTK](https://img.shields.io/badge/built%20with-FLTK-2379F4)](https://www.fltk.org)
+[![Web app: React](https://img.shields.io/badge/web%20app-React-149ECA?logo=react&logoColor=white)](https://react.dev)
+
 <p align="center">
   <a href="https://jmazyar.github.io/Table-Man/"><kbd>&nbsp;🌐&nbsp;Website&nbsp;</kbd></a>&nbsp;
   <a href="https://jmazyar.github.io/Table-Man/demo/"><kbd>&nbsp;▶&nbsp;Try&nbsp;the&nbsp;demo&nbsp;</kbd></a>&nbsp;
@@ -56,8 +63,8 @@ TableMan is one program. It serves the dashboard and the guest pages, and keeps 
 The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers each step in detail, including connecting tablets, printing QR codes, email, backups and updates.
 
 1. Download the program for your computer from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) (Windows, macOS or Linux).
-2. Start it. On macOS and Linux, allow it to run first (`chmod +x tableman`); Windows and macOS show a one-time warning because the program is not signed.
-3. Open http://localhost:8080 and create a restaurant. The program's window, and the dashboard's **More → Links & QR** page, show the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
+2. Put it in a folder of its own and start it: nothing is installed, and the data stays in a `tableman-data` folder next to it. Windows and macOS show a one-time warning because the program is not signed; on Linux, mark it as a program first (`chmod +x tableman-linux-x64`).
+3. The TableMan window shows that it is running, the address and QR code for tablets and phones, connected devices, and the data folder and daily backups. Click **Open dashboard** and create a restaurant. The dashboard's **More → Links & QR** page shows the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 
 Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. If the program sits somewhere it cannot write, such as Program Files, it uses the system's app-data folder instead and says so when it starts.
 

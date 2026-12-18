@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {useAction, useResource} from '../lib/hooks';
 
@@ -17,8 +18,9 @@ export default function Staff() {
     const values = Object.fromEntries(new FormData(form));
     act(async () => { await api('/staff', send('POST', values)); form.reset(); }, `${values.name} can now sign in with ${values.email}.`);
   }
-  function resetPassword(member) {
-    const password = prompt(`New password for ${member.name} (at least 8 characters). They will be signed out everywhere.`);
+  async function resetPassword(member) {
+    const password = await ask(`New password for ${member.name} (at least 8 characters). They will be signed out everywhere.`,
+      {action: 'Change password', input: {type: 'text', label: 'New password', minLength: 8, maxLength: 72}});
     if (password) act(() => api(`/staff/${member.id}/password`, send('PUT', {password})), 'Password changed. Share it with them privately.');
   }
 
@@ -40,7 +42,7 @@ export default function Staff() {
               <div className="item-actions">
                 <button className="text" onClick={() => setEditing(member.id)}>Edit</button>
                 <button className="text" disabled={busy} onClick={() => resetPassword(member)}>Set password</button>
-                <button className="text danger" disabled={busy} onClick={() => { if (confirm(`Remove ${member.name}'s account?`)) act(() => api(`/staff/${member.id}`, {method: 'DELETE'}), 'Account removed.'); }}>Remove</button>
+                <button className="text danger" disabled={busy} onClick={async () => { if (await ask(`Remove ${member.name}'s account?`, {action: 'Remove', danger: true})) act(() => api(`/staff/${member.id}`, {method: 'DELETE'}), 'Account removed.'); }}>Remove</button>
               </div>
             </>}
         </div>) : <p>No team accounts yet. Only you can sign in.</p>}

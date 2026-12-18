@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {fulfillmentLabel, minutesAgo, orderStatusLabel, summarizeItems, time} from '../lib/format';
 import {useLive} from './live';
@@ -38,7 +39,7 @@ export default function Kitchen({standalone = false}) {
               {order.note && <p className="ticket-note">Note: {order.note}</p>}
               <div className="guest-actions">
                 <button disabled={busy === order.id} onClick={() => advance(order.id, next[status][0])}>{next[status][1]}</button>
-                {status === 'new' && <button className="secondary" disabled={busy === order.id} onClick={() => { if (confirm(`Reject order #${order.id}?`)) advance(order.id, 'cancelled'); }}>Reject</button>}
+                {status === 'new' && <button className="secondary" disabled={busy === order.id} onClick={async () => { if (await ask(`Reject order #${order.id}?`, {action: 'Reject order', danger: true})) advance(order.id, 'cancelled'); }}>Reject</button>}
               </div>
             </article>;
           }) : <p className="empty">Nothing here.</p>}

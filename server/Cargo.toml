@@ -5,6 +5,11 @@ edition = "2021"
 description = "Restaurant management server: menus, table orders, reservations and team tools."
 publish = false
 
+[features]
+# The control panel window (FLTK) for the computer running TableMan. Without it TableMan is a
+# server only, for Docker and computers without a screen.
+desktop = ["dep:fltk", "dep:fltk-sys", "dep:qrcode"]
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
@@ -24,11 +29,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "sqlite", "postgres"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["compression-gzip"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 url = "2"
+fltk = { version = "1.5", optional = true }
+# Only to turn off FLTK's preference files (see panel.rs); the same version fltk uses.
+fltk-sys = { version = "1.5", optional = true }
+qrcode = { version = "0.14", optional = true, default-features = false }
 
 [profile.release]
 lto = true

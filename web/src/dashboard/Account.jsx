@@ -1,4 +1,5 @@
 import React from 'react';
+import {ask} from '../components/Ask';
 import {api, send, session} from '../lib/api';
 import {useAction} from '../lib/hooks';
 
@@ -17,10 +18,10 @@ export default function Account({me, logout, onTokenChange}) {
       form.reset();
     }, 'Password changed. Other devices have been signed out.');
   }
-  function deleteAccount(event) {
+  async function deleteAccount(event) {
     event.preventDefault();
-    if (!confirm('Permanently delete your account and all restaurant data, including team accounts?')) return;
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (!await ask('Permanently delete your account and all restaurant data, including team accounts?', {action: 'Delete everything', danger: true})) return;
     removal.run(async () => { await api('/me', send('DELETE', values)); logout(); });
   }
   return <section>

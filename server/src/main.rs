@@ -1,7 +1,12 @@
 //! TableMan: one program that serves the web app and its API, with data in SQLite (default) or
-//! PostgreSQL. Devices on the same network open it in a browser.
+//! PostgreSQL. Devices on the same network open it in a browser. With the `desktop` feature, the
+//! computer running it also gets a control panel window (FLTK) and no console.
+
+// The Windows app has no console window; its messages go to tableman.log in the data folder.
+#![cfg_attr(all(windows, feature = "desktop"), windows_subsystem = "windows")]
 
 mod auth;
+mod autobackup;
 mod backup;
 mod config;
 mod countries;
@@ -10,6 +15,8 @@ mod error;
 mod mdns;
 mod menu;
 mod orders;
+#[cfg(feature = "desktop")]
+mod panel;
 mod public;
 mod reports;
 mod reservations;
@@ -20,7 +27,12 @@ mod tables;
 mod util;
 mod web;
 
-use std::{io::IsTerminal, net::SocketAddr, sync::Arc};
+use std::{
+    fs,
+    io::{self, IsTerminal, Write},
+    net::SocketAddr,
+    sync::{mpsc, Arc, Mutex, OnceLock},
+};
 
 use axum::{extract::DefaultBodyLimit, middleware, Router};
 use tower_http::compression::CompressionLayer;
@@ -40,23 +52,83 @@ pub struct AppState {
 
 pub type St = Arc<AppState>;
 
-#[tokio::main]
-async fn main() {
-    tracing_subscriber::fmt().with_target(false).init();
-    if let Err(error) = run().await {
+/// The running server, handed to the control panel once it is listening.
+#[allow(dead_code)]
+pub struct Ready {
+    pub state: St,
+    pub dashboard: String,
+    pub handle: tokio::runtime::Handle,
+}
+
+/// Log lines go to the console and, once the data folder is known, to tableman.log in it.
+static LOG_FILE: OnceLock<Mutex<fs::File>> = OnceLock::new();
+
+struct LogWriter;
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let _ = io::stdout().write_all(buf);
+        if let Some(file) = LOG_FILE.get() {
+            if let Ok(mut file) = file.lock() {
+                let _ = file.write_all(buf);
+            }
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        io::stdout().flush()
+    }
+}
+
+/// Starts writing tableman.log in the data folder, keeping the previous one when it grows large.
+fn open_log(data_dir: &std::path::Path) {
+    let path = data_dir.join("tableman.log");
+    if fs::metadata(&path).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
+        let _ = fs::rename(&path, data_dir.join("tableman.old.log"));
+    }
+    if let Ok(file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = LOG_FILE.set(Mutex::new(file));
+    }
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("cannot start the async runtime")
+}
+
+fn main() {
+    tracing_subscriber::fmt().with_target(false).with_ansi(false).with_writer(|| LogWriter).init();
+    #[cfg(feature = "desktop")]
+    if panel::wanted() {
+        // The server runs in the background; the control panel shows its progress.
+        let (ready, started) = mpsc::channel::<Result<Ready, String>>();
+        let report = ready.clone();
+        let server = std::thread::spawn(move || {
+            if let Err(error) = runtime().block_on(run(Some(ready))) {
+                tracing::error!("{error}");
+                let _ = report.send(Err(error.to_string()));
+            }
+        });
+        if let Err(error) = panel::run(started) {
+            // No window possible (for example no screen): keep serving, as without the panel.
+            tracing::warn!("The control panel could not open ({error}). TableMan keeps running without it; press Ctrl+C to stop.");
+            let _ = server.join();
+        }
+        std::process::exit(0);
+    }
+    if let Err(error) = runtime().block_on(run(None)) {
         tracing::error!("{error}");
         // A double-clicked program's window closes when it exits: keep it open so the message can be read.
-        if std::io::stdin().is_terminal() {
+        if io::stdin().is_terminal() {
             eprintln!("TableMan could not start. Press Enter to close this window.");
-            let _ = std::io::stdin().read_line(&mut String::new());
+            let _ = io::stdin().read_line(&mut String::new());
         }
         std::process::exit(1);
     }
 }
 
-/// Opens the dashboard in the browser when TableMan was started by hand on a desktop computer.
+/// Opens the dashboard in the browser when the server program was started by hand on a desktop computer.
 fn open_browser(url: &str) {
-    if !std::io::stdin().is_terminal() || std::env::var("OPEN_BROWSER").is_ok_and(|v| v == "false") {
+    if !io::stdin().is_terminal() || std::env::var("OPEN_BROWSER").is_ok_and(|v| v == "false") {
         return;
     }
     let result = if cfg!(windows) {
@@ -71,8 +143,10 @@ fn open_browser(url: &str) {
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// Runs the server until it is stopped. `ready` receives the dashboard address once it is listening.
+async fn run(ready: Option<mpsc::Sender<Result<Ready, String>>>) -> Result<(), Box<dyn std::error::Error>> {
     let cfg = config::Config::load()?;
+    open_log(&cfg.data_dir);
     let db = db::connect(&cfg.database_url).await?;
     let announcement = mdns::announce(&cfg);
     let state = Arc::new(AppState {
@@ -96,7 +170,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(state.clone());
 
     let address = SocketAddr::new(state.cfg.host, state.cfg.port);
-    let listener = tokio::net::TcpListener::bind(address).await.map_err(|e| format!("Cannot listen on {address}: {e}"))?;
+    let listener = tokio::net::TcpListener::bind(address).await.map_err(|e| match e.kind() {
+        io::ErrorKind::AddrInUse => format!("Port {} is already in use. TableMan may already be running: look for its window, or set PORT to another number.", address.port()),
+        _ => format!("Cannot listen on {address}: {e}"),
+    })?;
     tracing::info!(
         "TableMan is running. Open http://localhost:{} on this computer. Data: {} ({})",
         state.cfg.port,
@@ -110,8 +187,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
         None => tracing::info!("No network address found: other devices cannot reach TableMan yet."),
     }
-    tracing::info!("Keep this window open while you use TableMan. Close it, or press Ctrl+C, to stop.");
-    open_browser(&format!("http://localhost:{}/?owner=1", state.cfg.port));
+    let dashboard = format!("http://localhost:{}/?owner=1", state.cfg.port);
+    match ready {
+        Some(ready) => {
+            tracing::info!("Keep the TableMan window open while you use TableMan. Closing it stops TableMan.");
+            let _ = ready.send(Ok(Ready { state: state.clone(), dashboard, handle: tokio::runtime::Handle::current() }));
+        }
+        None => {
+            tracing::info!("Keep this window open while you use TableMan. Close it, or press Ctrl+C, to stop.");
+            open_browser(&dashboard);
+        }
+    }
+    tokio::spawn(autobackup::daily(state.clone()));
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await?;
     if let Some(announcement) = announcement {
         announcement.stop();

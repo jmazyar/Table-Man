@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {money} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
@@ -57,7 +58,7 @@ export default function Menu({restaurant, canEdit}) {
               <button className="text" aria-label={`Move ${item.name} up`} disabled={busy || index === 0} onClick={() => act(() => api(`/menu/${item.id}/move`, send('POST', {direction: 'up'})))}>↑</button>
               <button className="text" aria-label={`Move ${item.name} down`} disabled={busy || index === items.length - 1} onClick={() => act(() => api(`/menu/${item.id}/move`, send('POST', {direction: 'down'})))}>↓</button>
               <button className="text" onClick={() => setEditing(editing === item.id ? null : item.id)}>Edit</button>
-              <button className="text danger" disabled={busy} onClick={() => { if (confirm(`Remove ${item.name} from the menu?`)) act(() => api(`/menu/${item.id}`, {method: 'DELETE'}), 'Item removed.'); }}>Remove</button>
+              <button className="text danger" disabled={busy} onClick={async () => { if (await ask(`Remove ${item.name} from the menu?`, {action: 'Remove', danger: true})) act(() => api(`/menu/${item.id}`, {method: 'DELETE'}), 'Item removed.'); }}>Remove</button>
             </>}
           </div>
           {editing === item.id && <MenuEditor item={item} currency={restaurant.currency} busy={busy} onCancel={() => setEditing(null)}

@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {ask} from '../components/Ask';
 import {api, download, send} from '../lib/api';
 import {useAction} from '../lib/hooks';
 import {markSetup, readSetup} from './Manage';
@@ -19,12 +20,12 @@ export default function Backup({me, reload}) {
     }, 'Backup saved to your downloads.');
   }
 
-  function restoreBackup(event) {
+  async function restoreBackup(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const {file, password} = Object.fromEntries(new FormData(form));
     if (!file?.size) { restore.setMessage('Choose a backup file first.'); return; }
-    if (!confirm('Replace everything in this restaurant (menu, orders, bookings, team and settings) with the backup?')) return;
+    if (!await ask('Replace everything in this restaurant (menu, orders, bookings, team and settings) with the backup?', {action: 'Restore backup', danger: true})) return;
     restore.run(async () => {
       let backup;
       try { backup = JSON.parse(await file.text()); } catch { throw Error('This is not a TableMan backup file, or the file is damaged.'); }

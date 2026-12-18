@@ -22,13 +22,14 @@ Download the file for the computer that will run TableMan. The links always give
 | Computer | File |
 | --- | --- |
 | Windows | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
-| Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64) |
-| Mac with an Intel processor | [tableman-macos-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64) |
+| Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64.zip) |
+| Mac with an Intel processor | [tableman-macos-x64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64.zip) |
 | Linux PC | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
+| Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |
 
 To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon.
 
-Move the file into a folder of its own, for example a new `TableMan` folder in your Documents. TableMan keeps its data in a `tableman-data` folder next to the program, so the program and its data stay together.
+There is nothing to install. Move the file into a folder of its own, for example a new `TableMan` folder in your Documents (on a Mac, open the zip file first and move **TableMan** from it). TableMan keeps all its data in a `tableman-data` folder next to the program, so the program and its data stay together, and copying the folder moves everything.
 
 ## 2. Start it
 
@@ -38,29 +39,27 @@ Move the file into a folder of its own, for example a new `TableMan` folder in y
 2. Windows may say it protected your PC, because the program is not from the Microsoft Store. Click **More info**, then **Run anyway**.
 3. When Windows Firewall asks, allow access on **private networks**. Tablets and phones cannot reach TableMan without this.
 
-A black window opens and says `TableMan is running`, followed by the address for tablets and phones, and your browser opens the dashboard. Keep the window open (you can minimise it). Closing it stops TableMan.
-
 If Windows shows nothing at all, check for a notification that **Smart App Control** or your antivirus blocked the program, and allow it there.
 
 ### Mac
 
-1. Open **Terminal** (in Applications → Utilities).
-2. Type `chmod +x ` (with a space), drag the downloaded file into the Terminal window and press Return. This marks it as a program.
-3. In Finder, Control-click the file and choose **Open**, then **Open** again. macOS asks once, because the program is not from the App Store.
-4. If the Mac asks whether TableMan may accept incoming network connections, click **Allow**.
-
-A Terminal window opens and says `TableMan is running`, and your browser opens the dashboard. Keep the window open.
+1. Double-click **TableMan** in its folder. (Move it out of Downloads first: macOS runs apps opened straight from Downloads in a read-only place, and TableMan then has to keep its data in `Library/Application Support/TableMan` instead.)
+2. macOS refuses the first time, because the app is not from the App Store. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to TableMan, then confirm. (On older macOS: Control-click the app, choose **Open**, then **Open** again.) This is needed once.
+3. If the Mac asks whether TableMan may find devices on your local network or accept incoming network connections, click **Allow**.
 
 ### Linux
 
-```sh
-chmod +x tableman-linux-x64
-./tableman-linux-x64
-```
+Mark the file as a program once (right-click → Properties → Permissions → "Allow executing", or `chmod +x tableman-linux-x64`), then double-click it. On a server without a screen, run `tableman-linux-x64-server` instead and use the dashboard from another computer's browser.
+
+### The TableMan window
+
+The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. Keep it open while you use TableMan (you can minimise it): closing it stops TableMan for every tablet and phone, so it asks first. Tick **Start TableMan when this computer starts** to have it ready every morning.
+
+Click **Open dashboard** to run your restaurant. The dashboard opens in your browser, on this computer or any other device.
 
 ## 3. Create your restaurant
 
-The browser opens by itself; if it doesn't, go to **[http://localhost:8080](http://localhost:8080)** on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
+Click **Open dashboard** in the TableMan window, or go to **[http://localhost:8080](http://localhost:8080)** in a browser on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
 
 Then follow the **Ready for service** checklist under **More** in the dashboard. It starts with **Settings**, where you set the number of tables, your currency, opening hours and seats for reservations. The [user guide](guide.md) explains each screen.
 
@@ -68,8 +67,8 @@ Then follow the **Ready for service** checklist under **More** in the dashboard.
 
 Other devices use the computer's network address instead of `localhost`. TableMan finds it for you:
 
-- The TableMan window shows it when it starts: `On tablets and phones on the same network, open http://192.168.1.20:8080`.
-- In the dashboard, **More → Links & QR** shows the same address in large type with a QR code.
+- The TableMan window shows it with a QR code: scan it with the tablet's camera.
+- In the dashboard, **More → Links & QR** shows it in large type with a QR code, for example `http://192.168.1.20:8080`.
 - Devices that support it can also use the name **http://tableman.local:8080**, which never changes. It works on iPhones, iPads, Macs, Windows computers and most Linux computers. Many Android phones and tablets don't support these names: use the QR code or the number address there.
 
 On each tablet or phone, connect to the same Wi-Fi, then **scan that QR code with the camera**, or type the address into the browser. Sign in with your account, or with a team account you create under **More → Team**. Each waiter only does this once: after adding TableMan to the home screen (below), it opens with one tap.
@@ -92,22 +91,23 @@ Guests' phones must reach the TableMan computer to order. Many routers keep gues
 
 ## Every day
 
-- **Start TableMan before service** and leave its window open. To start it automatically when the computer starts:
-  - **Windows:** press Windows+R, type `shell:startup`, press Enter, and put a shortcut to the program in the folder that opens.
-  - **Mac:** System Settings → General → **Login Items** → add the program.
-  - **Linux:** add it to your desktop's startup applications, or create a systemd user service.
-- **Stop it** by closing its window, or pressing Ctrl+C in it.
+- **Start TableMan before service** and leave its window open (minimised is fine). To start it automatically, tick **Start TableMan when this computer starts** in its window.
+- **Stop it** by closing its window (the server-only Linux program: press Ctrl+C).
 - **Keep the computer awake** during service: turn off sleep in its power settings.
 
 ## Back up your data
 
-The easiest way: in the dashboard, open **More → Backup** and click **Save backup**. You get one file with your settings, menu and photos, team, orders and bookings. Save one every week and keep a copy away from the computer, such as on a USB stick or in cloud storage. On a new computer, start TableMan, create a restaurant, then use **Restore a backup** on the same page. The file works with SQLite and PostgreSQL, so it also moves a restaurant from one to the other. Only the owner can save and restore backups.
+TableMan copies its database every day into the **`backups`** folder inside the data folder and keeps the last 14 copies. **Back up now** in the TableMan window makes an extra copy at any time. These copies stay on the same computer, so also keep a copy elsewhere:
 
-You can also copy the data folder itself. Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`. The TableMan window shows its location when it starts.
+In the dashboard, open **More → Backup** and click **Save backup**. You get one file with your settings, menu and photos, team, orders and bookings. Save one every week and keep a copy away from the computer, such as on a USB stick or in cloud storage. On a new computer, start TableMan, create a restaurant, then use **Restore a backup** on the same page. The file works with SQLite and PostgreSQL, so it also moves a restaurant from one to the other. Only the owner can save and restore backups.
+
+You can also copy the data folder itself. Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`. **Open data folder** in the TableMan window opens it.
+
+To go back to a daily copy, close TableMan, replace `tableman.db` in the data folder with a file from `backups` (renamed to `tableman.db`), and start TableMan again.
 
 To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back next to the program and start TableMan. To move TableMan to another computer, copy the program together with its `tableman-data` folder.
 
-If the program is in a place it cannot write to, such as Program Files, it keeps its data in the system's app-data folder instead (`%APPDATA%\TableMan` on Windows), and the window says so.
+If the program is in a place it cannot write to, such as Program Files, it keeps its data in the system's app-data folder instead (`%APPDATA%\TableMan` on Windows, `Library/Application Support/TableMan` on a Mac); the TableMan window shows where.
 
 The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private.
 
@@ -137,7 +137,7 @@ tableman-windows-x64.exe
 cd "$(dirname "$0")"
 export PORT=8080
 export PUBLIC_URL=http://192.168.1.20:8080
-./tableman-macos-arm64
+./TableMan.app/Contents/MacOS/TableMan     # on Linux: ./tableman-linux-x64
 ```
 
 | Setting | What it does |
@@ -145,7 +145,8 @@ export PUBLIC_URL=http://192.168.1.20:8080
 | `PORT` | The port in the address (default `8080`). Change it if another program already uses 8080. |
 | `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Leave it out to use this computer's network address, found automatically. |
 | `LOCAL_NAME` | The network name, default `tableman` for `http://tableman.local:8080`. Give each copy its own name if two run on one network, such as `cafe-rosa`. `off` turns it off. |
-| `OPEN_BROWSER` | Set to `false` to stop TableMan opening the browser when it starts. |
+| `WINDOW` | Set to `off` to run without the TableMan window, as a background server. |
+| `OPEN_BROWSER` | Server-only program: set to `false` to stop it opening the browser when started by hand. |
 | `DATA_DIR` | A different data folder, for example on another drive. |
 | `DATABASE_URL` | Use PostgreSQL instead of the built-in database (see below). |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your email provider's SMTP settings, for password resets and reservation emails. |
@@ -154,7 +155,7 @@ export PUBLIC_URL=http://192.168.1.20:8080
 
 ### Email
 
-Without email settings TableMan works normally, but sends no emails. Instead, each message is written in the TableMan window. That is also where you find a password reset link if someone forgets their password.
+Without email settings TableMan works normally, but sends no emails. Instead, each message is written to **`tableman.log`** in the data folder (open it with Notepad or TextEdit). That is also where you find a password reset link if someone forgets their password.
 
 With email, guests get booking confirmations and you get an email for each new reservation. Use the SMTP settings from your email provider. They usually look like this:
 
@@ -213,5 +214,7 @@ Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true
 | `tableman.local` doesn't open | The device may not support `.local` names (common on Android), or another TableMan already uses the name. Use the number address or QR code, or set a different `LOCAL_NAME`. |
 | The window says "No network address found" | The computer is not connected to a network. Connect it to your Wi-Fi or router and start TableMan again. |
 | QR codes stopped working | The computer's address changed. Reserve its address in the router, then print the codes again. |
-| Forgot a password | Click **Forgot password** on the sign-in page. Without email settings, the reset link appears in the TableMan window. The owner can also set a new password for team members under **More → Team**. |
-| "This page can't be reached" on the computer itself | Check that the TableMan window is open and says it is running. |
+| Forgot a password | Click **Forgot password** on the sign-in page. Without email settings, the reset link is written to `tableman.log` in the data folder. The owner can also set a new password for team members under **More → Team**. |
+| "This page can't be reached" on the computer itself | Check that the TableMan window is open (Linux: that the terminal says it is running). |
+| TableMan says the port is already in use | TableMan is probably already open: look for its window or its icon in the taskbar or Dock. Otherwise set `PORT` to another number. |
+| Something else went wrong | Look at `tableman.log` in the data folder: TableMan writes what it does and any errors there. |

@@ -214,6 +214,17 @@ impl Devices {
         seen.insert((restaurant, ip), Seen { at: now, agent: agent.chars().take(300).collect(), staff_id });
     }
 
+    /// Every restaurant's devices seen in the last 15 minutes, for the control panel.
+    #[allow(dead_code)]
+    pub fn all(&self) -> Vec<(i64, IpAddr, Seen)> {
+        let now = now_ms();
+        let seen = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut list: Vec<(i64, IpAddr, Seen)> =
+            seen.iter().filter(|(_, s)| now - s.at < DEVICE_WINDOW_MS).map(|((r, ip), s)| (*r, *ip, s.clone())).collect();
+        list.sort_by_key(|(_, _, s)| -s.at);
+        list
+    }
+
     /// The restaurant's devices seen in the last 15 minutes, most recent first.
     pub fn recent(&self, restaurant: i64) -> Vec<(IpAddr, Seen)> {
         let now = now_ms();

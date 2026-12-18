@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {dateTime, localDateInput, reservationStatusLabel, weekdays} from '../lib/format';
 import {useStoredList} from '../lib/hooks';
@@ -124,7 +125,7 @@ function MyReservations({slug, stored, setStored}) {
   }
   useEffect(() => { if (stored.length) load(); }, [tokens]);
   async function cancel(token) {
-    if (!confirm('Cancel this reservation?')) return;
+    if (!await ask('Cancel this reservation?', {action: 'Cancel reservation', danger: true})) return;
     try { await api(`/public/${encodeURIComponent(slug)}/reservations/${encodeURIComponent(token)}/cancel`, {method: 'POST'}); setMessage('Reservation cancelled.'); await load(); }
     catch (error) { setMessage(error.message); }
   }
