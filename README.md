@@ -2,7 +2,13 @@
 
 TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
 
-**[Website](https://jmazyar.github.io/Table-Man/)** · **[Try the demo](https://jmazyar.github.io/Table-Man/demo/)** · **[Install guide](https://jmazyar.github.io/Table-Man/install.html)** · **[User guide](https://jmazyar.github.io/Table-Man/guide.html)**
+<p align="center">
+  <a href="https://jmazyar.github.io/Table-Man/"><kbd>&nbsp;🌐&nbsp;Website&nbsp;</kbd></a>&nbsp;
+  <a href="https://jmazyar.github.io/Table-Man/demo/"><kbd>&nbsp;▶&nbsp;Try&nbsp;the&nbsp;demo&nbsp;</kbd></a>&nbsp;
+  <a href="https://github.com/jmazyar/Table-Man/releases/latest"><kbd>&nbsp;⬇&nbsp;Download&nbsp;</kbd></a>&nbsp;
+  <a href="https://jmazyar.github.io/Table-Man/install.html"><kbd>&nbsp;🛠&nbsp;Install&nbsp;guide&nbsp;</kbd></a>&nbsp;
+  <a href="https://jmazyar.github.io/Table-Man/guide.html"><kbd>&nbsp;📖&nbsp;User&nbsp;guide&nbsp;</kbd></a>
+</p>
 
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
