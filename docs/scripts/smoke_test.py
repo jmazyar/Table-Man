@@ -80,7 +80,8 @@ def main():
     call("GET", "/me", expect=401)
     me = call("GET", "/me", token=token)
     call("GET", "/network", expect=401)
-    check("address" in call("GET", "/network", token=token), "network address is reported")
+    network = call("GET", "/network", token=token)
+    check("address" in network and network["devices"] == [] and "loopback_only" in network, "network address is reported, this computer is not listed")
     check(me["role"] == "owner" and me["tables_count"] == 1, "new owner profile")
     slug = me["slug"]
     call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "currency": "EUR", "delivery_enabled": True,
@@ -214,6 +215,37 @@ def main():
     csv = call("GET", "/reports/orders.csv", token=token, raw=True).decode("utf-8-sig")
     check(csv.startswith("order_id,") and csv.count("\r\n") == 4 and '"No pepper"' in csv, "csv export")
     call("GET", "/reports?from=2030-01-02&to=2030-01-01", token=token, expect=400)
+
+    # Backup and restore
+    call("GET", "/backup", token=manager_token, expect=403)
+    body, hdrs = multipart({"photo": ("cake.png", "image/png", png())})
+    call("PUT", f"/menu/{cake}/photo", token=token, data=body, headers=hdrs)
+    backup = call("GET", "/backup", token=token)
+    check(backup["tableman_backup"] == 1 and backup["restaurant"]["slug"] == slug and len(backup["menu"]) == 3 and len(backup["orders"]) == 3
+          and len(backup["staff"]) == 1 and len(backup["opening_hours"]) == 7, "backup contents")
+    check(sum(1 for i in backup["menu"] if i["photo"]) == 1, "backup includes photos")
+    call("DELETE", f"/menu/{soup}", token=token)
+    call("POST", "/backup", {"password": "wrong", "backup": backup}, token=token, expect=401)
+    call("POST", "/backup", {"password": "owner-pass-1", "backup": {"tableman_backup": 99}}, token=token, expect=400)
+    call("POST", "/backup", {"password": "owner-pass-1", "backup": {"hello": 1}}, token=token, expect=400)
+    restored = call("POST", "/backup", {"password": "owner-pass-1", "backup": backup}, token=token)
+    check(restored["restored"]["menu"] == 3, "restore reports counts")
+    menu = call("GET", "/menu", token=token)
+    check([i["name"] for i in menu] == ["Soup", "Cake", "Steak"], "menu restored in order")
+    cake_photo = next(i["photo_url"] for i in call("GET", f"/public/{slug}")["menu"] if i["name"] == "Cake")
+    check(urllib.request.urlopen(BASE + cake_photo).read()[:4] == b"\x89PNG", "restored photo served")
+    tracked = call("GET", f"/public/{slug}/orders/{order['token']}")
+    check(tracked["total"] == 3500 and tracked["status"] == "completed", "guest order link works after restore")
+    report = call("GET", "/reports", token=token)
+    check(report["totals"][0]["order_count"] == 3 and report["top_items"][0]["name"] == "Soup", "reports after restore")
+    check(len(call("GET", "/reservation-settings", token=token)["hours"]) == 7, "opening hours restored")
+    call("GET", "/me", token=manager_token, expect=401)  # restored team members sign in again
+    manager_token = call("POST", "/login", {"email": manager_email, "password": "manager-pass-1"})["token"]
+    check(call("GET", "/me", token=manager_token)["role"] == "manager", "team restored with passwords")
+    other = call("POST", "/register", {"email": f"other-{suffix}@example.com", "password": "other-pass-1", "name": "Other"})["token"]
+    call("POST", "/backup", {"password": "other-pass-1", "backup": backup}, token=other, expect=409)
+    check(call("GET", "/me", token=other)["name"] == "Other", "failed restore changes nothing")
+    call("DELETE", "/me", {"password": "other-pass-1"}, token=other)
 
     # Passwords
     call("POST", "/password/forgot", {"email": owner_email})

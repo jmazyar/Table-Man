@@ -7,8 +7,8 @@ const flagsKey = me => `tableman_setup_${me.id}`;
 export function readSetup(me) {
   try { return JSON.parse(localStorage.getItem(flagsKey(me))) || {}; } catch { return {}; }
 }
-export function markSetup(me, step) {
-  localStorage.setItem(flagsKey(me), JSON.stringify({...readSetup(me), [step]: true}));
+export function markSetup(me, step, value = true) {
+  localStorage.setItem(flagsKey(me), JSON.stringify({...readSetup(me), [step]: value}));
 }
 
 /** Everything that is not needed during service, as large tiles. */
@@ -45,7 +45,9 @@ export function SetupChecklist({me, compact = false}) {
       done: Boolean(flags.devices) || !isLocalAddress()},
   ];
   if (me.role === 'owner') steps.push({id: 'team', label: 'Add your team', hint: 'Each person gets their own sign-in. Optional.', href: '#staff',
-    done: Boolean(flags.team) || (team.data || []).length > 0});
+    done: Boolean(flags.team) || (team.data || []).length > 0},
+  {id: 'backup_at', label: 'Save your first backup', hint: 'One file with everything. Keep a copy away from this computer.', href: '#backup',
+    done: Boolean(flags.backup_at)});
   const done = steps.filter(step => step.done).length;
   if (flags.hidden || (compact && done === steps.length)) return null;
 

@@ -74,6 +74,8 @@ Other devices use the computer's network address instead of `localhost`. TableMa
 
 On each tablet or phone, connect to the same Wi-Fi, then **scan that QR code with the camera**, or type the address into the browser. Sign in with your account, or with a team account you create under **More → Team**. Each waiter only does this once: after adding TableMan to the home screen (below), it opens with one tap.
 
+To check a device, look at **Connected devices** on **More → Links & QR**: each tablet or phone appears there a few seconds after signing in. If one doesn't connect, the tips below that list cover the usual causes: a guest Wi-Fi network, a mistyped address, or the computer's firewall.
+
 Tips:
 
 - **Add it to the home screen.** In Safari use Share → **Add to Home Screen**; in Chrome use the menu → **Install app** or **Add to Home screen**. TableMan then opens full screen like an app.
@@ -99,7 +101,9 @@ Guests' phones must reach the TableMan computer to order. Many routers keep gues
 
 ## Back up your data
 
-Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`. The TableMan window shows its location when it starts.
+The easiest way: in the dashboard, open **More → Backup** and click **Save backup**. You get one file with your settings, menu and photos, team, orders and bookings. Save one every week and keep a copy away from the computer, such as on a USB stick or in cloud storage. On a new computer, start TableMan, create a restaurant, then use **Restore a backup** on the same page. The file works with SQLite and PostgreSQL, so it also moves a restaurant from one to the other. Only the owner can save and restore backups.
+
+You can also copy the data folder itself. Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`. The TableMan window shows its location when it starts.
 
 To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back next to the program and start TableMan. To move TableMan to another computer, copy the program together with its `tableman-data` folder.
 
@@ -109,7 +113,7 @@ The folder also holds `secret.key`, which keeps everyone signed in. Treat backup
 
 ## Update to a new version
 
-1. Back up the data folder.
+1. Save a backup (**More → Backup**), or copy the data folder.
 2. Stop TableMan.
 3. Download the new file from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) and put it in place of the old one, in the same folder as `tableman-data`.
 4. Start TableMan. Your data is kept and updated automatically.

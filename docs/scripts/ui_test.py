@@ -86,7 +86,7 @@ with sync_playwright() as p:
     guest.screenshot(path=f"{OUT}/guest-booking-mobile.png", full_page=True)
 
     # Owner: kitchen, floor, reservations, reports, every tab
-    for tab in ["floor", "kitchen", "orders", "reservations", "manage", "service", "menu", "tables", "reports", "design", "settings", "staff", "account"]:
+    for tab in ["floor", "kitchen", "orders", "reservations", "manage", "service", "menu", "tables", "reports", "design", "settings", "staff", "backup", "account"]:
         page.goto(f"{BASE}/?owner=1#{tab}"); page.reload(); page.wait_for_timeout(900)
         if tab in ("floor", "kitchen", "reservations", "manage", "reports", "staff"):
             page.screenshot(path=f"{OUT}/tab-{tab}.png", full_page=True)
@@ -96,6 +96,13 @@ with sync_playwright() as p:
     expect(page.locator(".manage-tile", has_text="Links & QR")).to_be_visible()
     page.locator(".manage-tile", has_text="Reports").click()
     expect(page.get_by_role("link", name="← More")).to_be_visible()
+    page.goto(f"{BASE}/?owner=1#backup"); page.reload()
+    expect(page.get_by_role("button", name="Save backup")).to_be_visible()
+    with page.expect_download() as saved:
+        page.get_by_role("button", name="Save backup").click()
+    check_backup = saved.value.suggested_filename
+    assert check_backup.startswith("tableman-") and check_backup.endswith(".json"), check_backup
+    expect(page.get_by_text("Backup saved to your downloads.")).to_be_visible()
     page.goto(f"{BASE}/?owner=1#kitchen"); page.reload()
     expect(page.get_by_text("One risotto without cheese")).to_be_visible()
     expect(page.locator(".dashboard-nav .badge").first).to_be_visible()

@@ -1,9 +1,13 @@
 //! The signed-in restaurant: profile, settings, guest page design and account deletion.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+};
 
 use axum::{
-    extract::{Query, Request, State},
+    extract::{ConnectInfo, Query, Request, State},
+    http::HeaderMap,
     routing::{get, put},
     Json, Router,
 };
@@ -320,8 +324,33 @@ async fn providers(State(st): State<St>, user: AuthUser, Query(query): Query<Has
 }
 
 /// The address that staff devices and guests' phones use to reach this server.
-async fn network(State(st): State<St>, _user: AuthUser) -> Json<Value> {
-    Json(json!({"address": st.cfg.network_url(), "local_address": st.local_url}))
+/// Addresses for other devices, and which signed-in devices reached TableMan recently.
+async fn network(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, user: AuthUser) -> ApiResult {
+    let mut devices = Vec::new();
+    if user.require(Role::Manager).is_ok() {
+        let mut c = st.db.acquire().await?;
+        let names: HashMap<i64, String> = sqlx::query("SELECT id,name FROM staff WHERE owner_id=$1")
+            .bind(user.restaurant_id)
+            .fetch_all(&mut *c)
+            .await?
+            .iter()
+            .map(|row| -> Result<(i64, String), ApiError> { Ok((row.int("id")?, row.text("name")?)) })
+            .collect::<Result<_, ApiError>>()?;
+        let me = client_ip(&st.cfg, &headers, peer.ip());
+        for (ip, seen) in st.devices.recent(user.restaurant_id) {
+            let person = match seen.staff_id {
+                Some(id) => names.get(&id).cloned().unwrap_or_default(),
+                None => "Owner".to_string(),
+            };
+            devices.push(json!({"address": ip.to_string(), "agent": seen.agent, "user": person, "seen_at": iso(seen.at), "this_device": ip == me}));
+        }
+    }
+    Ok(Json(json!({
+        "address": st.cfg.network_url(),
+        "local_address": st.local_url,
+        "loopback_only": st.cfg.host.is_loopback(),
+        "devices": devices,
+    })))
 }
 
 async fn countries() -> Json<Value> {

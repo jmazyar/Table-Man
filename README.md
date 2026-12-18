@@ -27,6 +27,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
 - Guest page designs with a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset.
+- Backup and restore of the whole restaurant as one file, and a list of connected tablets and phones to check that each device reaches TableMan.
 
 ## Screenshots
 

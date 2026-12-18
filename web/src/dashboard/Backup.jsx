@@ -1,0 +1,56 @@
+import React, {useState} from 'react';
+import {api, download, send} from '../lib/api';
+import {useAction} from '../lib/hooks';
+import {markSetup, readSetup} from './Manage';
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** Saving the whole restaurant to one file, and bringing it back on this or another computer. */
+export default function Backup({me, reload}) {
+  const save = useAction();
+  const restore = useAction();
+  const [last, setLast] = useState(() => { const at = readSetup(me).backup_at; return typeof at === 'string' ? at : null; });
+
+  function saveBackup() {
+    save.run(async () => {
+      await download('/backup', `tableman-${me.slug}-${today()}.json`);
+      markSetup(me, 'backup_at', new Date().toISOString());
+      setLast(new Date().toISOString());
+    }, 'Backup saved to your downloads.');
+  }
+
+  function restoreBackup(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const {file, password} = Object.fromEntries(new FormData(form));
+    if (!file?.size) { restore.setMessage('Choose a backup file first.'); return; }
+    if (!confirm('Replace everything in this restaurant (menu, orders, bookings, team and settings) with the backup?')) return;
+    restore.run(async () => {
+      let backup;
+      try { backup = JSON.parse(await file.text()); } catch { throw Error('This is not a TableMan backup file, or the file is damaged.'); }
+      await api('/backup', send('POST', {password, backup}));
+      form.reset();
+      await reload();
+    }, 'Backup restored. Team members sign in again on their devices.');
+  }
+
+  return <section>
+    <p className="eyebrow">YOUR DATA</p><h2>Backup</h2>
+    <div className="card settings">
+      <h3>Save a backup</h3>
+      <p>One file with your settings, guest page, menu and photos, team, orders, bookings and opening hours. Save one every week, and keep a copy on a USB stick or in your cloud storage, not only on this computer.</p>
+      <p>{last ? `Last backup from this browser: ${new Date(last).toLocaleString()}.` : 'No backup saved from this browser yet.'}</p>
+      <p role="status">{save.message}</p>
+      <button type="button" onClick={saveBackup} disabled={save.busy}>Save backup</button>
+      <p><small>The file contains guests' names, phone numbers and team sign-ins (passwords are stored scrambled). Keep it as safe as the computer itself.</small></p>
+    </div>
+    <form className="card settings account-delete" onSubmit={restoreBackup}>
+      <h3>Restore a backup</h3>
+      <p>Use this after moving TableMan to a new computer, or to undo a mistake. Everything in this restaurant is replaced by the backup. Your own email and password stay as they are.</p>
+      <label>Backup file<input name="file" type="file" accept=".json,application/json" required/></label>
+      <label>Confirm your password<input name="password" type="password" required autoComplete="current-password"/></label>
+      <p role="alert">{restore.message}</p>
+      <button className="delete-button" disabled={restore.busy}>Restore backup</button>
+    </form>
+  </section>;
+}

@@ -15,6 +15,7 @@ import GuestDesign from './GuestDesign';
 import Settings from './Settings';
 import Staff from './Staff';
 import Account from './Account';
+import Backup from './Backup';
 import Manage, {SetupChecklist} from './Manage';
 
 const rank = {owner: 0, manager: 1, staff: 2};
@@ -29,6 +30,7 @@ const MANAGE = [
   ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
   ['settings', 'Settings', 'manager', 'Restaurant details, what guests can do, opening hours.'],
   ['staff', 'Team', 'owner', 'Sign-ins for managers and staff.'],
+  ['backup', 'Backup', 'owner', 'Save everything to one file, or restore it on a new computer.'],
   ['account', 'Account', 'staff', 'Your password.'],
 ];
 export const can = (me, role) => rank[me.role] <= rank[role];
@@ -84,6 +86,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     design: <GuestDesign me={me} reload={reloadMe}/>,
     settings: <Settings me={me} reload={reloadMe}/>,
     staff: <Staff/>,
+    backup: <Backup me={me} reload={reloadMe}/>,
     account: <Account me={me} logout={logout} onTokenChange={onTokenChange}/>,
   };
 

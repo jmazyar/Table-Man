@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import QRCard, {printCodes, tableCodeImage} from '../components/QRCard';
 import {dashboardUrl, isLocalAddress, restaurantUrl} from '../lib/format';
+import {useResource} from '../lib/hooks';
 import {markSetup} from './Manage';
 
 function ShareLink({label, url, copyLabel, viewLabel, onMessage}) {
@@ -12,8 +13,52 @@ function ShareLink({label, url, copyLabel, viewLabel, onMessage}) {
   </div>;
 }
 
+/** A short name for a device from its browser's description, such as "iPad · Safari". */
+export function deviceName(agent = '') {
+  const kind = /iPad/.test(agent) ? 'iPad' : /iPhone/.test(agent) ? 'iPhone'
+    : /Android/.test(agent) ? (/Mobile/.test(agent) ? 'Android phone' : 'Android tablet')
+    : /Windows/.test(agent) ? 'Windows computer' : /Macintosh|Mac OS X/.test(agent) ? 'Mac or iPad' : /Linux|CrOS/.test(agent) ? 'Computer' : 'Device';
+  const browser = /Edg\//.test(agent) ? 'Edge' : /SamsungBrowser/.test(agent) ? 'Samsung Internet' : /Firefox|FxiOS/.test(agent) ? 'Firefox'
+    : /Chrome|CriOS/.test(agent) ? 'Chrome' : /Safari/.test(agent) ? 'Safari' : '';
+  return browser ? `${kind} · ${browser}` : kind;
+}
+
+function ago(iso) {
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return minutes < 1 ? 'just now' : `${minutes} min ago`;
+}
+
+/** Shows which tablets and phones have reached TableMan, so a new device can be checked at once. */
+function DeviceCheck({restaurant}) {
+  const network = useResource('/network', {poll: 5000});
+  const devices = network.data?.devices || [];
+  useEffect(() => { if (devices.length) markSetup(restaurant, 'devices'); }, [devices.length]);
+  if (!network.data) return null;
+  return <div className="card device-check">
+    <h3>Connected devices</h3>
+    {devices.length ? <>
+      <p>These devices signed in to TableMan in the last 15 minutes:</p>
+      <ul className="device-list">{devices.map(device => <li key={device.address}>
+        <strong>{deviceName(device.agent)}</strong>
+        <span>{[device.user, device.address, ago(device.seen_at)].filter(Boolean).join(' · ')}{device.this_device ? ' · this device' : ''}</span>
+      </li>)}</ul>
+    </> : <p role="status">No tablet or phone has signed in yet. Open the address above on one and sign in: it appears here within a few seconds. This list updates by itself.</p>}
+    <details>
+      <summary>A device cannot connect?</summary>
+      <ul>
+        <li>Connect it to the same Wi-Fi as this computer, not a guest network or mobile data. Guest networks often stop devices reaching each other.</li>
+        <li>Type the address exactly as shown, starting with <code>http://</code> and including the number after the colon.</li>
+        <li>Windows: when TableMan first started, Windows asked whether to allow it on networks. If you missed that, open Settings → Privacy &amp; security → Windows Security → Firewall &amp; network protection → Allow an app through firewall, and allow TableMan on private networks.</li>
+        <li>Mac: System Settings → Network → Firewall → Options, and allow TableMan.</li>
+        <li>Many Android devices do not understand the <code>.local</code> name: use the number address or scan the QR code.</li>
+        <li>The address can change when the router restarts. Check it here again, and reprint the table codes if it changed. Your router's settings can reserve a fixed address for this computer.</li>
+      </ul>
+    </details>
+  </div>;
+}
+
 /** The address and a QR code that staff scan to open TableMan on their tablet or phone. */
-function StaffDevices({reachable, localAddress}) {
+function StaffDevices({reachable, localAddress, loopbackOnly}) {
   const canvas = useRef(null);
   const url = dashboardUrl();
   useEffect(() => { if (reachable) QRCode.toCanvas(canvas.current, url, {width: 180, margin: 2}); }, [url, reachable]);
@@ -25,7 +70,8 @@ function StaffDevices({reachable, localAddress}) {
         <p className="device-address">{url.replace(/\?owner=1$/, '')}</p>
         {localAddress && <p>Easier to type: <strong className="device-name">{localAddress}</strong>. This name works on iPhones, iPads, Macs and Windows computers. Many Android devices need the number address above or the QR code.</p>}
         <p>Then sign in and add it to the home screen: in Safari use Share → Add to Home Screen, in Chrome use the menu → Install app.</p>
-      </> : <p>TableMan has no network address that other devices can use. Connect this computer to your Wi-Fi network and restart TableMan. When TableMan runs in Docker, set PUBLIC_URL to this computer's address, such as http://192.168.1.20:8080.</p>}
+      </> : loopbackOnly ? <p>TableMan only accepts connections from this computer, because its HOST setting is 127.0.0.1. Set HOST to 0.0.0.0 (or remove it) and restart TableMan.</p>
+      : <p>TableMan has no network address that other devices can use. Connect this computer to your Wi-Fi network and restart TableMan. When TableMan runs in Docker, set PUBLIC_URL to this computer's address, such as http://192.168.1.20:8080.</p>}
     </div>
     {reachable && <canvas ref={canvas} aria-label="QR code for the dashboard address"/>}
   </div>;
@@ -43,7 +89,8 @@ export default function Links({restaurant, network}) {
   }
   return <section>
     <p className="eyebrow">YOUR TEAM</p>
-    <StaffDevices reachable={!local} localAddress={network?.local_address}/>
+    <StaffDevices reachable={!local} localAddress={network?.local_address} loopbackOnly={network?.loopback_only}/>
+    {!local && restaurant.role !== 'staff' && <DeviceCheck restaurant={restaurant}/>}
     <p className="eyebrow spaced">GUEST ACCESS</p><h2>Your restaurant link</h2>
     <p>Share your restaurant page so guests can view your menu, request a reservation and order. You can add the booking link to your Google Business Profile where supported.</p>
     {message && <p role="status">{message}</p>}

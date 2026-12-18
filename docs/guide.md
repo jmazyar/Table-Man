@@ -101,7 +101,11 @@ Click **Export orders (CSV)** to download every order in the range as a spreadsh
 
 ## Your account
 
-Under **Account**, change your password. Changing it signs you out on every other device. The owner can also delete the restaurant and all its data there (**Delete account**). This cannot be undone, so [back up](install.md#back-up-your-data) first.
+Under **More → Account**, change your password. Changing it signs you out on every other device. The owner can also delete the restaurant and all its data there (**Delete account**). This cannot be undone, so save a backup first (**More → Backup**).
+
+## Backup
+
+Under **More → Backup**, the owner saves the whole restaurant to one file: settings, guest page, menu and photos, team, orders, bookings and opening hours. Do it every week and keep the file away from the TableMan computer. **Restore a backup** on the same page replaces everything in the restaurant with a saved file, for example on a new computer. Team members then sign in again; your own sign-in stays as it is.
 
 ## Tips for tablets
 

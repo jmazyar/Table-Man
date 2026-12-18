@@ -3,13 +3,13 @@
 use std::{
     collections::HashMap,
     io::Cursor,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::Mutex,
 };
 
 use axum::{
     extract::{multipart::MultipartError, ConnectInfo, FromRequest, Multipart, Request, State},
-    http::{header::CONTENT_TYPE, Method, StatusCode},
+    http::{header::CONTENT_TYPE, HeaderMap, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -177,6 +177,54 @@ impl RateLimiter {
     }
 }
 
+/// The address of the device making a request: its own, or the one a trusted proxy reports.
+pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
+    let forwarded = headers.get("x-real-ip").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<IpAddr>().ok());
+    match forwarded {
+        Some(real) if cfg.trust_proxy => real,
+        _ => peer,
+    }
+    .to_canonical()
+}
+
+/// Signed-in devices seen recently, per restaurant, so managers can check that a new tablet
+/// reaches TableMan. Kept in memory only; requests from this computer itself are not listed.
+#[derive(Default)]
+pub struct Devices(Mutex<HashMap<(i64, IpAddr), Seen>>);
+
+#[derive(Clone)]
+pub struct Seen {
+    pub at: i64,
+    pub agent: String,
+    pub staff_id: Option<i64>,
+}
+
+pub const DEVICE_WINDOW_MS: i64 = 15 * 60 * 1000;
+
+impl Devices {
+    pub fn record(&self, restaurant: i64, ip: IpAddr, staff_id: Option<i64>, agent: &str) {
+        if ip.is_loopback() {
+            return;
+        }
+        let now = now_ms();
+        let mut seen = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if seen.len() > 5_000 {
+            seen.retain(|_, s| now - s.at < DEVICE_WINDOW_MS);
+        }
+        seen.insert((restaurant, ip), Seen { at: now, agent: agent.chars().take(300).collect(), staff_id });
+    }
+
+    /// The restaurant's devices seen in the last 15 minutes, most recent first.
+    pub fn recent(&self, restaurant: i64) -> Vec<(IpAddr, Seen)> {
+        let now = now_ms();
+        let seen = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut list: Vec<(IpAddr, Seen)> =
+            seen.iter().filter(|((r, _), s)| *r == restaurant && now - s.at < DEVICE_WINDOW_MS).map(|((_, ip), s)| (*ip, s.clone())).collect();
+        list.sort_by_key(|(_, s)| -s.at);
+        list
+    }
+}
+
 /// Limits anonymous write requests (sign-in, registration, password reset and guest submissions)
 /// per client address. Guests in one restaurant often share an address, so they get more room.
 pub async fn rate_limit(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request, next: Next) -> Response {
@@ -187,11 +235,7 @@ pub async fn rate_limit(State(st): State<St>, ConnectInfo(peer): ConnectInfo<Soc
         let limited = public || path == "/api/login" || path == "/api/register" || path == "/api/password" || path.starts_with("/api/password/");
         if limited {
             let group = if public { "public" } else { path.trim_start_matches("/api/") };
-            let forwarded = request.headers().get("x-real-ip").and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty());
-            let address = match forwarded {
-                Some(real) if st.cfg.trust_proxy => real.to_string(),
-                _ => peer.ip().to_string(),
-            };
+            let address = client_ip(&st.cfg, request.headers(), peer.ip());
             let limit = st.cfg.rate_limit.max(1);
             if let Err(error) = st.limiter.check(&format!("{group}:{address}"), if public { limit * 4 } else { limit }) {
                 return error.into_response();

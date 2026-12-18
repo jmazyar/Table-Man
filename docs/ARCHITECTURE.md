@@ -16,7 +16,7 @@ flowchart LR
 - The program is written in Rust (`axum` web framework, `sqlx` database access). The built web app (`web/dist`) is embedded in the program at build time, so one file is all a restaurant needs.
 - Requests under `/api/` go to the API. Every other path returns a file of the web app, or `index.html` for app routes such as `/r/<slug>`. Hashed files under `assets/` are cached for a year; everything else is revalidated.
 - Every response carries security headers (Content Security Policy, frame denial, `nosniff`, referrer policy). Responses are gzip-compressed and request bodies are limited to 6 MB.
-- Other devices on the same network open the computer's address, for example `http://192.168.1.20:8080`. The program finds that address at startup and logs it, announces `tableman.local` with multicast DNS for devices that support `.local` names (Apple devices, Windows, most Linux; often not Android), and `GET /api/network` gives it to the dashboard (or `PUBLIC_URL` when set). The dashboard then uses it for table QR codes and links even when it was opened as `localhost`, and shows it with a QR code for staff devices.
+- Other devices on the same network open the computer's address, for example `http://192.168.1.20:8080`. The program finds that address at startup and logs it, announces `tableman.local` with multicast DNS for devices that support `.local` names (Apple devices, Windows, most Linux; often not Android), and `GET /api/network` gives it to the dashboard (or `PUBLIC_URL` when set). The dashboard then uses it for table QR codes and links even when it was opened as `localhost`, and shows it with a QR code for staff devices. Each signed-in request also records the device's address and browser in memory (not this computer's own requests), so `GET /api/network` can list, to managers, the devices seen in the last 15 minutes.
 - The program stops cleanly on Ctrl+C or a stop signal from the system or Docker.
 
 ## Data folder and configuration
@@ -59,6 +59,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `service.rs` | Table service requests (assistance, water, bill). |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings and guest bookings with emails. |
 | `reports.rs` | Sales and activity report for a date range, and the CSV order export. |
+| `backup.rs` | Backup and restore of one restaurant as a JSON file (photos in base64), the same for SQLite and PostgreSQL. Restore replaces the restaurant's rows in one transaction and renumbers menu ids inside orders. |
 | `staff.rs` | Team accounts managed by the owner. |
 | `public.rs` | Everything guests call without signing in, under `/api/public/<slug>`. |
 | `web.rs` | The embedded web app and security headers. |

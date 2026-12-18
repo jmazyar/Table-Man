@@ -400,7 +400,19 @@ const routes = [
     const country = query.get('country') || '';
     return {providers: providersFor(country), selected: [...(db.providers[country] || [])].sort()};
   }],
-  ['GET', /^\/network$/, () => ({address: location.origin})],
+  ['GET', /^\/network$/, () => ({address: location.origin, local_address: null, loopback_only: false, devices: [
+    {address: '192.168.1.42', agent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
+      user: 'Sam', seen_at: new Date(Date.now() - 180000).toISOString(), this_device: false},
+    {address: '192.168.1.31', agent: navigator.userAgent, user: 'Owner', seen_at: new Date().toISOString(), this_device: true},
+  ]})],
+  ['GET', /^\/backup$/, () => ({tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db})],
+  ['POST', /^\/backup$/, (m, body) => {
+    const backup = body.backup || {};
+    if (backup.tableman_backup !== 1) throw bad('This is not a TableMan backup file, or the file is damaged.');
+    if (!backup.demo || !backup.data?.restaurant) throw bad('The demo can only restore backups saved from the demo.');
+    db = backup.data;
+    return {restored: {menu: db.menu.length, orders: db.orders.length}};
+  }],
   ['GET', /^\/countries$/, () => countries(() => true)],
   ['GET', /^\/provider-countries$/, () => countries(code => {
     const list = providersFor(code);

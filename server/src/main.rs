@@ -2,6 +2,7 @@
 //! PostgreSQL. Devices on the same network open it in a browser.
 
 mod auth;
+mod backup;
 mod config;
 mod countries;
 mod db;
@@ -30,6 +31,7 @@ pub struct AppState {
     pub jwt: auth::Jwt,
     pub limiter: util::RateLimiter,
     pub mailer: util::Mailer,
+    pub devices: util::Devices,
     /// Serialises changes that read and then write (orders, bookings, settings), as row locks would.
     pub lock: tokio::sync::Mutex<()>,
     /// The <name>.local address, when it is being announced on the network.
@@ -77,6 +79,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         jwt: auth::Jwt::new(&cfg.jwt_secret),
         mailer: util::Mailer::new(&cfg),
         limiter: util::RateLimiter::default(),
+        devices: util::Devices::default(),
         lock: tokio::sync::Mutex::new(()),
         local_url: announcement.as_ref().map(|a| a.url.clone()),
         db,
@@ -127,6 +130,7 @@ fn api() -> Router<St> {
         .merge(staff::routes())
         .merge(reservations::routes())
         .merge(reports::routes())
+        .merge(backup::routes())
         .merge(public::routes())
         .fallback(|| async { error::not_found("Not found") })
 }

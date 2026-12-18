@@ -1,14 +1,18 @@
 //! Sign-in tokens, the signed-in person, registration, sign-in and password recovery.
 
 use axum::{
-    extract::{FromRequestParts, State},
-    http::{header::AUTHORIZATION, request::Parts},
+    extract::{ConnectInfo, FromRequestParts, State},
+    http::{
+        header::{AUTHORIZATION, USER_AGENT},
+        request::Parts,
+    },
     routing::{get, post, put},
     Json, Router,
 };
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::net::SocketAddr;
 
 use crate::{db::*, error::*, util::*, St};
 
@@ -68,7 +72,7 @@ impl FromRequestParts<St> for AuthUser {
         let token = header.strip_prefix("Bearer ").ok_or_else(sign_in)?;
         let claims = st.jwt.parse(token.trim()).ok_or_else(sign_in)?;
         let mut c = st.db.acquire().await?;
-        match claims.staff_id {
+        let user = match claims.staff_id {
             None => {
                 let row = sqlx::query("SELECT token_version FROM owners WHERE id=$1")
                     .bind(claims.restaurant_id)
@@ -78,7 +82,7 @@ impl FromRequestParts<St> for AuthUser {
                 if row.int("token_version")? != claims.version {
                     return Err(sign_in());
                 }
-                Ok(AuthUser { restaurant_id: claims.restaurant_id, staff_id: None, role: Role::Owner })
+                AuthUser { restaurant_id: claims.restaurant_id, staff_id: None, role: Role::Owner }
             }
             Some(staff_id) => {
                 let row = sqlx::query("SELECT role, token_version FROM staff WHERE id=$1 AND owner_id=$2")
@@ -91,9 +95,14 @@ impl FromRequestParts<St> for AuthUser {
                     return Err(sign_in());
                 }
                 let role = if row.text("role")? == "manager" { Role::Manager } else { Role::Staff };
-                Ok(AuthUser { restaurant_id: claims.restaurant_id, staff_id: Some(staff_id), role })
+                AuthUser { restaurant_id: claims.restaurant_id, staff_id: Some(staff_id), role }
             }
+        };
+        if let Some(ConnectInfo(peer)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
+            let agent = parts.headers.get(USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+            st.devices.record(user.restaurant_id, client_ip(&st.cfg, &parts.headers, peer.ip()), user.staff_id, agent);
         }
+        Ok(user)
     }
 }
 
