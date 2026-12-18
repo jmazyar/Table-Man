@@ -2,7 +2,7 @@
 
 TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
 
-**[Website](https://jmazyar.github.io/table-man/)** · **[Try the demo](https://jmazyar.github.io/table-man/demo/)** · **[Install guide](https://jmazyar.github.io/table-man/install.html)** · **[User guide](https://jmazyar.github.io/table-man/guide.html)**
+**[Website](https://jmazyar.github.io/Table-Man/)** · **[Try the demo](https://jmazyar.github.io/Table-Man/demo/)** · **[Install guide](https://jmazyar.github.io/Table-Man/install.html)** · **[User guide](https://jmazyar.github.io/Table-Man/guide.html)**
 
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
@@ -44,9 +44,9 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 
 TableMan is one program. It serves the dashboard and the guest pages, and keeps its data in a folder on the computer it runs on. Other devices on the same network, such as a tablet at the counter or guests' phones, open it in a browser.
 
-The [install guide](https://jmazyar.github.io/table-man/install.html) covers each step in detail, including connecting tablets, printing QR codes, email, backups and updates.
+The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers each step in detail, including connecting tablets, printing QR codes, email, backups and updates.
 
-1. Download the program for your computer from the [latest release](https://github.com/jmazyar/table-man/releases/latest) (Windows, macOS or Linux).
+1. Download the program for your computer from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) (Windows, macOS or Linux).
 2. Start it. On macOS and Linux, allow it to run first (`chmod +x tableman`); Windows and macOS show a one-time warning because the program is not signed.
 3. Open http://localhost:8080 and create a restaurant. The program's window, and the dashboard's **Links & QR** tab, show the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 

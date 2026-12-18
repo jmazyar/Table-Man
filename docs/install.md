@@ -17,14 +17,14 @@ TableMan is a single program. You start it on one computer, and every other devi
 
 ## 1. Download
 
-Download the file for the computer that will run TableMan. The links always give the [latest release](https://github.com/jmazyar/table-man/releases/latest).
+Download the file for the computer that will run TableMan. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest).
 
 | Computer | File |
 | --- | --- |
-| Windows | [tableman-windows-x64.exe](https://github.com/jmazyar/table-man/releases/latest/download/tableman-windows-x64.exe) |
-| Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64](https://github.com/jmazyar/table-man/releases/latest/download/tableman-macos-arm64) |
-| Mac with an Intel processor | [tableman-macos-x64](https://github.com/jmazyar/table-man/releases/latest/download/tableman-macos-x64) |
-| Linux PC | [tableman-linux-x64](https://github.com/jmazyar/table-man/releases/latest/download/tableman-linux-x64) |
+| Windows | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
+| Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64) |
+| Mac with an Intel processor | [tableman-macos-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64) |
+| Linux PC | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
 
 To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon.
 
@@ -113,7 +113,7 @@ The folder also holds `secret.key`, which keeps everyone signed in. Treat backup
 
 1. Back up the data folder.
 2. Stop TableMan.
-3. Download the new file from the [latest release](https://github.com/jmazyar/table-man/releases/latest) and replace the old one.
+3. Download the new file from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) and replace the old one.
 4. Start TableMan. Your data is kept and updated automatically.
 
 ## Settings
