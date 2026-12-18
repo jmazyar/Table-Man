@@ -75,7 +75,7 @@ async fn list(State(st): State<St>, user: AuthUser) -> ApiResult {
     let unpaid = per_table(
         &mut c,
         "SELECT table_number, CAST(SUM(total) AS BIGINT) AS n FROM orders WHERE owner_id=$1 AND table_number IS NOT NULL \
-         AND status<>'cancelled' AND payment_status='unpaid' AND currency=$2 GROUP BY table_number",
+         AND status NOT IN ('cancelled','awaiting_payment') AND payment_status='unpaid' AND currency=$2 GROUP BY table_number",
         owner,
         Some(currency.as_str()),
     )
@@ -135,7 +135,7 @@ async fn bill(State(st): State<St>, user: AuthUser, P(number): P<i64>) -> ApiRes
     check_table(&mut c, user.restaurant_id, number).await?;
     let rows = sqlx::query(
         "SELECT id,items,total,currency,status,created_at FROM orders WHERE owner_id=$1 AND table_number=$2 \
-         AND status<>'cancelled' AND payment_status='unpaid' ORDER BY id",
+         AND status NOT IN ('cancelled','awaiting_payment') AND payment_status='unpaid' ORDER BY id",
     )
     .bind(user.restaurant_id)
     .bind(number)
@@ -171,7 +171,7 @@ async fn settle(State(st): State<St>, user: AuthUser, P(number): P<i64>, Body(bo
     let paid = sqlx::query(
         "UPDATE orders SET payment_status='paid', payment_method=$1, paid_at=$2, updated_at=$3, \
          status=CASE WHEN status='ready' THEN 'completed' ELSE status END \
-         WHERE owner_id=$4 AND table_number=$5 AND status<>'cancelled' AND payment_status='unpaid'",
+         WHERE owner_id=$4 AND table_number=$5 AND status NOT IN ('cancelled','awaiting_payment') AND payment_status='unpaid'",
     )
     .bind(method)
     .bind(now)

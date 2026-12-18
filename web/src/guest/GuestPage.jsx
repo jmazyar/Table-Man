@@ -4,7 +4,7 @@ import {countItems, money} from '../lib/format';
 import {useStoredList} from '../lib/hooks';
 import {presetFor} from '../lib/presets';
 import Booking from './Booking';
-import MyOrders from './MyOrders';
+import MyOrders, {returnUrl} from './MyOrders';
 
 // The camera library is large, so it loads only when a guest opens the scanner.
 const Scanner = lazy(() => import('../components/Scanner'));
@@ -96,7 +96,7 @@ function OrderView({slug, restaurant, table}) {
 
   async function order() {
     if (pending.current) return;
-    if ((restaurant.accept_cash || restaurant.accept_card) && !paymentMethod) { setMessage('Choose how you will pay.'); return; }
+    if ((restaurant.accept_cash || restaurant.accept_card || restaurant.online_payment) && !paymentMethod) { setMessage('Choose how you will pay.'); return; }
     if (table === null && fulfillment === 'delivery' && (!delivery.name.trim() || !delivery.phone.trim() || !delivery.address.trim())) {
       setMessage('Enter your name, phone number and delivery address.'); return;
     }
@@ -106,9 +106,11 @@ function OrderView({slug, restaurant, table}) {
       const result = await api(`/public/${encodeURIComponent(slug)}/orders`, send('POST', {
         table_number: table, items: cart, fulfillment: table !== null ? 'table' : fulfillment, payment_method: paymentMethod || null, note,
         delivery_name: delivery.name, delivery_phone: delivery.phone, delivery_address: delivery.address,
+        return_url: paymentMethod === 'online' ? returnUrl() : null,
       }));
       setStored(previous => [...previous, {id: result.id, token: result.token, at: Date.now()}]);
       setCart([]); setNote('');
+      if (result.payment_url) { setMessage('Opening the payment page…'); window.location.assign(result.payment_url); return; }
       setMessage(`Order #${result.id} sent to the restaurant. Follow its progress above.`);
       document.querySelector('.my-orders')?.scrollIntoView({behavior: 'smooth'});
     } catch (e) { setMessage(e.message); }
@@ -175,13 +177,16 @@ function OrderView({slug, restaurant, table}) {
       </div>
       <p role="status">{serviceMessage}</p>
     </section>}
-    {ordering && (restaurant.accept_cash || restaurant.accept_card) && <section className="payment-preference">
+    {ordering && (restaurant.accept_cash || restaurant.accept_card || restaurant.online_payment) && <section className="payment-preference">
       <p className="eyebrow">PAYMENT</p>
       <h2>How will you pay?</h2>
       <div className="card fulfillment-options">
         {restaurant.accept_cash && <label><input type="radio" name="payment_method" checked={paymentMethod === 'cash'} onChange={() => setPaymentMethod('cash')}/> Cash in person</label>}
         {restaurant.accept_card && <label><input type="radio" name="payment_method" checked={paymentMethod === 'card'} onChange={() => setPaymentMethod('card')}/> Card in person</label>}
-        <p>Pay the restaurant directly when you receive your order.</p>
+        {restaurant.online_payment && <label><input type="radio" name="payment_method" checked={paymentMethod === 'online'} onChange={() => setPaymentMethod('online')}/> Pay online now</label>}
+        <p>{paymentMethod === 'online'
+          ? 'You pay on a secure payment page by card, Apple Pay, Google Pay or a local method such as WeChat Pay or Alipay. The kitchen gets your order once it is paid.'
+          : 'Pay the restaurant directly when you receive your order.'}</p>
       </div>
     </section>}
     {ordering && <div className="card checkout">

@@ -39,7 +39,7 @@ export const fulfillmentLabel = order =>
 
 export const orderStatuses = ['new', 'accepted', 'preparing', 'ready', 'completed', 'cancelled'];
 export const orderStatusLabel = {
-  new: 'Received', accepted: 'Accepted', preparing: 'Being prepared', ready: 'Ready', completed: 'Completed', cancelled: 'Cancelled',
+  awaiting_payment: 'Waiting for payment', new: 'Received', accepted: 'Accepted', preparing: 'Being prepared', ready: 'Ready', completed: 'Completed', cancelled: 'Cancelled',
 };
 export const reservationStatuses = ['pending', 'confirmed', 'seated', 'no_show', 'declined', 'cancelled'];
 export const reservationStatusLabel = {

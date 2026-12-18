@@ -109,7 +109,7 @@ To back up, stop TableMan and copy the whole folder to a USB stick or cloud driv
 
 If the program is in a place it cannot write to, such as Program Files, it keeps its data in the system's app-data folder instead (`%APPDATA%\TableMan` on Windows, `Library/Application Support/TableMan` on a Mac); the TableMan window shows where.
 
-The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private.
+The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private. A Stripe key for online payments is stored in the database, so copies of the data folder include it, but backup files from **More → Backup** do not.
 
 ## Update to a new version
 

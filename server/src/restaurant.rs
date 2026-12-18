@@ -252,7 +252,7 @@ async fn delete_account(State(st): State<St>, user: AuthUser, Body(body): Body<P
     .bind(owner)
     .execute(&mut *tx)
     .await?;
-    for table in ["staff", "menu", "orders", "service_requests", "restaurant_tables", "restaurant_provider_preferences", "reservations", "opening_hours"] {
+    for table in ["payments", "payment_accounts", "staff", "menu", "orders", "service_requests", "restaurant_tables", "restaurant_provider_preferences", "reservations", "opening_hours"] {
         sqlx::query(&format!("DELETE FROM {table} WHERE owner_id=$1")).bind(owner).execute(&mut *tx).await?;
     }
     sqlx::query("DELETE FROM owners WHERE id=$1").bind(owner).execute(&mut *tx).await?;

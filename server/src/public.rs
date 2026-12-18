@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use axum::{
     extract::{Query, State},
-    http::header,
+    http::{header, HeaderMap},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use crate::{
     db::*,
     error::*,
-    menu, orders,
+    menu, orders, payments,
     reservations::{self, BookingRequest},
     restaurant::{profile, PROFILE_COLUMNS},
     service,
@@ -32,6 +32,7 @@ pub fn routes() -> Router<St> {
         .route("/public/{slug}/menu/{item}/photo", get(menu_photo))
         .route("/public/{slug}/orders", post(order))
         .route("/public/{slug}/orders/{token}", get(order_status))
+        .route("/public/{slug}/orders/{token}/pay", post(pay))
         .route("/public/{slug}/requests", post(service_request))
         .route("/public/{slug}/availability", get(availability))
         .route("/public/{slug}/reservations", post(reserve))
@@ -52,6 +53,7 @@ async fn restaurant(State(st): State<St>, P(slug): P<String>) -> ApiResult {
     object.insert("opening_hours".into(), reservations::opening_hours(&mut c, id).await?);
     // Whether guests can be promised confirmation emails.
     object.insert("email_enabled".into(), json!(st.mailer.enabled()));
+    object.insert("online_payment".into(), json!(payments::online_available(&mut c, id).await?));
     Ok(Json(Value::Object(object)))
 }
 
@@ -94,16 +96,50 @@ async fn restaurant_id(st: &St, slug: &str) -> Result<i64, ApiError> {
     id.ok_or_else(|| not_found("Restaurant not found"))
 }
 
-async fn order(State(st): State<St>, P(slug): P<String>, Body(body): Body<orders::OrderRequest>) -> ApiResult {
-    let id = restaurant_id(&st, &slug).await?;
-    orders::create(&st, id, body, "guest").await
+/// The guest page to return to after paying online. It must be on this server, under the address
+/// the guest used, so a payment page cannot send guests elsewhere.
+fn return_url(headers: &HeaderMap, value: &Option<String>) -> Result<String, ApiError> {
+    let text = trim_to_none(value).ok_or_else(invalid)?;
+    let url = url::Url::parse(&text).map_err(|_| invalid())?;
+    let host = match (url.host_str(), url.port()) {
+        (Some(host), Some(port)) => format!("{host}:{port}"),
+        (Some(host), None) => host.to_string(),
+        _ => return Err(invalid()),
+    };
+    let used = [header::HOST.as_str(), "x-forwarded-host"]
+        .iter()
+        .filter_map(|name| headers.get(*name).and_then(|v| v.to_str().ok()))
+        .any(|value| value.eq_ignore_ascii_case(&host));
+    if !["http", "https"].contains(&url.scheme()) || !used || text.len() > 1000 {
+        return Err(bad("Invalid return address"));
+    }
+    Ok(text)
 }
 
-/// Live status of a guest's own order.
-async fn order_status(State(st): State<St>, P((slug, token)): P<(String, String)>) -> ApiResult {
+async fn order(State(st): State<St>, headers: HeaderMap, P(slug): P<String>, Body(body): Body<orders::OrderRequest>) -> ApiResult {
+    let id = restaurant_id(&st, &slug).await?;
+    let online = body.payment_method.as_deref().map(str::trim) == Some("online");
+    let back = if online { Some(return_url(&headers, &body.return_url)?) } else { None };
+    let Json(mut created) = orders::create(&st, id, body, "guest").await?;
+    if let Some(back) = back {
+        let order_id = created["id"].as_i64().ok_or_else(|| internal("order without id"))?;
+        match payments::start(&st, id, order_id, &back).await {
+            Ok(url) => created["payment_url"] = json!(url),
+            Err(error) => {
+                // The guest is told and can order again, for example paying at the counter.
+                let mut c = st.db.acquire().await?;
+                sqlx::query("UPDATE orders SET status='cancelled', updated_at=$1 WHERE id=$2").bind(now_ms()).bind(order_id).execute(&mut *c).await?;
+                return Err(error);
+            }
+        }
+    }
+    Ok(Json(created))
+}
+
+async fn guest_order(st: &St, slug: &str, token: &str) -> Result<sqlx::any::AnyRow, ApiError> {
     let mut c = st.db.acquire().await?;
     let row = sqlx::query(
-        "SELECT o.id,o.status,o.payment_status,o.items,o.total,o.currency,o.fulfillment,o.table_number,o.created_at \
+        "SELECT o.id,o.owner_id,o.status,o.payment_status,o.payment_method,o.items,o.total,o.currency,o.fulfillment,o.table_number,o.created_at \
          FROM orders o JOIN owners r ON r.id=o.owner_id WHERE r.slug=$1 AND o.public_token=$2",
     )
     .bind(slug)
@@ -111,7 +147,37 @@ async fn order_status(State(st): State<St>, P((slug, token)): P<(String, String)
     .fetch_optional(&mut *c)
     .await?
     .ok_or_else(|| not_found("Order not found"))?;
-    Ok(Json(row.json()?))
+    Ok(row)
+}
+
+/// Live status of a guest's own order. An order waiting for its online payment is checked with
+/// the payment provider first, so it moves on as soon as the guest comes back from paying.
+async fn order_status(State(st): State<St>, P((slug, token)): P<(String, String)>) -> ApiResult {
+    let mut row = guest_order(&st, &slug, &token).await?;
+    if row.text("status")? == "awaiting_payment" {
+        if let Err(error) = payments::refresh_order(&st, row.int("id")?).await {
+            tracing::warn!("Could not check an online payment: {}", error.detail);
+        }
+        row = guest_order(&st, &slug, &token).await?;
+    }
+    let mut value = row.json()?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove("owner_id");
+    }
+    Ok(Json(value))
+}
+
+#[derive(Deserialize)]
+struct PayRequest {
+    return_url: Option<String>,
+}
+
+/// A new payment page for an order that is still waiting for its online payment.
+async fn pay(State(st): State<St>, headers: HeaderMap, P((slug, token)): P<(String, String)>, Body(body): Body<PayRequest>) -> ApiResult {
+    let back = return_url(&headers, &body.return_url)?;
+    let row = guest_order(&st, &slug, &token).await?;
+    let url = payments::start(&st, row.int("owner_id")?, row.int("id")?, &back).await?;
+    Ok(Json(json!({"payment_url": url})))
 }
 
 #[derive(Deserialize)]

@@ -405,6 +405,8 @@ const routes = [
       user: 'Sam', seen_at: new Date(Date.now() - 180000).toISOString(), this_device: false},
     {address: '192.168.1.31', agent: navigator.userAgent, user: 'Owner', seen_at: new Date().toISOString(), this_device: true},
   ]})],
+  ['GET', /^\/payments$/, () => ({providers: [{provider: 'stripe', connected: false, online_enabled: false}]})],
+  ['PUT', /^\/payments\/stripe$/, () => { throw bad('Online payments work in TableMan on your own computer, not in this demo.'); }],
   ['GET', /^\/backup$/, () => ({tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db})],
   ['POST', /^\/backup$/, (m, body) => {
     const backup = body.backup || {};

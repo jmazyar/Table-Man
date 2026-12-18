@@ -17,6 +17,7 @@ mod menu;
 mod orders;
 #[cfg(feature = "desktop")]
 mod panel;
+mod payments;
 mod public;
 mod reports;
 mod reservations;
@@ -199,6 +200,7 @@ async fn run(ready: Option<mpsc::Sender<Result<Ready, String>>>) -> Result<(), B
         }
     }
     tokio::spawn(autobackup::daily(state.clone()));
+    tokio::spawn(payments::watch(state.clone()));
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await?;
     if let Some(announcement) = announcement {
         announcement.stop();
@@ -218,6 +220,7 @@ fn api() -> Router<St> {
         .merge(reservations::routes())
         .merge(reports::routes())
         .merge(backup::routes())
+        .merge(payments::routes())
         .merge(public::routes())
         .fallback(|| async { error::not_found("Not found") })
 }

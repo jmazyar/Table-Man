@@ -25,8 +25,10 @@ pub struct OrderRequest {
     delivery_name: Option<String>,
     delivery_phone: Option<String>,
     delivery_address: Option<String>,
-    payment_method: Option<String>,
+    pub payment_method: Option<String>,
     note: Option<String>,
+    /// For orders paid online: the guest page to come back to after paying.
+    pub return_url: Option<String>,
 }
 
 /// A request body that changes a status, such as `{"status": "completed"}`.
@@ -87,7 +89,12 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         return Err(bad("Enter a name, phone number and delivery address"));
     }
     let payment = trim_to_none(&order.payment_method);
-    if let Some(method) = payment.as_deref() {
+    let online = payment.as_deref() == Some("online");
+    if online {
+        if source != "guest" || !crate::payments::online_available(&mut tx, restaurant_id).await? {
+            return Err(bad("This restaurant does not take online payments"));
+        }
+    } else if let Some(method) = payment.as_deref() {
         if method != "cash" && method != "card" {
             return Err(bad("Invalid payment method"));
         }
@@ -121,7 +128,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .await?;
     }
     let now = now_ms();
-    let mut sql = Sql::new("INSERT INTO orders (owner_id,table_number,items,total,currency,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,note,public_token,source,created_at,updated_at) VALUES (");
+    let mut sql = Sql::new("INSERT INTO orders (owner_id,table_number,items,total,currency,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,note,public_token,source,status,created_at,updated_at) VALUES (");
     sql.arg(restaurant_id)
         .push(",")
         .arg(order.table_number)
@@ -148,6 +155,9 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .push(",")
         .arg(source)
         .push(",")
+        // An order paid online reaches the kitchen once the payment has gone through.
+        .arg(if online { "awaiting_payment" } else { "new" })
+        .push(",")
         .arg(now)
         .push(",")
         .arg(now)
@@ -172,7 +182,7 @@ async fn list(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<
     if active {
         sql.push(" AND status IN ('new','accepted','preparing','ready') ORDER BY id");
     } else if let Some(status) = status {
-        if !STATUSES.contains(&status.as_str()) {
+        if !STATUSES.contains(&status.as_str()) && status != "awaiting_payment" {
             return Err(bad("Invalid status"));
         }
         sql.push(" AND status=").arg(status).push(" ORDER BY id DESC LIMIT 200");

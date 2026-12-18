@@ -20,6 +20,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
 - Order at a table, or as eat in, takeaway or restaurant delivery, with a note for the kitchen and a payment preference.
+- Online payment with the restaurant's own Stripe account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay and other local methods. Orders reach the kitchen once paid.
 - Live order status: received, accepted, being prepared, ready.
 - Call for assistance, water or the bill from the table.
 - Book a table from the available times, see the booking's status and cancel it online.
@@ -115,4 +116,4 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 
 ## Scope
 
-TableMan records payments but does not process them, and provider choices in settings are not connected to those providers. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.
+Online payments go through Stripe. Card terminals and other payment providers are not connected yet, and provider choices in settings are only a list. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.

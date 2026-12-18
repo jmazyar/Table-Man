@@ -26,18 +26,18 @@ export default function Orders() {
           <strong>{fulfillmentLabel(o)} · Order #{o.id}</strong> <span className={`pill pill-${o.payment_status}`}>{o.payment_status === 'paid' ? `Paid${o.payment_method ? ` · ${o.payment_method}` : ''}` : 'Unpaid'}</span>
           <p>{summarizeItems(o.items).map(i => `${i.count} × ${i.name}`).join(', ')} · {money(o.total, o.currency)}</p>
           {o.note && <p>Note: {o.note}</p>}
-          {o.payment_status !== 'paid' && o.payment_method && <p>Payment preference: {o.payment_method === 'cash' ? 'Cash' : 'Card in person'}</p>}
+          {o.payment_status !== 'paid' && o.payment_method && o.status !== 'awaiting_payment' && <p>Payment preference: {o.payment_method === 'cash' ? 'Cash' : o.payment_method === 'online' ? 'Online (not paid)' : 'Card in person'}</p>}
           {o.fulfillment === 'delivery' && <p>{o.delivery_name} · <a href={`tel:${o.delivery_phone}`}>{o.delivery_phone}</a><br/>{o.delivery_address}</p>}
           <small>{dateTime(o.created_at)}{o.source === 'staff' ? ' · entered by staff' : ''}</small>
         </div>
-        <div className="order-controls">
+        {o.status === 'awaiting_payment' ? <div className="order-controls"><span className="pill">Waiting for online payment</span></div> : <div className="order-controls">
           <select aria-label={`Status of order ${o.id}`} value={o.status} disabled={busy} onChange={e => update(o.id, {status: e.target.value})}>
             {orderStatuses.map(s => <option key={s} value={s}>{orderStatusLabel[s]}</option>)}
           </select>
           {o.status !== 'cancelled' && (o.payment_status === 'paid'
             ? <button className="text" disabled={busy} onClick={() => update(o.id, {payment_status: 'unpaid'}, '/payment')}>Mark unpaid</button>
-            : <button className="secondary" disabled={busy} onClick={() => update(o.id, {payment_status: 'paid', payment_method: o.payment_method || null}, '/payment')}>Mark paid</button>)}
-        </div>
+            : <button className="secondary" disabled={busy} onClick={() => update(o.id, {payment_status: 'paid', payment_method: o.payment_method === 'online' ? null : o.payment_method || null}, '/payment')}>Mark paid</button>)}
+        </div>}
       </div>) : <p>Orders will appear here when guests place them.</p>}
     </div>
   </section>;

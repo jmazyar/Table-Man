@@ -9,6 +9,7 @@ one in use: it leaves rows in the database if it fails part-way.
 """
 import datetime as dt
 import json
+import os
 import struct
 import sys
 import time
@@ -247,6 +248,10 @@ def main():
     check(call("GET", "/me", token=other)["name"] == "Other", "failed restore changes nothing")
     call("DELETE", "/me", {"password": "other-pass-1"}, token=other)
 
+    # Online payments, against the stand-in Stripe of fake_providers.py (STRIPE_STAND_IN is its address)
+    if os.environ.get("STRIPE_STAND_IN"):
+        online_payments(token, manager_token, slug, menu[0]["id"])
+
     # Passwords
     call("POST", "/password/forgot", {"email": owner_email})
     call("POST", "/password/forgot", {"email": f"nobody-{suffix}@example.com"})
@@ -262,6 +267,55 @@ def main():
     call("GET", f"/public/{slug}", expect=404)
     call("POST", "/login", {"email": manager_email, "password": "manager-pass-1"}, expect=401)
     print(f"OK: {passed} checks passed against {BASE}")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def online_payments(token, manager_token, slug, dish):
+    settings = call("GET", "/payments", token=token)
+    check(settings["providers"][0] == {"provider": "stripe", "connected": False, "online_enabled": False}, "Stripe starts disconnected")
+    call("GET", "/payments", token=manager_token, expect=403)
+    call("PUT", "/payments/stripe", {"secret_key": "pk_test_public"}, token=token, expect=400)
+    call("PUT", "/payments/stripe", {"secret_key": "sk_test_wrong"}, token=token, expect=400)
+    call("PUT", "/payments/stripe", {"online_enabled": True}, token=token, expect=400)  # no key yet
+    call("PUT", "/payments/nowhere", {"secret_key": "sk_test_tableman"}, token=token, expect=404)
+    stripe = call("PUT", "/payments/stripe", {"secret_key": "sk_test_tableman"}, token=token)["providers"][0]
+    check(stripe["connected"] and stripe["test_mode"] and stripe["online_enabled"] and stripe["account_name"] == "Stand-in Stripe"
+          and stripe["key_hint"] == "sk_test_…tman" and "secret" not in json.dumps(stripe), "Stripe connected, key never shown")
+    check(call("GET", f"/public/{slug}")["online_payment"] is True, "guests are offered online payment")
+
+    back = f"{BASE}/r/{slug}?table=1"
+    order = {"items": [dish, dish], "payment_method": "online"}
+    call("POST", "/orders", order, token=token, expect=400)  # staff take payment in person
+    call("POST", f"/public/{slug}/orders", order, expect=400)  # no return address
+    call("POST", f"/public/{slug}/orders", {**order, "return_url": f"https://elsewhere.example/r/{slug}"}, expect=400)
+    placed = call("POST", f"/public/{slug}/orders", {**order, "return_url": back})
+    check(placed["status"] == "awaiting_payment" and placed["payment_url"].startswith(os.environ["STRIPE_STAND_IN"]), "online order waits for payment")
+    check(all(o["id"] != placed["id"] for o in call("GET", "/orders?active=1", token=token)), "unpaid online order is not sent to the kitchen")
+    check(call("GET", f"/public/{slug}/orders/{placed['token']}")["status"] == "awaiting_payment", "guest sees it waits for payment")
+    again = call("POST", f"/public/{slug}/orders/{placed['token']}/pay", {"return_url": back})
+    check(again["payment_url"] != placed["payment_url"], "a guest can open a new payment page")
+
+    try:
+        urllib.request.build_opener(NoRedirect).open(placed["payment_url"])
+        raise AssertionError("the stand-in payment page did not send the guest back")
+    except urllib.error.HTTPError as error:
+        check(error.code == 303 and error.headers["Location"] == back, "the guest comes back to the guest page")
+    tracked = call("GET", f"/public/{slug}/orders/{placed['token']}")
+    check(tracked["status"] == "new" and tracked["payment_status"] == "paid" and tracked["payment_method"] == "online"
+          and "owner_id" not in tracked, "paid online order goes to the kitchen")
+    check(any(o["id"] == placed["id"] and o["payment_status"] == "paid" for o in call("GET", "/orders?active=1", token=token)), "kitchen sees the paid order")
+    call("POST", f"/public/{slug}/orders/{placed['token']}/pay", {"return_url": back}, expect=400)  # already paid
+
+    stripe = call("PUT", "/payments/stripe", {"online_enabled": False}, token=token)["providers"][0]
+    check(stripe["connected"] and not stripe["online_enabled"], "online payment switched off")
+    check(call("GET", f"/public/{slug}")["online_payment"] is False, "guests are no longer offered online payment")
+    call("POST", f"/public/{slug}/orders", {**order, "return_url": back}, expect=400)
+    call("DELETE", "/payments/stripe", token=token)
+    check(not call("GET", "/payments", token=token)["providers"][0]["connected"], "Stripe disconnected")
 
 
 if __name__ == "__main__":

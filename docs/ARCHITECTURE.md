@@ -53,12 +53,14 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |
 | `schema.sql` | The database schema, written once for both SQLite and PostgreSQL. |
 | `migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |
+| `migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer. |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
 | `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the provider catalog (`countries.rs`). |
 | `menu.rs` | Menu items, photos, availability and display order. |
 | `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
+| `payments.rs` | Online payments: connecting the owner's Stripe account, Stripe Checkout pages for guest orders, checking payments and cancelling unpaid online orders. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings and guest bookings with emails. |
@@ -68,7 +70,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `public.rs` | Everything guests call without signing in, under `/api/public/<slug>`. |
 | `web.rs` | The embedded web app and security headers. |
 
-Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow.
+Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow. `fake_providers.py` stands in for Stripe there (`STRIPE_API_BASE`), so payments are tested without accounts or the internet.
 
 ### Web (`web/src`)
 
@@ -109,6 +111,17 @@ Password reset stores only a SHA-256 hash of a random token, valid for one hour 
 5. At a table, guests can call for assistance, water or the bill. A repeat request while one is still open is not duplicated.
 
 Staff can also place orders from the Tables tab. Those orders are marked as entered by staff.
+
+### Paying online
+
+When the owner has connected Stripe (`PUT /api/payments/stripe` with a secret key, checked with Stripe before it is stored), the guest page offers **Pay online now**:
+
+1. The order is saved with status `awaiting_payment`, which keeps it out of the kitchen, the open bills and the active order list. The guest's browser sends the guest page's own address as `return_url`; it must be on the host the guest used.
+2. The program creates a Stripe Checkout session for the order total (`POST /v1/checkout/sessions`) and the browser goes to its page. Stripe shows the payment methods the owner turned on, including local ones such as WeChat Pay and Alipay.
+3. Stripe sends the guest back to the guest page. Tracking the order (`GET /api/public/<slug>/orders/<token>`) asks Stripe about the session; once it is paid, the order becomes `new`, paid, with method `online`, and reaches the kitchen.
+4. A background task checks open sessions every 20 seconds, in case the guest does not come back, and cancels online orders still unpaid after 35 minutes. `POST /api/public/<slug>/orders/<token>/pay` opens a new payment page for an unpaid order.
+
+Because TableMan asks Stripe rather than waiting for Stripe to call it, payments work without a public address or webhooks. Secret keys are never sent back to the browser and are left out of backup files.
 
 ## Kitchen and dining room
 
@@ -151,6 +164,8 @@ The Reports tab covers a date range in the restaurant's time zone. Revenue count
 | `reservations` | Guest, contact, party size, start time, status, note, assigned table, guest token. |
 | `opening_hours` | Weekly opening periods per restaurant. |
 | `restaurant_provider_preferences` | Payment and delivery providers the owner works with. |
+| `payment_accounts` | The owner's connected payment provider: secret key, account name and whether guests may pay online. |
+| `payments` | Each online payment attempt: provider reference (Stripe Checkout session), amount, currency and status (`pending`, `paid`, `expired`). |
 
 Deleting a restaurant deletes its rows in every table. Prices are integer hundredths of the restaurant currency. Changing currency does not convert menu prices; past orders keep the currency they were placed in. Photos (JPEG or PNG, under 5 MB and 25 megapixels, decoded to verify them) are stored in the database, so a backup includes them. Image URLs contain a content hash, so browsers cache them for a year.
 
@@ -158,7 +173,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, `migration-2.sql` the second. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` and `migration-3.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 
@@ -174,7 +189,7 @@ The same program runs on a server or container platform; `Dockerfile` and `compo
 
 ## Not included
 
-- Online card payments and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
+- Card terminals, payment providers other than Stripe, and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
 - Native mobile apps. The web app is responsive and installable to the home screen.
 - Push notifications when the dashboard is closed, and SMS.
 - Accounts for guests. Guests stay anonymous; their browser remembers their own orders and reservations.

@@ -75,7 +75,19 @@ When a dish runs out, open **Menu** and click **Mark sold out**. Guests can no l
 
 From your restaurant link (without a table), guests choose **eat in**, **takeaway** or, if enabled, **delivery** with their contact details.
 
-TableMan does not take card payments online. Guests pay at the table or counter as usual, and staff record the payment.
+Guests normally pay at the table or counter, and staff record the payment. If the owner has connected Stripe (below), guests can also choose **Pay online now**.
+
+## Online payments
+
+Under **More → Payments**, the owner connects the restaurant's own [Stripe](https://stripe.com) account, so guests can pay when they order. The money goes straight to your Stripe account; TableMan never sees card details.
+
+1. Create a Stripe account, or sign in.
+2. In Stripe's **Payment methods** settings, turn on what your guests use: cards, Apple Pay and Google Pay, and local methods such as WeChat Pay, Alipay, iDEAL, Bancontact, BLIK or Klarna. Guests see the ones that fit their country and currency.
+3. Copy the secret key from **Developers → API keys** and paste it into **Connect Stripe**. Try it first with a test key (`sk_test_…`) and the test card 4242 4242 4242 4242, then connect your live key.
+
+A guest who chooses **Pay online now** goes to Stripe's payment page and then back to your guest page. The kitchen gets the order once it is paid, marked **Paid · online**. Until then it is shown as **Waiting for online payment** under **Orders**, and the guest can press **Pay now** to try again. Orders not paid within 35 minutes are cancelled. Refunds are made in your Stripe dashboard.
+
+The secret key stays on the TableMan computer and is not part of backup files, so connect Stripe again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address.
 
 ## Bookings
 

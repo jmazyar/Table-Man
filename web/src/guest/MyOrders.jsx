@@ -1,14 +1,20 @@
 import React, {useState} from 'react';
-import {api} from '../lib/api';
+import {api, send} from '../lib/api';
 import {money, orderStatusLabel, summarizeItems, time} from '../lib/format';
 import {usePolling} from '../lib/hooks';
 
 const steps = ['new', 'accepted', 'preparing', 'ready', 'completed'];
 
+/** The page to come back to after paying online: this one, as the guest sees it. */
+export function returnUrl() {
+  return window.location.origin + window.location.pathname + window.location.search;
+}
+
 /** Live status of the orders this browser placed in the last 12 hours. */
 export default function MyOrders({slug, stored, setStored}) {
   const [orders, setOrders] = useState({});
   const [offline, setOffline] = useState(false);
+  const [payError, setPayError] = useState('');
   const recent = stored.filter(entry => Date.now() - entry.at < 12 * 3600 * 1000).slice(-5);
   usePolling(async () => {
     // null: the restaurant says the order does not exist. undefined: no answer (for example a Wi-Fi
@@ -25,6 +31,13 @@ export default function MyOrders({slug, stored, setStored}) {
     const missing = results.filter(([, order]) => order === null).map(([token]) => token);
     if (missing.length || recent.length !== stored.length) setStored(previous => previous.filter(e => recent.some(r => r.token === e.token) && !missing.includes(e.token)));
   }, 10000, [recent.map(e => e.token).join()]);
+  async function pay(token) {
+    setPayError('');
+    try {
+      const result = await api(`/public/${encodeURIComponent(slug)}/orders/${encodeURIComponent(token)}/pay`, send('POST', {return_url: returnUrl()}));
+      window.location.assign(result.payment_url);
+    } catch (e) { setPayError(e.message); }
+  }
   if (!recent.length) return null;
   return <section className="my-orders" aria-live="polite">
     <p className="eyebrow">YOUR ORDERS</p>
@@ -36,10 +49,18 @@ export default function MyOrders({slug, stored, setStored}) {
       const step = steps.indexOf(order.status);
       return <div className="card order-tracker" key={entry.token}>
         <div className="sectionhead"><strong>Order #{order.id} · {time(order.created_at)}</strong><span className="table-pill">{orderStatusLabel[order.status]}</span></div>
-        {order.status === 'cancelled'
-          ? <p>The restaurant could not accept this order. Please ask a member of staff.</p>
+        {order.status === 'awaiting_payment'
+          ? <div className="pay-now">
+            <p>This order goes to the kitchen once it is paid.</p>
+            <button className="primary" onClick={() => pay(entry.token)}>Pay now</button>
+            {payError && <p role="alert">{payError}</p>}
+          </div>
+          : order.status === 'cancelled'
+          ? <p>{order.payment_method === 'online' && order.payment_status !== 'paid'
+            ? 'This order was not paid in time, so it was cancelled. You can order again.'
+            : 'The restaurant could not accept this order. Please ask a member of staff.'}</p>
           : <ol className="progress">{steps.slice(0, 4).map((s, i) => <li key={s} className={i <= step ? 'done' : ''}>{orderStatusLabel[s]}</li>)}</ol>}
-        <p>{summarizeItems(order.items).map(i => `${i.count} × ${i.name}`).join(', ')} · {money(order.total, order.currency)}{order.payment_status === 'paid' ? ' · Paid' : ''}</p>
+        <p>{summarizeItems(order.items).map(i => `${i.count} × ${i.name}`).join(', ')} · {money(order.total, order.currency)}{order.payment_status === 'paid' ? (order.payment_method === 'online' ? ' · Paid online' : ' · Paid') : ''}</p>
       </div>;
     })}
   </section>;
