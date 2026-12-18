@@ -1,5 +1,5 @@
 //! Settings from environment variables. Everything has a working default, so the program starts
-//! without any configuration and keeps its data in the user's application data folder.
+//! without any configuration and keeps its data in a tableman-data folder next to the program.
 
 use std::{
     env, fs,
@@ -74,11 +74,14 @@ impl Config {
     pub fn load() -> Result<Self, String> {
         let port = number("PORT", 8080u16)?;
         let host = number("HOST", IpAddr::from([0, 0, 0, 0]))?;
-        let data_dir = var("DATA_DIR")
-            .map(PathBuf::from)
-            .or_else(|| dirs::data_dir().map(|dir| dir.join("TableMan")))
-            .unwrap_or_else(|| PathBuf::from("data"));
-        fs::create_dir_all(&data_dir).map_err(|e| format!("Cannot create the data folder {}: {e}", data_dir.display()))?;
+        let data_dir = match var("DATA_DIR") {
+            Some(dir) => {
+                let dir = PathBuf::from(dir);
+                fs::create_dir_all(&dir).map_err(|e| format!("Cannot create the data folder {}: {e}", dir.display()))?;
+                dir
+            }
+            None => default_data_dir()?,
+        };
         let data_dir = std::path::absolute(&data_dir).unwrap_or(data_dir);
         let database_url = match var("DATABASE_URL") {
             Some(url) => url,
@@ -126,6 +129,26 @@ impl Config {
     pub fn database_kind(&self) -> &'static str {
         if self.database_url.starts_with("sqlite:") { "SQLite" } else { "PostgreSQL" }
     }
+}
+
+/// Without DATA_DIR, data lives in a "tableman-data" folder next to the program, so the program and
+/// its data move and back up together. When that folder cannot be created or written, because the
+/// program is in a protected place such as Program Files, the user's application data folder is used.
+fn default_data_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = env::current_exe().ok().and_then(|exe| exe.parent().map(|parent| parent.join("tableman-data"))) {
+        if fs::create_dir_all(&dir).is_ok() && writable(&dir) {
+            return Ok(dir);
+        }
+        tracing::warn!("Cannot write to {}, so data is kept in the application data folder instead.", dir.display());
+    }
+    let dir = dirs::data_dir().map(|base| base.join("TableMan")).unwrap_or_else(|| PathBuf::from("tableman-data"));
+    fs::create_dir_all(&dir).map_err(|e| format!("Cannot create the data folder {}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(".write-test");
+    fs::write(&probe, b"").and_then(|()| fs::remove_file(&probe)).is_ok()
 }
 
 /// Without JWT_SECRET, a random secret is created once and kept in the data folder, so sign-ins

@@ -2,13 +2,13 @@
 
 TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
 
-<h3 align="center">
-  <a href="https://jmazyar.github.io/Table-Man/">🌐 Website</a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://jmazyar.github.io/Table-Man/demo/">▶ Try&nbsp;the&nbsp;demo</a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/jmazyar/Table-Man/releases/latest">⬇ Download</a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://jmazyar.github.io/Table-Man/install.html">🛠 Install&nbsp;guide</a>&nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://jmazyar.github.io/Table-Man/guide.html">📖 User&nbsp;guide</a>
-</h3>
+<p align="center">
+  <a href="https://jmazyar.github.io/Table-Man/"><kbd>&nbsp;🌐&nbsp;Website&nbsp;</kbd></a>&nbsp;
+  <a href="https://jmazyar.github.io/Table-Man/demo/"><kbd>&nbsp;▶&nbsp;Try&nbsp;the&nbsp;demo&nbsp;</kbd></a>&nbsp;
+  <a href="https://github.com/jmazyar/Table-Man/releases/latest"><kbd>&nbsp;⬇&nbsp;Download&nbsp;</kbd></a>&nbsp;
+  <a href="https://jmazyar.github.io/Table-Man/install.html"><kbd>&nbsp;🛠&nbsp;Install&nbsp;guide&nbsp;</kbd></a>&nbsp;
+  <a href="https://jmazyar.github.io/Table-Man/guide.html"><kbd>&nbsp;📖&nbsp;User&nbsp;guide&nbsp;</kbd></a>
+</p>
 
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
@@ -56,7 +56,7 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
 2. Start it. On macOS and Linux, allow it to run first (`chmod +x tableman`); Windows and macOS show a one-time warning because the program is not signed.
 3. Open http://localhost:8080 and create a restaurant. The program's window, and the dashboard's **Links & QR** tab, show the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 
-Data is kept in the application data folder: `%APPDATA%\TableMan` on Windows, `~/Library/Application Support/TableMan` on macOS and `~/.local/share/TableMan` on Linux. Back up by copying that folder while TableMan is stopped.
+Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. If the program sits somewhere it cannot write, such as Program Files, it uses the system's app-data folder instead and says so when it starts.
 
 Useful addresses:
 

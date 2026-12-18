@@ -28,7 +28,7 @@ Download the file for the computer that will run TableMan. The links always give
 
 To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon.
 
-Move the file somewhere permanent, for example a `TableMan` folder in your Documents.
+Move the file into a folder of its own, for example a new `TableMan` folder in your Documents. TableMan keeps its data in a `tableman-data` folder next to the program, so the program and its data stay together.
 
 ## 2. Start it
 
@@ -99,15 +99,11 @@ Guests' phones must reach the TableMan computer to order. Many routers keep gues
 
 ## Back up your data
 
-Everything TableMan stores, including menu photos, is in one folder:
+Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`. The TableMan window shows its location when it starts.
 
-| Computer | Data folder |
-| --- | --- |
-| Windows | `%APPDATA%\TableMan` (paste this into the File Explorer address bar) |
-| Mac | `~/Library/Application Support/TableMan` (in Finder: Go → Go to Folder) |
-| Linux | `~/.local/share/TableMan` |
+To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back next to the program and start TableMan. To move TableMan to another computer, copy the program together with its `tableman-data` folder.
 
-To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back in the same place and start TableMan.
+If the program is in a place it cannot write to, such as Program Files, it keeps its data in the system's app-data folder instead (`%APPDATA%\TableMan` on Windows), and the window says so.
 
 The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private.
 
@@ -115,7 +111,7 @@ The folder also holds `secret.key`, which keeps everyone signed in. Treat backup
 
 1. Back up the data folder.
 2. Stop TableMan.
-3. Download the new file from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) and replace the old one.
+3. Download the new file from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) and put it in place of the old one, in the same folder as `tableman-data`.
 4. Start TableMan. Your data is kept and updated automatically.
 
 ## Settings

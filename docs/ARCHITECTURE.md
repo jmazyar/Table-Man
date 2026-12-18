@@ -26,7 +26,7 @@ All settings come from environment variables (see `.env.example`); none are requ
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `PORT`, `HOST` | `8080`, `0.0.0.0` | Where the program listens. |
-| `DATA_DIR` | `TableMan` in the system's app-data folder | Holds `tableman.db` and `secret.key`. |
+| `DATA_DIR` | `tableman-data` next to the program | Holds `tableman.db` and `secret.key`. Falls back to the system's app-data folder when the program's folder is read-only. |
 | `DATABASE_URL` | `sqlite://<DATA_DIR>/tableman.db` | Use `postgres://user:password@host/db` for PostgreSQL. |
 | `JWT_SECRET` | generated once and kept in `secret.key` | Signs sign-in tokens; at least 32 bytes when set. |
 | `PUBLIC_URL` | this computer's network address | Address used in QR codes, links and emails. |

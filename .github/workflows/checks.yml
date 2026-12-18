@@ -128,7 +128,7 @@ jobs:
             commit -m "Update screenshots"
           git push
 
-  # Runs the Windows program the way a restaurant would: default data folder in %APPDATA%,
+  # Runs the Windows program the way a restaurant would: data folder next to the program,
   # no settings. Catches Windows-only problems such as file paths with drive letters.
   windows:
     runs-on: windows-latest
@@ -176,7 +176,7 @@ jobs:
             try { Invoke-RestMethod http://localhost:8080/api/health | Out-Null; $ready = $true; break } catch { Start-Sleep -Seconds 1 }
           }
           if (-not $ready) { Write-Error "TableMan did not start"; exit 1 }
-          if (-not (Test-Path "$env:APPDATA\TableMan\tableman.db")) { Write-Error "No database in %APPDATA%\TableMan"; exit 1 }
+          if (-not (Test-Path "server\target\release\tableman-data\tableman.db")) { Write-Error "No database next to the program"; exit 1 }
           python docs/scripts/smoke_test.py http://localhost:8080
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Stop-Process -Id $server.Id
