@@ -3,7 +3,7 @@
 //! tablets, the connected devices, the data folder and backups. Built with the `desktop` feature.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     path::PathBuf,
     process::Command,
@@ -18,7 +18,7 @@ use fltk::{
     enums::{Align, Color, ColorDepth, Event, Font, FrameType},
     frame::Frame,
     group::Flex,
-    image::RgbImage,
+    image::{PngImage, RgbImage},
     prelude::*,
     window::Window,
 };
@@ -53,6 +53,12 @@ const ACCENT_SOFT: u32 = 0xe4eee1;
 const DANGER: u32 = 0xa33c37;
 const DANGER_SOFT: u32 = 0xf8e3e1;
 const QR_SIZE: i32 = 184;
+
+/// The app icon (drawn by docs/scripts/make_icons.py from the web app's icon).
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+
+/// With a system tray (Windows, macOS) the panel hides there; elsewhere it minimises.
+const HAS_TRAY: bool = cfg!(any(windows, target_os = "macos"));
 
 fn hex(value: u32) -> Color {
     Color::from_hex(value)
@@ -112,6 +118,9 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
 
     let mut window = Window::default().with_size(900, 680).with_label("TableMan").center_screen();
     window.set_color(hex(PAGE));
+    if let Ok(icon) = PngImage::from_data(ICON_PNG) {
+        window.set_icon(Some(icon));
+    }
     window.size_range(660, 580, 0, 0);
     window.make_resizable(true);
 
@@ -119,20 +128,33 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     page.set_margin(26);
     page.set_pad(18);
 
-    // Name and status
+    // Name, status and hiding the window
     let mut header = Flex::default().row();
+    header.set_pad(10);
     let mut names = Flex::default().column();
     let title = text("TableMan", 30, INK, true);
     let mut restaurant = text("", 15, MUTED, false);
     names.fixed(&title, 38);
     names.end();
+    // The status badge and the hide button, the same size, centred in the header's height.
+    let mut badges_column = Flex::default().column();
+    Frame::default();
+    let mut badges = Flex::default().row();
+    badges.set_pad(10);
     let mut status = Frame::default().with_label("Starting…");
     status.set_frame(FrameType::RFlatBox);
     status.set_color(hex(0xe0e9df));
     status.set_label_font(Font::HelveticaBold);
     status.set_label_size(15);
     status.set_label_color(hex(INK));
-    header.fixed(&status, 150);
+    let mut hide = action(if HAS_TRAY { "Hide to tray" } else { "Minimise" }, false);
+    badges.fixed(&status, 150);
+    badges.fixed(&hide, 150);
+    badges.end();
+    Frame::default();
+    badges_column.fixed(&badges, 40);
+    badges_column.end();
+    header.fixed(&badges_column, 310);
     header.end();
     page.fixed(&header, 64);
 
@@ -209,9 +231,12 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
 
     let mut footer = Flex::default().row();
     let mut dashboard = action("Open dashboard", true);
-    let keep = text("Keep this window open during service.", 13, MUTED, false);
+    footer.set_pad(16);
+    text("Keep this window open during service.", 13, MUTED, false);
+    let mut credit = text("Built with Rust and FLTK by Javad Mazyar", 12, MUTED, false);
+    credit.set_align(Align::Right | Align::Inside);
     footer.fixed(&dashboard, 200);
-    let _ = keep;
+    footer.fixed(&credit, 300);
     footer.end();
     page.fixed(&footer, 48);
     page.end();
@@ -266,24 +291,22 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
             b.set_checked(!b.is_checked());
         }
     });
+    hide.set_callback({
+        let mut window = window.clone();
+        move |_| if HAS_TRAY { window.hide() } else { window.iconize() }
+    });
     // Closing stops TableMan for every device, so it asks first.
-    let r = ready.clone();
+    let quitting = Rc::new(Cell::new(false));
+    let (r, q) = (ready.clone(), quitting.clone());
     window.set_callback(move |_| {
         if app::event() != Event::Close {
             return; // Escape and similar keys do not close the panel
         }
-        if r.borrow().is_some()
-            && dialog::choice2_default(
-                "Close TableMan?\n\nWhile TableMan is closed, tablets, phones and guests cannot use it.",
-                "Keep running",
-                "Close TableMan",
-                "",
-            ) != Some(1)
-        {
-            return;
+        if r.borrow().is_none() || confirm_close() {
+            q.set(true);
         }
-        app::quit();
     });
+    let ready_for_tray = ready.clone();
 
     // Picks up the server once it is listening, then copies the latest snapshot into the window.
     app::add_timeout3(0.3, move |handle| {
@@ -355,7 +378,112 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
         app::repeat_timeout3(0.5, handle);
     });
 
-    app.run()
+    // FLTK's own loop ends when no window is shown; this one keeps going while the panel is
+    // hidden in the tray, until TableMan is closed.
+    #[cfg(any(windows, target_os = "macos"))]
+    let tray = tray::Tray::new();
+    while !quitting.get() {
+        app::wait_for(0.1)?;
+        #[cfg(any(windows, target_os = "macos"))]
+        match tray.as_ref().and_then(tray::Tray::action) {
+            Some(tray::Action::Show) => {
+                window.show();
+            }
+            Some(tray::Action::Dashboard) => {
+                if let Some(ready) = ready_for_tray.borrow().as_ref() {
+                    open(&ready.dashboard);
+                }
+            }
+            Some(tray::Action::Quit) => {
+                if confirm_close() {
+                    quitting.set(true);
+                }
+            }
+            None => {}
+        }
+    }
+    let _ = (&ready_for_tray, app);
+    Ok(())
+}
+
+fn confirm_close() -> bool {
+    dialog::choice2_default(
+        "Close TableMan?\n\nWhile TableMan is closed, tablets, phones and guests cannot use it.",
+        "Keep running",
+        "Close TableMan",
+        "",
+    ) == Some(1)
+}
+
+/// The TableMan icon in the Windows notification area or the macOS menu bar.
+#[cfg(any(windows, target_os = "macos"))]
+mod tray {
+    use tray_icon::{
+        menu::{Menu, MenuEvent, MenuId, MenuItem},
+        Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
+    };
+
+    pub enum Action {
+        Show,
+        Dashboard,
+        Quit,
+    }
+
+    pub struct Tray {
+        _icon: TrayIcon,
+        show: MenuId,
+        dashboard: MenuId,
+        quit: MenuId,
+    }
+
+    impl Tray {
+        pub fn new() -> Option<Tray> {
+            let image = image::load_from_memory(super::ICON_PNG).ok()?.to_rgba8();
+            let (width, height) = image.dimensions();
+            let icon = Icon::from_rgba(image.into_raw(), width, height).ok()?;
+            let menu = Menu::new();
+            let show = MenuItem::new("Show TableMan", true, None);
+            let dashboard = MenuItem::new("Open dashboard", true, None);
+            let quit = MenuItem::new("Close TableMan", true, None);
+            menu.append(&show).ok()?;
+            menu.append(&dashboard).ok()?;
+            menu.append(&quit).ok()?;
+            let tray = TrayIconBuilder::new()
+                .with_tooltip("TableMan is running")
+                .with_icon(icon)
+                .with_menu(Box::new(menu))
+                .with_menu_on_left_click(false)
+                .build();
+            match tray {
+                Ok(tray) => Some(Tray { _icon: tray, show: show.id().clone(), dashboard: dashboard.id().clone(), quit: quit.id().clone() }),
+                Err(error) => {
+                    tracing::warn!("No tray icon: {error}");
+                    None
+                }
+            }
+        }
+
+        /// What the person chose in the tray since the last call, if anything.
+        pub fn action(&self) -> Option<Action> {
+            if let Ok(event) = MenuEvent::receiver().try_recv() {
+                let id = event.id();
+                return if *id == self.show {
+                    Some(Action::Show)
+                } else if *id == self.dashboard {
+                    Some(Action::Dashboard)
+                } else if *id == self.quit {
+                    Some(Action::Quit)
+                } else {
+                    None
+                };
+            }
+            match TrayIconEvent::receiver().try_recv() {
+                Ok(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. })
+                | Ok(TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }) => Some(Action::Show),
+                _ => None,
+            }
+        }
+    }
 }
 
 /// Collects what the window shows: restaurant names, connected devices and the latest backup.

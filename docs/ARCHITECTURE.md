@@ -46,6 +46,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | --- | --- |
 | `main.rs` | Startup, shared state, routing, middleware and the log (console and `tableman.log` in the data folder). With the control panel, the server runs on a background thread. |
 | `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build and Docker leave the feature out. |
+| `../assets/` | The app icon as PNG and ICO (made by `docs/scripts/make_icons.py` from the web app's `icon.svg`): window and tray icon, the Windows program icon (`build.rs`) and the Mac app icon (Publish). |
 | `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". |
 | `config.rs` | Environment settings, data folder, the stored secret and the computer's network address. |
 | `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number. |

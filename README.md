@@ -1,4 +1,4 @@
-# TableMan
+# <img src="web/public/icon.svg" width="32" alt=""> TableMan
 
 TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
 

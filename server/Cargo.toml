@@ -8,7 +8,7 @@ publish = false
 [features]
 # The control panel window (FLTK) for the computer running TableMan. Without it TableMan is a
 # server only, for Docker and computers without a screen.
-desktop = ["dep:fltk", "dep:fltk-sys", "dep:qrcode"]
+desktop = ["dep:fltk", "dep:fltk-sys", "dep:qrcode", "dep:tray-icon"]
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
@@ -38,6 +38,14 @@ fltk = { version = "1.5", optional = true }
 # Only to turn off FLTK's preference files (see panel.rs); the same version fltk uses.
 fltk-sys = { version = "1.5", optional = true }
 qrcode = { version = "0.14", optional = true, default-features = false }
+
+# The tray icon of the control panel (Windows notification area, macOS menu bar).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.28", optional = true }
+
+[build-dependencies]
+# Gives the Windows program its icon (assets/icon.ico).
+winresource = "0.1"
 
 [profile.release]
 lto = true

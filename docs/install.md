@@ -53,7 +53,7 @@ Mark the file as a program once (right-click → Properties → Permissions → 
 
 ### The TableMan window
 
-The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. Keep it open while you use TableMan (you can minimise it): closing it stops TableMan for every tablet and phone, so it asks first. Tick **Start TableMan when this computer starts** to have it ready every morning.
+The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. Keep it open while you use TableMan: closing it stops TableMan for every tablet and phone, so it asks first. **Hide to tray** puts it out of the way as a small TableMan icon in the Windows notification area or the Mac menu bar; click the icon to bring the window back, or right-click it for more. Tick **Start TableMan when this computer starts** to have it ready every morning.
 
 Click **Open dashboard** to run your restaurant. The dashboard opens in your browser, on this computer or any other device.
 
