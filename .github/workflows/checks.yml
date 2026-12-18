@@ -89,8 +89,8 @@ jobs:
           python docs/scripts/fake_providers.py 8090 > "$RUNNER_TEMP/providers-sqlite.log" 2>&1 &
           STRIPE_API_BASE=http://127.0.0.1:8090 DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/health >/dev/null && break; sleep 1; done
-          STRIPE_STAND_IN=http://127.0.0.1:8090 python docs/scripts/smoke_test.py http://localhost:8080
-          SCREENSHOTS=.cache/ui-screenshots python docs/scripts/ui_test.py http://localhost:8080
+          STRIPE_STAND_IN=http://127.0.0.1:8090 python docs/scripts/smoke_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-sqlite.log"
+          SCREENSHOTS=.cache/ui-screenshots python docs/scripts/ui_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-ui.log"
 
       - name: End-to-end tests with PostgreSQL
         run: |
@@ -98,11 +98,16 @@ jobs:
           STRIPE_API_BASE=http://127.0.0.1:8091 DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
             server/target/release/tableman > "$RUNNER_TEMP/postgres.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://localhost:8081/api/health >/dev/null && break; sleep 1; done
-          STRIPE_STAND_IN=http://127.0.0.1:8091 python docs/scripts/smoke_test.py http://localhost:8081
+          STRIPE_STAND_IN=http://127.0.0.1:8091 python docs/scripts/smoke_test.py http://localhost:8081 2>&1 | tee "$RUNNER_TEMP/tests-postgres.log"
 
+      # The end of each test and server log, also as annotations, which are readable without signing in.
       - name: Server logs
         if: failure()
-        run: tail -n 200 "$RUNNER_TEMP"/*.log || true
+        run: |
+          tail -n 200 "$RUNNER_TEMP"/*.log || true
+          for log in "$RUNNER_TEMP"/*.log; do
+            [ -s "$log" ] && echo "::error title=$(basename "$log")::$(tail -n 40 "$log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          done || true
 
       - name: Keep screenshots
         if: always()
