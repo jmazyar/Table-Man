@@ -1,0 +1,90 @@
+import React, {useState} from 'react';
+import {api, send} from '../lib/api';
+import {dayLabel, reservationStatuses, reservationStatusLabel, time} from '../lib/format';
+import {useAction, useResource} from '../lib/hooks';
+
+/** Options "Table 1" … "Table N" for table pickers. */
+const TableOptions = ({count}) => Array.from({length: count}, (_, i) => <option key={i} value={i + 1}>Table {i + 1}</option>);
+
+/** Reservation book grouped by day, with status, table assignment and phone bookings. */
+export default function Reservations({restaurant}) {
+  const [scope, setScope] = useState('upcoming');
+  const [adding, setAdding] = useState(false);
+  const list = useResource(`/reservations?scope=${scope}`, {poll: 30000});
+  const {busy, message, setMessage, run} = useAction();
+  const update = (id, body) => run(async () => { await api(`/reservations/${id}`, send('PUT', body)); await list.reload(); });
+
+  function addBooking(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    const date = new Date(values.starts_at);
+    if (!Number.isFinite(date.getTime())) { setMessage('Choose a date and time.'); return; }
+    run(async () => {
+      await api('/reservations', send('POST', {...values, starts_at: date.toISOString(), party_size: Number(values.party_size),
+        table_number: values.table_number ? Number(values.table_number) : null}));
+      form.reset(); setAdding(false); await list.reload();
+    }, 'Booking added.');
+  }
+
+  const groups = [];
+  (list.data || []).forEach(r => {
+    const day = dayLabel(r.starts_at);
+    const group = groups.find(g => g.day === day);
+    if (group) group.items.push(r); else groups.push({day, items: [r]});
+  });
+  const pending = (list.data || []).filter(r => r.status === 'pending').length;
+
+  return <section>
+    <div className="sectionhead">
+      <div><p className="eyebrow">GUEST REQUESTS</p><h2>Reservations</h2>
+        <p>{scope === 'upcoming' ? `${pending} waiting for a decision. Guests who gave an email address are notified when you confirm or decline.` : 'Past reservations, newest first.'}</p></div>
+      <div className="inline-controls">
+        <div className="segmented" role="group" aria-label="Show">
+          {['upcoming', 'past'].map(s => <button key={s} className={scope === s ? '' : 'secondary'} aria-pressed={scope === s} onClick={() => setScope(s)}>{s === 'upcoming' ? 'Upcoming' : 'Past'}</button>)}
+        </div>
+        <button className="secondary" onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'Add booking'}</button>
+      </div>
+    </div>
+    {(message || list.error) && <p role="alert">{message || list.error}</p>}
+    {adding && <form className="card booking-form staff-booking" onSubmit={addBooking}>
+      <h3>Add a booking</h3><p>For phone or walk-in bookings. It is saved as confirmed without checking availability.</p>
+      <div className="form-row">
+        <label>Guest name<input name="guest_name" required maxLength="120"/></label>
+        <label>Phone or email<input name="contact" required minLength="3" maxLength="200"/></label>
+      </div>
+      <div className="form-row">
+        <label>Guests<input name="party_size" type="number" min="1" max="500" defaultValue="2" required/></label>
+        <label>Date and time<input name="starts_at" type="datetime-local" required/></label>
+        <label>Table <span className="optional">(optional)</span><select name="table_number" defaultValue=""><option value="">Not assigned</option><TableOptions count={restaurant.tables_count}/></select></label>
+      </div>
+      <label>Note <span className="optional">(optional)</span><input name="note" maxLength="500"/></label>
+      <button disabled={busy}>Save booking</button>
+    </form>}
+    {!list.data ? <p role="status">Loading reservations…</p> : groups.length ? groups.map(group => <div key={group.day} className="day-group">
+      <h3>{group.day} <small>{group.items.reduce((sum, r) => sum + (['declined', 'cancelled'].includes(r.status) ? 0 : r.party_size), 0)} guests</small></h3>
+      <div className="card">
+        {group.items.map(r => <div className={`order reservation-${r.status}`} key={r.id}>
+          <div>
+            <strong>{time(r.starts_at)} · {r.guest_name} · {r.party_size} {r.party_size === 1 ? 'guest' : 'guests'}</strong>
+            <p>{r.contact.includes('@') ? <a href={`mailto:${r.contact}`}>{r.contact}</a> : <a href={`tel:${r.contact}`}>{r.contact}</a>}</p>
+            {r.note && <p>Note: {r.note}</p>}
+          </div>
+          <div className="order-controls">
+            <select aria-label="Table" value={r.table_number || ''} disabled={busy} onChange={e => update(r.id, e.target.value ? {table_number: Number(e.target.value)} : {clear_table: true})}>
+              <option value="">No table</option>
+              <TableOptions count={restaurant.tables_count}/>
+            </select>
+            <select aria-label="Reservation status" value={r.status} disabled={busy} onChange={e => update(r.id, {status: e.target.value})}>
+              {reservationStatuses.map(s => <option key={s} value={s}>{reservationStatusLabel[s]}</option>)}
+            </select>
+            {r.status === 'pending' && <div className="quick">
+              <button disabled={busy} onClick={() => update(r.id, {status: 'confirmed'})}>Confirm</button>
+              <button className="secondary" disabled={busy} onClick={() => update(r.id, {status: 'declined'})}>Decline</button>
+            </div>}
+          </div>
+        </div>)}
+      </div>
+    </div>) : <div className="card"><p>{scope === 'upcoming' ? 'No upcoming reservations.' : 'No past reservations.'}</p></div>}
+  </section>;
+}

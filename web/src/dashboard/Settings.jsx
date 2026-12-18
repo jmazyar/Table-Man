@@ -1,0 +1,92 @@
+import React, {useEffect, useState} from 'react';
+import {api, send} from '../lib/api';
+import {currencies} from '../lib/format';
+import {useAction, useResource} from '../lib/hooks';
+import ReservationSettings from './ReservationSettings';
+
+export default function Settings({me, reload}) {
+  return <section>
+    <p className="eyebrow">YOUR RESTAURANT</p><h2>Settings</h2>
+    <div className="settings-columns">
+      <RestaurantSettings me={me} reload={reload}/>
+      <ReservationSettings key={me.tables_count}/>
+    </div>
+  </section>;
+}
+
+function RestaurantSettings({me, reload}) {
+  const countries = useResource('/provider-countries');
+  const [country, setCountry] = useState(me.country_code || '');
+  const [providers, setProviders] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [providerError, setProviderError] = useState('');
+  const {busy, message, run} = useAction();
+  const listed = (countries.data || []).some(c => c.code === country);
+
+  useEffect(() => {
+    if (!countries.data) return;
+    if (!listed) { setProviders([]); setSelected([]); setProviderError(''); return; }
+    let cancelled = false;
+    setProviders(null); setProviderError('');
+    api(`/providers?country=${encodeURIComponent(country)}`)
+      .then(result => { if (!cancelled) { setProviders(result.providers); setSelected(result.selected); } })
+      .catch(error => { if (!cancelled) setProviderError(error.message); });
+    return () => { cancelled = true; };
+  }, [country, countries.data]);
+
+  const toggle = id => setSelected(previous => previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]);
+  const otherCountry = me.country_code && countries.data && !countries.data.some(c => c.code === me.country_code) ? me.country_code : '';
+
+  function submit(event) {
+    event.preventDefault();
+    const d = Object.fromEntries(new FormData(event.currentTarget));
+    d.tables_count = Number(d.tables_count);
+    d.delivery_enabled = d.delivery_enabled === 'on';
+    d.accept_cash = d.accept_cash === 'on';
+    d.accept_card = d.accept_card === 'on';
+    if (listed) d.selected_providers = selected;
+    run(async () => { await api('/me', send('PUT', d)); await reload(); }, 'Settings saved.');
+  }
+
+  return <form className="card settings" onSubmit={submit}>
+    <h3>Restaurant</h3>
+    <label>Restaurant name<input name="name" defaultValue={me.name} required maxLength="120"/></label>
+    <label>Number of tables<input name="tables_count" type="number" min="1" max="500" defaultValue={me.tables_count} required/></label>
+    <label>Country<select name="country_code" value={country} onChange={e => setCountry(e.target.value)}>
+      <option value={otherCountry}>Other</option>
+      {(countries.data || []).map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
+    </select></label>
+    <label>Currency<select name="currency" defaultValue={me.currency}>{currencies.map(c => <option key={c}>{c}</option>)}</select></label>
+    <p>Changing currency keeps menu prices as entered. Previous orders retain their original currency.</p>
+    <fieldset className="payment-settings">
+      <legend>Payment methods accepted at the restaurant or on delivery</legend>
+      <label className="delivery-toggle"><input name="accept_cash" type="checkbox" defaultChecked={me.accept_cash}/> Cash</label>
+      <label className="delivery-toggle"><input name="accept_card" type="checkbox" defaultChecked={me.accept_card}/> Card in person</label>
+      <p>Guests pay the restaurant directly. Staff record payment on the Tables or Orders tab.</p>
+    </fieldset>
+    <label className="delivery-toggle"><input name="delivery_enabled" type="checkbox" defaultChecked={me.delivery_enabled}/> Offer restaurant-managed delivery</label>
+    <fieldset className="payment-settings provider-settings">
+      <legend>Payment and delivery services</legend>
+      <p>Record the providers your restaurant works with. They are saved as preferences; TableMan does not send orders or payments to them.</p>
+      {providerError && <p role="alert">{providerError}</p>}
+      {providers === null && !providerError && <p role="status">Loading services…</p>}
+      {providers && !listed && <p>No providers are listed for other countries yet.</p>}
+      {providers && ['payment', 'delivery'].map(type => {
+        const group = providers.filter(provider => provider.type === type);
+        return group.length > 0 && <div key={type}>
+          <h3>{type === 'payment' ? 'Payment services' : 'Delivery services'}</h3>
+          {group.map(provider => <div className="provider-option" key={provider.id}>
+            <label className="delivery-toggle"><input type="checkbox" checked={selected.includes(provider.id)} onChange={() => toggle(provider.id)}/>{provider.name}</label>
+            <span>Not connected</span>
+            <a href={provider.website} target="_blank" rel="noopener noreferrer">Provider details</a>
+          </div>)}
+        </div>;
+      })}
+      <small>Provider eligibility and local delivery coverage depend on the provider and your location.</small>
+    </fieldset>
+    <label>Google review link <span className="optional">(optional)</span><input name="google_review_url" type="url" maxLength="2048" defaultValue={me.google_review_url || ''} placeholder="https://g.page/..."/></label>
+    <p>Add your Google review link to show a review button on your guest page.</p>
+    <p role="status">{message}</p>
+    <button disabled={busy || providers === null}>Save settings</button>
+  </form>;
+}

@@ -1,0 +1,10 @@
+{
+  "name": "TableMan",
+  "short_name": "TableMan",
+  "description": "Menus, table orders, reservations and team tools for restaurants.",
+  "start_url": "./?owner=1",
+  "display": "standalone",
+  "background_color": "#f7f8f3",
+  "theme_color": "#245b45",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}

@@ -1,0 +1,688 @@
+/**
+ * The online demo's stand-in for the TableMan server. It answers the same /api requests with the
+ * same JSON, from sample data kept in this browser's localStorage, so the demo needs no server.
+ * Only the demo build loads this file (VITE_DEMO=1). Uploaded photos last until the page reloads.
+ */
+const KEY = 'tableman_demo';
+const SLUG = 'demo-bistro';
+const ACTIVE = ['new', 'accepted', 'preparing', 'ready'];
+const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+
+class Fail extends Error {
+  constructor(status, detail) { super(detail); this.status = status; }
+}
+const bad = detail => new Fail(400, detail);
+const missing = detail => new Fail(404, detail);
+const invalid = () => bad('Please check the form');
+
+const iso = ms => new Date(ms).toISOString();
+const token = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(16).padStart(2, '0')).join('');
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const dayKey = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const parseDay = text => { const [y, m, d] = text.split('-').map(Number); return new Date(y, m - 1, d); };
+const trimmed = value => (typeof value === 'string' && value.trim()) ? value.trim() : null;
+const int = value => (value === '' || value == null) ? null : Number.isInteger(Number(value)) ? Number(value) : NaN;
+
+// ---------------------------------------------------------------------------------------------
+// Sample data
+
+function seed() {
+  const now = Date.now();
+  const menu = [
+    ['Tomato soup', 'Roasted tomatoes, basil, sourdough croutons', 650, 'Starters', 'wheat'],
+    ['Burrata', 'Burrata, peach, rocket, olive oil', 1150, 'Starters', 'milk'],
+    ['Crispy calamari', 'Lemon aioli', 990, 'Starters', 'egg, molluscs, wheat'],
+    ['Wild mushroom risotto', 'Parmesan, thyme, truffle oil', 1650, 'Mains', 'milk'],
+    ['Grilled sea bass', 'Fennel, capers, new potatoes', 2250, 'Mains', 'fish'],
+    ['Bistro burger', 'Aged beef, cheddar, pickles, fries', 1790, 'Mains', 'milk, wheat, mustard'],
+    ['Garden bowl', 'Quinoa, roasted vegetables, tahini', 1450, 'Mains', 'sesame'],
+    ['Chocolate tart', 'Sea salt, crème fraîche', 790, 'Desserts', 'milk, egg, wheat'],
+    ['Lemon sorbet', '', 550, 'Desserts', ''],
+    ['House lemonade', 'Mint and lime', 450, 'Drinks', ''],
+    ['Espresso', '', 280, 'Drinks', ''],
+    ['Glass of red wine', 'Primitivo, Puglia', 690, 'Drinks', 'sulphites'],
+  ].map(([name, description, price, category, allergens], i) =>
+    ({id: i + 1, name, description, price, category, allergens, available: name !== 'Lemon sorbet', position: i + 1}));
+  const byName = Object.fromEntries(menu.map(item => [item.name, item]));
+  const lines = names => names.map(name => ({id: byName[name].id, name, price: byName[name].price}));
+
+  const orders = [];
+  let id = 1;
+  const order = (minutesAgo, fields, names) => {
+    const items = lines(names);
+    const at = now - minutesAgo * MINUTE;
+    orders.push({
+      id: id++, table_number: null, items, total: items.reduce((sum, item) => sum + item.price, 0), currency: 'EUR',
+      status: 'new', fulfillment: 'table', payment_method: null, payment_status: 'unpaid', paid_at: null,
+      delivery_name: null, delivery_phone: null, delivery_address: null, note: null, source: 'guest',
+      created_at: iso(at), updated_at: iso(at), public_token: token(), ...fields,
+    });
+  };
+  // Two weeks of completed orders for the reports.
+  const sets = [['Tomato soup', 'Bistro burger', 'House lemonade'], ['Burrata', 'Grilled sea bass', 'Glass of red wine'],
+    ['Wild mushroom risotto', 'Espresso'], ['Garden bowl', 'House lemonade', 'Chocolate tart'], ['Crispy calamari', 'Bistro burger', 'Bistro burger']];
+  for (let day = 14; day >= 1; day--) {
+    for (let n = 0; n < 3 + (day % 4); n++) {
+      const takeaway = n % 3 === 2;
+      order(day * 1440 - 600 + n * 50, {
+        status: 'completed', payment_status: 'paid', payment_method: n % 2 ? 'cash' : 'card', paid_at: iso(now - day * DAY + n * 50 * MINUTE),
+        table_number: takeaway ? null : 1 + ((day + n) % 8), fulfillment: takeaway ? 'takeaway' : 'table', source: n % 4 === 0 ? 'staff' : 'guest',
+      }, sets[(day + n) % sets.length]);
+    }
+  }
+  // Tonight's service.
+  order(38, {table_number: 2, status: 'ready'}, ['Burrata', 'Grilled sea bass', 'Glass of red wine']);
+  order(24, {table_number: 5, status: 'preparing', note: 'No onions, please'}, ['Bistro burger', 'Bistro burger', 'House lemonade']);
+  order(12, {table_number: 3, status: 'accepted', source: 'staff'}, ['Wild mushroom risotto', 'Garden bowl']);
+  order(4, {table_number: 5, status: 'new'}, ['Chocolate tart', 'Espresso', 'Espresso']);
+  order(2, {fulfillment: 'takeaway', status: 'new', payment_method: 'card'}, ['Tomato soup', 'Garden bowl']);
+
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const at = (days, hour, minute = 0) => { const d = new Date(today); d.setDate(d.getDate() + days); d.setHours(hour, minute); return d.getTime(); };
+  const soon = new Date(now + 90 * MINUTE); soon.setMinutes(soon.getMinutes() < 30 ? 30 : 60, 0, 0);
+  let rid = 1;
+  const booking = (start, guest_name, party_size, status, fields = {}) => ({
+    id: rid++, guest_name, contact: fields.contact || 'guest@example.com', party_size, starts_at: iso(start), status,
+    note: fields.note || null, table_number: fields.table_number || null, public_token: token(), created_at: iso(now - 2 * DAY),
+  });
+  const reservations = [
+    booking(soon.getTime(), 'Maria Rossi', 4, 'confirmed', {table_number: 6, note: 'Birthday'}),
+    booking(at(1, 19), 'James Carter', 2, 'pending', {contact: '+44 7700 900123'}),
+    booking(at(1, 20), 'Lena Fischer', 6, 'confirmed', {table_number: 8}),
+    booking(at(2, 12, 30), 'Aiko Tanaka', 3, 'pending', {note: 'High chair'}),
+    booking(at(-1, 19), 'Tom Becker', 2, 'seated'),
+    booking(at(-2, 20), 'Sara Novak', 4, 'no_show'),
+  ];
+
+  const hours = [];
+  for (let weekday = 1; weekday <= 7; weekday++) {
+    if (weekday !== 1) hours.push({weekday, opens: '12:00', closes: '15:00'});
+    hours.push({weekday, opens: '18:00', closes: '23:00'});
+  }
+  return {
+    version: 1,
+    restaurant: {
+      id: 1, name: 'Demo Bistro', email: 'owner@demo-bistro.example', slug: SLUG, tables_count: 8, currency: 'EUR',
+      delivery_enabled: true, google_review_url: null, country_code: 'DE', accept_cash: true, accept_card: true,
+      hero_color: '#355e43', hero_message: 'Make yourself at home. Good food is just a few taps away.', hero_style: 'garden',
+      timezone: localZone(), duration: 90, capacity: null, auto_confirm: false,
+    },
+    providers: {DE: ['stripe']},
+    hours, menu, orders, reservations,
+    tables: {2: 'occupied', 3: 'occupied', 5: 'occupied', 7: 'cleaning'},
+    requests: [{id: 1, owner_id: 1, table_number: 2, request_type: 'bill', status: 'new', created_at: iso(now - 3 * MINUTE), completed_at: null}],
+    staff: [
+      {id: 1, name: 'Alex Morgan', email: 'alex@demo-bistro.example', role: 'manager', created_at: iso(now - 30 * DAY)},
+      {id: 2, name: 'Sam Lee', email: 'sam@demo-bistro.example', role: 'staff', created_at: iso(now - 10 * DAY)},
+    ],
+    next: 1000,
+  };
+}
+
+let db;
+const photos = {}; // menu id or "hero" -> object URL, kept in memory only
+
+function load() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(KEY));
+    if (stored?.version === 1) return stored;
+  } catch { /* start over */ }
+  return seed();
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* storage full or blocked: keep working in memory */ }
+}
+const nextId = () => ++db.next;
+
+/** Starts the demo again with fresh sample data. */
+export function resetDemo() {
+  localStorage.removeItem(KEY);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared views, matching the server's JSON
+
+const r = () => db.restaurant;
+
+function profile() {
+  const {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
+    delivery_enabled, accept_cash, accept_card} = r();
+  return {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
+    delivery_enabled, accept_cash, accept_card, hero_image_url: photos.hero || null};
+}
+
+const menuItems = () => [...db.menu].sort((a, b) => a.position - b.position || a.id - b.id)
+  .map(item => ({...item, photo_url: photos[item.id] || null}));
+
+/** Leaves out the private guest token, as the server's staff views do. */
+const withoutToken = entry => { const view = {...entry}; delete view.public_token; return view; };
+const orderView = withoutToken;
+const reservationView = withoutToken;
+
+function checkSlug(slug) {
+  if (slug !== r().slug) throw missing('Restaurant not found');
+}
+function checkTable(number) {
+  if (!Number.isInteger(number) || number < 1 || number > r().tables_count) throw missing('Table not found');
+}
+function findBy(list, id, what) {
+  const found = list.find(entry => entry.id === Number(id));
+  if (!found) throw missing(`${what} not found`);
+  return found;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Orders
+
+function placeOrder(body, source) {
+  const table = int(body.table_number);
+  if (Number.isNaN(table) || (table !== null && table < 1)) throw invalid();
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length > 100) throw invalid();
+  if (table !== null) checkTable(table);
+  const requested = body.fulfillment || null;
+  const fulfillment = table !== null ? 'table' : requested || 'takeaway';
+  if (!['table', 'eat_in', 'takeaway', 'delivery'].includes(fulfillment) || (fulfillment === 'table' && table === null)
+    || (table !== null && requested && requested !== 'table')) throw bad('Invalid order type');
+  const delivery = fulfillment === 'delivery';
+  if (delivery && !r().delivery_enabled) throw bad('Delivery is not available');
+  const [name, phone, address] = [trimmed(body.delivery_name), trimmed(body.delivery_phone), trimmed(body.delivery_address)];
+  if (delivery && !(name && phone && address)) throw bad('Enter a name, phone number and delivery address');
+  const payment = trimmed(body.payment_method);
+  if (payment && !['cash', 'card'].includes(payment)) throw bad('Invalid payment method');
+  if (payment && !r()[payment === 'cash' ? 'accept_cash' : 'accept_card']) throw bad('This payment method is not available');
+  const items = body.items.map(id => {
+    const item = db.menu.find(entry => entry.id === id && entry.available);
+    if (!item) throw bad('Menu has changed, please refresh');
+    return {id, name: item.name, price: item.price};
+  });
+  if (table !== null && (db.tables[table] || 'available') === 'available') db.tables[table] = 'occupied';
+  const now = iso(Date.now());
+  const order = {
+    id: nextId(), table_number: table, items, total: items.reduce((sum, item) => sum + item.price, 0), currency: r().currency,
+    status: 'new', fulfillment, payment_method: payment, payment_status: 'unpaid', paid_at: null,
+    delivery_name: delivery ? name : null, delivery_phone: delivery ? phone : null, delivery_address: delivery ? address : null,
+    note: trimmed(body.note), source, created_at: now, updated_at: now, public_token: token(),
+  };
+  db.orders.push(order);
+  return {id: order.id, status: order.status, token: order.public_token};
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reservations: the same rules as the server, in this browser's time zone
+
+const capacity = () => r().capacity ?? r().tables_count * 4;
+const length = () => r().duration * MINUTE;
+const holding = () => db.reservations.filter(b => ['pending', 'confirmed', 'seated'].includes(b.status))
+  .map(b => ({start: Date.parse(b.starts_at), party: b.party_size}));
+const toMinutes = text => { const [h, m] = text.split(':').map(Number); return h * 60 + m; };
+const weekday = date => date.getDay() || 7;
+
+function withinHours(start) {
+  if (!db.hours.length) return true;
+  const date = new Date(start);
+  const minutes = date.getHours() * 60 + date.getMinutes();
+  const end = minutes + r().duration;
+  return db.hours.some(h => h.weekday === weekday(date) && minutes >= toMinutes(h.opens) && end <= toMinutes(h.closes));
+}
+function peakGuests(bookings, start) {
+  const end = start + length();
+  const points = [start, ...bookings.map(b => b.start).filter(s => s > start && s < end)];
+  return Math.max(0, ...points.map(p => bookings.filter(b => b.start <= p && b.start + length() > p).reduce((sum, b) => sum + b.party, 0)));
+}
+const fits = (bookings, start, party) => party <= capacity() && withinHours(start) && peakGuests(bookings, start) + party <= capacity();
+
+function slots(day, party) {
+  const date = parseDay(day);
+  const bookings = holding();
+  const result = [];
+  for (const h of db.hours.filter(h => h.weekday === weekday(date))) {
+    for (let t = toMinutes(h.opens); t + r().duration <= toMinutes(h.closes); t += 30) {
+      const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(t / 60), t % 60).getTime();
+      if (start > Date.now() && fits(bookings, start, party) && !result.includes(start)) result.push(start);
+    }
+  }
+  return result.sort((a, b) => a - b);
+}
+
+function validBooking(body) {
+  const name = trimmed(body.guest_name), contact = trimmed(body.contact);
+  const party = int(body.party_size);
+  const start = Date.parse(body.starts_at);
+  if (!name || name.length > 120 || !contact || contact.length < 3 || contact.length > 200 || !(party >= 1 && party <= 500)
+    || !Number.isFinite(start) || (body.note && body.note.length > 500)) throw invalid();
+  return {name, contact, party, start, note: trimmed(body.note)};
+}
+
+function addBooking(booking, status, table = null) {
+  const entry = {
+    id: nextId(), guest_name: booking.name, contact: booking.contact, party_size: booking.party, starts_at: iso(booking.start),
+    status, note: booking.note, table_number: table, public_token: token(), created_at: iso(Date.now()),
+  };
+  db.reservations.push(entry);
+  return {id: entry.id, status, token: entry.public_token};
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reports
+
+function range(query) {
+  const to = query.get('to') || dayKey(Date.now());
+  const from = query.get('from') || dayKey(parseDay(to).getTime() - 29 * DAY);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw bad('Enter dates as YYYY-MM-DD');
+  if (from > to) throw bad('The start date must be before the end date');
+  const end = parseDay(to); end.setDate(end.getDate() + 1);
+  return {from, to, start: parseDay(from).getTime(), end: end.getTime()};
+}
+const inRange = ({start, end}, time) => { const t = Date.parse(time); return t >= start && t < end; };
+
+function report(query) {
+  const span = range(query);
+  const orders = db.orders.filter(o => inRange(span, o.created_at));
+  const totals = {}, byStatus = {}, byFulfillment = {}, items = {}, daily = {};
+  for (const o of orders) {
+    byStatus[o.status] = (byStatus[o.status] || 0) + 1;
+    if (o.status !== 'completed') continue;
+    const t = totals[o.currency] ||= {order_count: 0, total: 0, paid_total: 0};
+    t.order_count++; t.total += o.total;
+    if (o.payment_status === 'paid') t.paid_total += o.total;
+    byFulfillment[o.fulfillment] = (byFulfillment[o.fulfillment] || 0) + 1;
+    const d = daily[`${dayKey(Date.parse(o.created_at))}|${o.currency}`] ||= {order_count: 0, total: 0};
+    d.order_count++; d.total += o.total;
+    for (const line of o.items) {
+      const entry = items[`${line.name}|${o.currency}`] ||= {quantity: 0, revenue: 0};
+      entry.quantity++; entry.revenue += line.price;
+    }
+  }
+  const bookings = db.reservations.filter(b => inRange(span, b.starts_at) && ['confirmed', 'seated', 'no_show'].includes(b.status));
+  return {
+    from: span.from, to: span.to, timezone: r().timezone,
+    totals: Object.entries(totals).sort().map(([currency, t]) => ({currency, ...t, average: Math.round(t.total / t.order_count)})),
+    by_status: Object.entries(byStatus).sort().map(([status, order_count]) => ({status, order_count})),
+    by_fulfillment: Object.entries(byFulfillment).sort((a, b) => b[1] - a[1]).map(([fulfillment, order_count]) => ({fulfillment, order_count})),
+    top_items: Object.entries(items).map(([key, v]) => { const [name, currency] = key.split('|'); return {name, currency, ...v}; })
+      .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue || a.name.localeCompare(b.name)).slice(0, 10),
+    daily: Object.entries(daily).sort().map(([key, v]) => { const [day, currency] = key.split('|'); return {day, currency, ...v}; }),
+    reservations: {count: bookings.length, guests: bookings.reduce((sum, b) => sum + b.party_size, 0), no_shows: bookings.filter(b => b.status === 'no_show').length},
+    service_requests: db.requests.filter(q => inRange(span, q.created_at)).length,
+  };
+}
+
+function csv(query) {
+  const span = range(query);
+  const cell = value => {
+    if (value == null) return '';
+    let text = String(value);
+    if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const rows = db.orders.filter(o => inRange(span, o.created_at)).map(o => [
+    o.id, new Date(o.created_at).toISOString().slice(0, 19), o.fulfillment, o.table_number, o.status, o.payment_status,
+    o.payment_method, o.currency, (o.total / 100).toFixed(2), o.items.map(i => i.name).join('; ') || null, o.note,
+  ].map(cell).join(','));
+  const text = ['order_id,created_at,type,table,status,payment_status,payment_method,currency,total,items,note', ...rows].join('\r\n') + '\r\n';
+  return new Response(`﻿${text}`, {headers: {'Content-Type': 'text/csv;charset=UTF-8'}});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Payment and delivery services, as in the server's catalog
+
+const COUNTRY_NAMES = {AU: 'Australia', CA: 'Canada', CH: 'Switzerland', CN: 'China', DE: 'Germany', ES: 'Spain', FR: 'France',
+  GB: 'United Kingdom', HK: 'Hong Kong SAR China', IT: 'Italy', NL: 'Netherlands', SG: 'Singapore', US: 'United States'};
+const STRIPE = ['AU', 'CA', 'CH', 'DE', 'ES', 'FR', 'GB', 'HK', 'IT', 'NL', 'SG', 'US'];
+function providersFor(country) {
+  const list = [];
+  const add = (id, name, type, website) => list.push({id, name, type, website});
+  if (STRIPE.includes(country)) add('stripe', 'Stripe', 'payment', 'https://stripe.com/global');
+  if (country === 'DE') {
+    add('paypal', 'PayPal', 'payment', 'https://www.paypal.com/de/business');
+    add('lieferando', 'Lieferando', 'delivery', 'https://www.lieferando.de/partner/anmelden/');
+    add('uber_eats', 'Uber Eats', 'delivery', 'https://merchants.ubereats.com/de/de/business/restaurants/');
+    add('wolt', 'Wolt', 'delivery', 'https://explore.wolt.com/en/aut/contact');
+  }
+  if (['US', 'GB', 'CA', 'AU', 'ES', 'CH'].includes(country)) add('uber_eats', 'Uber Eats', 'delivery', 'https://merchants.ubereats.com/');
+  if (['US', 'CA', 'AU'].includes(country)) add('doordash', 'DoorDash', 'delivery', 'https://get.doordash.com/');
+  if (country === 'GB') add('just_eat', 'Just Eat', 'delivery', 'https://restaurants.just-eat.co.uk/');
+  if (country === 'ES') add('glovo', 'Glovo', 'delivery', 'https://sell.glovoapp.com/');
+  if (country === 'CH') add('just_eat_ch', 'Just Eat', 'delivery', 'https://www.just-eat.ch/');
+  if (country === 'HK') add('foodpanda', 'foodpanda', 'delivery', 'https://www.foodpanda.hk/');
+  if (country === 'SG') { add('foodpanda', 'foodpanda', 'delivery', 'https://partner.foodpanda.sg/'); add('grabfood', 'GrabFood', 'delivery', 'https://www.grab.com/sg/merchant/food/'); }
+  if (country === 'CN') {
+    add('wechat_pay', 'WeChat Pay', 'payment', 'https://pay.wechatpay.cn/'); add('alipay', 'Alipay', 'payment', 'https://b.alipay.com/');
+    add('meituan', 'Meituan Waimai', 'delivery', 'https://kd.meituan.com/'); add('eleme', 'Ele.me', 'delivery', 'https://www.ele.me/');
+  }
+  return list;
+}
+const countries = filter => Object.entries(COUNTRY_NAMES).filter(([code]) => filter(code))
+  .sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => ({code, name}));
+
+// ---------------------------------------------------------------------------------------------
+// Routes
+
+const OK = {ok: true};
+const notInDemo = () => { throw bad('Passwords and accounts are not used in the online demo.'); };
+
+const routes = [
+  ['GET', /^\/health$/, () => ({status: 'ok'})],
+  ['POST', /^\/(login|register)$/, () => ({token: 'demo'})],
+  ['POST', /^\/password\/forgot$/, () => OK],
+  ['POST', /^\/password\/reset$/, notInDemo],
+  ['PUT', /^\/password$/, notInDemo],
+
+  ['GET', /^\/me$/, () => ({...profile(), id: 1, slug: r().slug, role: 'owner', user_name: r().name, user_email: r().email, email: r().email})],
+  ['PUT', /^\/me$/, (m, body) => {
+    const name = trimmed(body.name), tables = int(body.tables_count);
+    if (!name || name.length > 120 || !(tables >= 1 && tables <= 500)) throw invalid();
+    const country = body.country_code ?? r().country_code ?? '';
+    if (Array.isArray(body.selected_providers)) {
+      const allowed = providersFor(country).map(p => p.id);
+      if (!body.selected_providers.every(id => allowed.includes(id))) throw bad('Invalid providers for the selected country');
+      if (country) db.providers[country] = [...body.selected_providers];
+    }
+    const review = trimmed(body.google_review_url);
+    if (review && !/^https:\/\/([a-z0-9-]+\.)*(google\.com|g\.page|maps\.app\.goo\.gl)(\/|$)/i.test(review)) throw bad('Enter a valid HTTPS Google review link');
+    Object.assign(r(), {name, tables_count: tables});
+    if (body.google_review_url !== undefined) r().google_review_url = review;
+    if (body.country_code !== undefined) r().country_code = body.country_code || null;
+    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card']) if (body[key] !== undefined) r()[key] = body[key];
+    return OK;
+  }],
+  ['DELETE', /^\/me$/, () => { throw bad('The demo restaurant cannot be deleted. Use "Reset demo" at the top to start over.'); }],
+  ['PUT', /^\/design$/, (m, body) => {
+    if (!/^#[0-9a-f]{6}$/i.test(body.hero_color || '') || !trimmed(body.hero_message)) throw invalid();
+    Object.assign(r(), {hero_color: body.hero_color, hero_message: body.hero_message.trim()});
+    if (body.hero_style) r().hero_style = body.hero_style;
+    return OK;
+  }],
+  ['PUT', /^\/design\/image$/, (m, body) => { photos.hero = photoUrl(body); return OK; }],
+  ['DELETE', /^\/design\/image$/, () => { delete photos.hero; return OK; }],
+  ['GET', /^\/providers$/, (m, body, query) => {
+    const country = query.get('country') || '';
+    return {providers: providersFor(country), selected: [...(db.providers[country] || [])].sort()};
+  }],
+  ['GET', /^\/network$/, () => ({address: location.origin})],
+  ['GET', /^\/countries$/, () => countries(() => true)],
+  ['GET', /^\/provider-countries$/, () => countries(code => {
+    const list = providersFor(code);
+    return list.some(p => p.type === 'payment') && list.some(p => p.type === 'delivery');
+  })],
+
+  ['GET', /^\/menu$/, () => menuItems()],
+  ['POST', /^\/menu$/, async (m, body) => {
+    let fields = body, photo = null;
+    if (body instanceof FormData) {
+      fields = JSON.parse(await body.get('item').text());
+      if (body.get('photo')?.size) photo = photoUrl(body);
+    }
+    const item = {id: nextId(), ...validItem(fields), available: fields.available ?? true, position: Math.max(0, ...db.menu.map(i => i.position)) + 1};
+    db.menu.push(item);
+    if (photo) photos[item.id] = photo;
+    return {id: item.id};
+  }],
+  ['PUT', /^\/menu\/(\d+)$/, (m, body) => {
+    const item = findBy(db.menu, m[1], 'Menu item');
+    Object.assign(item, validItem(body));
+    if (body.available !== undefined) item.available = Boolean(body.available);
+    return OK;
+  }],
+  ['DELETE', /^\/menu\/(\d+)$/, m => { db.menu = db.menu.filter(i => i.id !== Number(m[1])); return OK; }],
+  ['PUT', /^\/menu\/(\d+)\/availability$/, (m, body) => { findBy(db.menu, m[1], 'Menu item').available = Boolean(body.available); return OK; }],
+  ['PUT', /^\/menu\/(\d+)\/photo$/, (m, body) => { findBy(db.menu, m[1], 'Menu item'); photos[m[1]] = photoUrl(body); return OK; }],
+  ['DELETE', /^\/menu\/(\d+)\/photo$/, m => { delete photos[m[1]]; return OK; }],
+  ['POST', /^\/menu\/(\d+)\/move$/, (m, body) => {
+    const items = menuItems().map(i => db.menu.find(entry => entry.id === i.id));
+    const index = items.findIndex(i => i.id === Number(m[1]));
+    if (index < 0) throw missing('Menu item not found');
+    const target = body.direction === 'up' ? index - 1 : body.direction === 'down' ? index + 1 : null;
+    if (target === null) throw invalid();
+    if (target >= 0 && target < items.length) [items[index], items[target]] = [items[target], items[index]];
+    items.forEach((item, i) => { item.position = i + 1; });
+    return OK;
+  }],
+
+  ['GET', /^\/orders$/, (m, body, query) => {
+    if (query.get('active') === 'true') return db.orders.filter(o => ACTIVE.includes(o.status)).sort((a, b) => a.id - b.id).map(orderView);
+    const status = query.get('status');
+    return db.orders.filter(o => !status || o.status === status).sort((a, b) => b.id - a.id).slice(0, 200).map(orderView);
+  }],
+  ['POST', /^\/orders$/, (m, body) => placeOrder(body, 'staff')],
+  ['PUT', /^\/orders\/(\d+)$/, (m, body) => {
+    const order = findBy(db.orders, m[1], 'Order');
+    if (![...ACTIVE, 'completed', 'cancelled'].includes(body.status)) throw bad('Invalid status');
+    Object.assign(order, {status: body.status, updated_at: iso(Date.now())});
+    return OK;
+  }],
+  ['PUT', /^\/orders\/(\d+)\/payment$/, (m, body) => {
+    const order = findBy(db.orders, m[1], 'Order');
+    if (!['paid', 'unpaid'].includes(body.payment_status)) throw bad('Invalid payment status');
+    const now = iso(Date.now());
+    Object.assign(order, {payment_status: body.payment_status, paid_at: body.payment_status === 'paid' ? now : null, updated_at: now});
+    if (body.payment_method) order.payment_method = body.payment_method;
+    return OK;
+  }],
+
+  ['GET', /^\/requests$/, (m, body, query) => query.get('active') === 'true'
+    ? db.requests.filter(q => q.status === 'new').sort((a, b) => a.id - b.id)
+    : [...db.requests].sort((a, b) => b.id - a.id).slice(0, 200)],
+  ['PUT', /^\/requests\/(\d+)$/, (m, body) => {
+    const request = findBy(db.requests, m[1], 'Request');
+    if (!['new', 'completed'].includes(body.status)) throw bad('Invalid status');
+    Object.assign(request, {status: body.status, completed_at: body.status === 'completed' ? iso(Date.now()) : null});
+    return OK;
+  }],
+
+  ['GET', /^\/tables$/, () => {
+    const now = Date.now();
+    return Array.from({length: r().tables_count}, (_, i) => {
+      const n = i + 1;
+      const orders = db.orders.filter(o => o.table_number === n);
+      const next = db.reservations.filter(b => b.table_number === n && b.status === 'confirmed'
+        && Date.parse(b.starts_at) >= now - 30 * MINUTE && Date.parse(b.starts_at) <= now + 3 * HOUR)
+        .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
+      return {
+        table_number: n, status: db.tables[n] || 'available',
+        active_orders: orders.filter(o => ACTIVE.includes(o.status)).length,
+        open_requests: db.requests.filter(q => q.table_number === n && q.status === 'new').length,
+        unpaid_total: orders.filter(o => o.status !== 'cancelled' && o.payment_status === 'unpaid' && o.currency === r().currency).reduce((sum, o) => sum + o.total, 0),
+        upcoming_reservation: next ? `${next.guest_name} · ${next.party_size}` : null,
+      };
+    });
+  }],
+  ['PUT', /^\/tables\/(\d+)$/, (m, body) => {
+    checkTable(Number(m[1]));
+    if (!['available', 'occupied', 'reserved', 'cleaning'].includes(body.status)) throw bad('Invalid table status');
+    db.tables[m[1]] = body.status;
+    return OK;
+  }],
+  ['GET', /^\/tables\/(\d+)\/bill$/, m => {
+    const number = Number(m[1]);
+    checkTable(number);
+    const orders = db.orders.filter(o => o.table_number === number && o.status !== 'cancelled' && o.payment_status === 'unpaid').sort((a, b) => a.id - b.id);
+    const totals = {};
+    orders.forEach(o => { totals[o.currency] = (totals[o.currency] || 0) + o.total; });
+    return {
+      table_number: number,
+      orders: orders.map(({id, items, total, currency, status, created_at}) => ({id, items, total, currency, status, created_at})),
+      totals: Object.entries(totals).sort().map(([currency, total]) => ({currency, total})),
+    };
+  }],
+  ['POST', /^\/tables\/(\d+)\/settle$/, (m, body) => {
+    const number = Number(m[1]);
+    if (!['cash', 'card', 'other'].includes(body.payment_method)) throw bad('Invalid payment method');
+    checkTable(number);
+    const now = iso(Date.now());
+    let paid = 0;
+    for (const o of db.orders.filter(o => o.table_number === number && o.status !== 'cancelled' && o.payment_status === 'unpaid')) {
+      Object.assign(o, {payment_status: 'paid', payment_method: body.payment_method, paid_at: now, updated_at: now, status: o.status === 'ready' ? 'completed' : o.status});
+      paid++;
+    }
+    db.requests.filter(q => q.table_number === number && q.status === 'new').forEach(q => Object.assign(q, {status: 'completed', completed_at: now}));
+    db.tables[number] = 'cleaning';
+    return {ok: true, orders_paid: paid};
+  }],
+
+  ['GET', /^\/staff$/, () => [...db.staff].sort((a, b) => a.name.localeCompare(b.name))],
+  ['POST', /^\/staff$/, (m, body) => {
+    const name = trimmed(body.name), email = trimmed(body.email);
+    if (!name || !email || !email.includes('@') || !['manager', 'staff'].includes(body.role) || (body.password || '').length < 8) throw invalid();
+    if (db.staff.some(s => s.email.toLowerCase() === email.toLowerCase()) || email.toLowerCase() === r().email) throw new Fail(409, 'That email is already registered');
+    const member = {id: nextId(), name, email, role: body.role, created_at: iso(Date.now())};
+    db.staff.push(member);
+    return {id: member.id};
+  }],
+  ['PUT', /^\/staff\/(\d+)$/, (m, body) => {
+    const member = findBy(db.staff, m[1], 'Team member');
+    if (!trimmed(body.name) || !['manager', 'staff'].includes(body.role)) throw invalid();
+    Object.assign(member, {name: body.name.trim(), role: body.role});
+    return OK;
+  }],
+  ['DELETE', /^\/staff\/(\d+)$/, m => { db.staff = db.staff.filter(s => s.id !== Number(m[1])); return OK; }],
+  ['PUT', /^\/staff\/(\d+)\/password$/, m => { findBy(db.staff, m[1], 'Team member'); return OK; }],
+
+  ['GET', /^\/reservations$/, (m, body, query) => {
+    const since = Date.now() - 3 * HOUR;
+    const scope = query.get('scope') || 'upcoming';
+    if (!['upcoming', 'past'].includes(scope)) throw bad('Invalid scope');
+    const upcoming = scope === 'upcoming';
+    return db.reservations.filter(b => (Date.parse(b.starts_at) >= since) === upcoming)
+      .sort((a, b) => (Date.parse(a.starts_at) - Date.parse(b.starts_at)) * (upcoming ? 1 : -1)).map(reservationView);
+  }],
+  ['POST', /^\/reservations$/, (m, body) => {
+    const booking = validBooking(body);
+    const table = int(body.table_number);
+    if (table !== null) checkTable(table);
+    if (booking.start <= Date.now() - 12 * HOUR) throw bad('Choose a current or future date and time');
+    return addBooking(booking, 'confirmed', table);
+  }],
+  ['PUT', /^\/reservations\/(\d+)$/, (m, body) => {
+    const booking = findBy(db.reservations, m[1], 'Reservation');
+    const table = int(body.table_number);
+    if (body.status && !['pending', 'confirmed', 'declined', 'cancelled', 'seated', 'no_show'].includes(body.status)) throw bad('Invalid status');
+    if (table !== null) checkTable(table);
+    if (body.status) booking.status = body.status;
+    if (body.clear_table) booking.table_number = null;
+    else if (table !== null) booking.table_number = table;
+    return OK;
+  }],
+  ['GET', /^\/reservation-settings$/, () => ({
+    timezone: r().timezone, duration_minutes: r().duration, capacity: r().capacity, auto_confirm: r().auto_confirm,
+    tables_count: r().tables_count, default_capacity: r().tables_count * 4, hours: hoursView(),
+  })],
+  ['PUT', /^\/reservation-settings$/, (m, body) => {
+    const duration = int(body.duration_minutes), cap = int(body.capacity);
+    if (!body.timezone || !(duration >= 15 && duration <= 480) || Number.isNaN(cap) || (cap !== null && !(cap >= 1 && cap <= 5000)) || !Array.isArray(body.hours)) throw invalid();
+    for (const h of body.hours) {
+      if (!/^\d{2}:\d{2}$/.test(h.opens || '') || !/^\d{2}:\d{2}$/.test(h.closes || '') || !(h.weekday >= 1 && h.weekday <= 7)) throw bad('Enter opening hours as HH:MM');
+      if (h.closes <= h.opens) throw bad('Closing time must be after opening time on the same day');
+    }
+    Object.assign(r(), {timezone: body.timezone, duration, capacity: cap, auto_confirm: Boolean(body.auto_confirm)});
+    db.hours = body.hours.map(h => ({weekday: Number(h.weekday), opens: h.opens, closes: h.closes}));
+    return OK;
+  }],
+  ['GET', /^\/timezones$/, () => (Intl.supportedValuesOf?.('timeZone') || [localZone()]).filter(z => z.includes('/')).sort()],
+
+  ['GET', /^\/reports$/, (m, body, query) => report(query)],
+  ['GET', /^\/reports\/orders\.csv$/, (m, body, query) => csv(query)],
+
+  ['GET', /^\/public\/([^/]+)$/, m => { checkSlug(m[1]); return {...profile(), menu: menuItems(), opening_hours: hoursView()}; }],
+  ['POST', /^\/public\/([^/]+)\/orders$/, (m, body) => { checkSlug(m[1]); return placeOrder(body, 'guest'); }],
+  ['GET', /^\/public\/([^/]+)\/orders\/([^/]+)$/, m => {
+    checkSlug(m[1]);
+    const o = db.orders.find(order => order.public_token === m[2]);
+    if (!o) throw missing('Order not found');
+    const {id, status, payment_status, items, total, currency, fulfillment, table_number, created_at} = o;
+    return {id, status, payment_status, items, total, currency, fulfillment, table_number, created_at};
+  }],
+  ['POST', /^\/public\/([^/]+)\/requests$/, (m, body) => {
+    checkSlug(m[1]);
+    const table = int(body.table_number);
+    if (!(table >= 1)) throw invalid();
+    if (!['assistance', 'water', 'bill'].includes(body.request_type)) throw bad('Invalid request type');
+    checkTable(table);
+    let request = db.requests.find(q => q.table_number === table && q.request_type === body.request_type && q.status === 'new');
+    if (!request) {
+      request = {id: nextId(), owner_id: 1, table_number: table, request_type: body.request_type, status: 'new', created_at: iso(Date.now()), completed_at: null};
+      db.requests.push(request);
+    }
+    return {id: request.id, status: request.status};
+  }],
+  ['GET', /^\/public\/([^/]+)\/availability$/, (m, body, query) => {
+    checkSlug(m[1]);
+    const date = query.get('date') || '', party = int(query.get('party') ?? 2);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('Enter a date as YYYY-MM-DD');
+    const result = {hours_configured: db.hours.length > 0, timezone: r().timezone, max_party_size: capacity(), slots: []};
+    if (!db.hours.length || !(party >= 1) || parseDay(date).getTime() > Date.now() + 180 * DAY) return result;
+    result.slots = slots(date, party).map(start => ({
+      starts_at: iso(start).replace(/\.\d{3}Z$/, 'Z'),
+      label: new Date(start).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false}),
+    }));
+    return result;
+  }],
+  ['POST', /^\/public\/([^/]+)\/reservations$/, (m, body) => {
+    checkSlug(m[1]);
+    const booking = validBooking(body);
+    if (booking.start <= Date.now()) throw bad('Choose a future date and time');
+    if (booking.start > Date.now() + 180 * DAY) throw bad('Reservations open up to 180 days ahead');
+    if (booking.party > capacity()) throw bad(`For groups larger than ${capacity()}, please contact the restaurant directly`);
+    if (!withinHours(booking.start)) throw bad('The restaurant does not take reservations at that time. Choose another time.');
+    if (!fits(holding(), booking.start, booking.party)) throw new Fail(409, 'That time is fully booked. Choose another time.');
+    return addBooking(booking, r().auto_confirm ? 'confirmed' : 'pending');
+  }],
+  ['GET', /^\/public\/([^/]+)\/reservations\/([^/]+)$/, m => {
+    checkSlug(m[1]);
+    const b = db.reservations.find(entry => entry.public_token === m[2]);
+    if (!b) throw missing('Reservation not found');
+    const {guest_name, party_size, starts_at, status, note} = b;
+    return {guest_name, party_size, starts_at, status, note};
+  }],
+  ['POST', /^\/public\/([^/]+)\/reservations\/([^/]+)\/cancel$/, m => {
+    checkSlug(m[1]);
+    const b = db.reservations.find(entry => entry.public_token === m[2]);
+    if (!b) throw missing('Reservation not found');
+    if (!['pending', 'confirmed'].includes(b.status) || Date.parse(b.starts_at) <= Date.now()) {
+      throw bad('This reservation can no longer be cancelled online. Please contact the restaurant.');
+    }
+    b.status = 'cancelled';
+    return OK;
+  }],
+];
+
+function hoursView() {
+  return [...db.hours].sort((a, b) => a.weekday - b.weekday || a.opens.localeCompare(b.opens));
+}
+
+function validItem(fields) {
+  const name = trimmed(fields.name), price = int(fields.price);
+  if (!name || name.length > 120 || !(price >= 0 && price <= 10000000)) throw invalid();
+  const text = (value, max) => { const t = (value || '').trim(); if (t.length > max) throw invalid(); return t; };
+  return {name, price, description: text(fields.description, 500), category: text(fields.category, 100), allergens: text(fields.allergens, 500)};
+}
+
+function photoUrl(form) {
+  const file = form instanceof FormData ? form.get('photo') : null;
+  if (!file?.size) throw bad('Choose an image');
+  if (!['image/jpeg', 'image/png'].includes(file.type)) throw bad('Use a JPEG or PNG image');
+  if (file.size > 5 * 1024 * 1024) throw new Fail(413, 'Image must be under 5 MB');
+  return URL.createObjectURL(file);
+}
+
+/** Answers a request for /api/... as the server would. Same signature as fetch(). */
+export async function demoFetch(url, init = {}) {
+  db ||= load();
+  const address = new URL(url, location.origin);
+  const path = address.pathname.replace(/^\/api/, '');
+  const method = (init.method || 'GET').toUpperCase();
+  const route = routes.find(([m, pattern]) => m === method && pattern.test(path));
+  try {
+    if (!route) throw missing('Not found');
+    let body = init.body ?? null;
+    if (typeof body === 'string') body = JSON.parse(body);
+    const result = await route[2](path.match(route[1]), body ?? {}, address.searchParams);
+    if (method !== 'GET') save();
+    if (result instanceof Response) return result;
+    return new Response(JSON.stringify(result), {headers: {'Content-Type': 'application/json'}});
+  } catch (error) {
+    const status = error instanceof Fail ? error.status : error instanceof SyntaxError ? 400 : 500;
+    if (status === 500) console.error(error);
+    return new Response(JSON.stringify({detail: status === 500 ? 'Something went wrong' : error.message}), {status, headers: {'Content-Type': 'application/json'}});
+  }
+}

@@ -1,0 +1,14 @@
+# The documentation website, built by the "Website" workflow with GitHub Pages' Jekyll.
+# Markdown pages here become web pages; links between .md files become links between pages.
+title: TableMan
+description: Menus, table orders, reservations and team tools for small restaurants. Free, runs on your own computer.
+exclude:
+  - scripts
+markdown: kramdown
+kramdown:
+  input: GFM
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default

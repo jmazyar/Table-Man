@@ -1,0 +1,367 @@
+//! Shared helpers: time, random tokens, input rules, rate limiting, photos, uploads and email.
+
+use std::{
+    collections::HashMap,
+    io::Cursor,
+    net::SocketAddr,
+    sync::Mutex,
+};
+
+use axum::{
+    extract::{multipart::MultipartError, ConnectInfo, FromRequest, Multipart, Request, State},
+    http::{header::CONTENT_TYPE, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use chrono::{DateTime, SecondsFormat, Utc};
+use image::{ImageFormat, ImageReader};
+use lettre::{
+    message::header::ContentType, transport::smtp::authentication::Credentials, AsyncSmtpTransport,
+    AsyncTransport, Message, Tokio1Executor,
+};
+use rand::RngCore;
+use sha2::{Digest, Sha256};
+
+use crate::{config::Config, error::*, St};
+
+// ---------------------------------------------------------------------------------------------
+// Time and tokens
+
+pub fn now_ms() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+pub fn datetime(ms: i64) -> DateTime<Utc> {
+    DateTime::<Utc>::from_timestamp_millis(ms).unwrap_or_default()
+}
+
+/// A stored time as an ISO-8601 string in UTC, for API responses.
+pub fn iso(ms: i64) -> String {
+    datetime(ms).to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// A random URL-safe identifier made of `bytes` random bytes.
+pub fn random_token(bytes: usize) -> String {
+    let mut value = vec![0u8; bytes];
+    rand::thread_rng().fill_bytes(&mut value);
+    URL_SAFE_NO_PAD.encode(value)
+}
+
+pub fn sha256_hex(value: &[u8]) -> String {
+    hex::encode(Sha256::digest(value))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Input rules
+
+pub const CURRENCIES: [&str; 10] = ["EUR", "USD", "GBP", "CHF", "CNY", "CAD", "AUD", "INR", "HKD", "SGD"];
+
+/// Text length as browsers and the previous server counted it (UTF-16 code units).
+pub fn len16(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
+/// A field that must contain text, at most `max` characters long.
+pub fn required(value: &Option<String>, max: usize) -> Result<String, ApiError> {
+    match value {
+        Some(text) if !text.trim().is_empty() && len16(text) <= max => Ok(text.clone()),
+        _ => Err(invalid()),
+    }
+}
+
+/// An optional field of at most `max` characters.
+pub fn optional(value: &Option<String>, max: usize) -> Result<Option<String>, ApiError> {
+    match value {
+        Some(text) if len16(text) > max => Err(invalid()),
+        other => Ok(other.clone()),
+    }
+}
+
+/// The trimmed text, or None when it is missing or blank.
+pub fn trim_to_none(value: &Option<String>) -> Option<String> {
+    value.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(String::from)
+}
+
+pub fn looks_like_email(value: &str) -> bool {
+    let value = value.trim();
+    let Some((local, domain)) = value.split_once('@') else { return false };
+    let clean = |part: &str| !part.is_empty() && !part.contains('@') && !part.chars().any(char::is_whitespace);
+    clean(local) && clean(domain) && domain.char_indices().any(|(i, c)| c == '.' && i > 0 && i + 1 < domain.len())
+}
+
+pub fn valid_email(value: &str) -> Result<String, ApiError> {
+    let email = value.trim().to_lowercase();
+    if !looks_like_email(&email) || len16(&email) > 200 {
+        return Err(bad("Enter a valid email address"));
+    }
+    Ok(email)
+}
+
+pub fn check_password(password: &str) -> Result<(), ApiError> {
+    if len16(password) < 8 {
+        return Err(bad("Password must be at least 8 characters"));
+    }
+    if password.len() > 72 {
+        return Err(bad("Password must be at most 72 bytes"));
+    }
+    Ok(())
+}
+
+/// Reads a yes/no query parameter such as `?active=true`. Missing means no.
+pub fn query_flag(value: Option<&String>) -> Result<bool, ApiError> {
+    match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("") | Some("false") | Some("off") | Some("no") | Some("0") => Ok(false),
+        Some("true") | Some("on") | Some("yes") | Some("1") => Ok(true),
+        _ => Err(invalid()),
+    }
+}
+
+/// Lenient readers for JSON fields: numbers may also arrive as text, and empty text means "not set".
+pub mod de {
+    use serde::{de::Error, Deserialize, Deserializer};
+    use serde_json::Value;
+
+    pub fn int<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i64>, D::Error> {
+        match Option::<Value>::deserialize(deserializer)? {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Number(n)) => n
+                .as_i64()
+                .or_else(|| n.as_f64().filter(|f| f.is_finite() && f.abs() < 9e15).map(|f| f as i64))
+                .map(Some)
+                .ok_or_else(|| D::Error::custom("number out of range")),
+            Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+            Some(Value::String(s)) => s.trim().parse::<i64>().map(Some).map_err(D::Error::custom),
+            Some(_) => Err(D::Error::custom("expected a number")),
+        }
+    }
+
+    pub fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+        match Option::<Value>::deserialize(deserializer)? {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(b)),
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("true") => Ok(Some(true)),
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("false") => Ok(Some(false)),
+            Some(_) => Err(D::Error::custom("expected true or false")),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rate limiting
+
+/// In-memory fixed-window rate limiter for one server process.
+#[derive(Default)]
+pub struct RateLimiter {
+    windows: Mutex<HashMap<String, (i64, u32)>>,
+}
+
+impl RateLimiter {
+    /// Returns false when `key` has already been used `limit` times in the minute of `now_ms`.
+    pub fn try_acquire_at(&self, key: &str, limit: u32, now_ms: i64) -> bool {
+        let minute = now_ms / 60_000;
+        let mut windows = self.windows.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if windows.len() > 50_000 {
+            windows.retain(|_, (window, _)| *window >= minute);
+        }
+        let entry = windows.entry(key.to_string()).or_insert((minute, 0));
+        if entry.0 != minute {
+            *entry = (minute, 0);
+        }
+        entry.1 += 1;
+        entry.1 <= limit
+    }
+
+    pub fn check(&self, key: &str, limit: u32) -> Result<(), ApiError> {
+        if self.try_acquire_at(key, limit, now_ms()) { Ok(()) } else { Err(too_many_requests()) }
+    }
+}
+
+/// Limits anonymous write requests (sign-in, registration, password reset and guest submissions)
+/// per client address. Guests in one restaurant often share an address, so they get more room.
+pub async fn rate_limit(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request, next: Next) -> Response {
+    let method = request.method();
+    if method != Method::GET && method != Method::HEAD && method != Method::OPTIONS {
+        let path = request.uri().path();
+        let public = path.starts_with("/api/public/");
+        let limited = public || path == "/api/login" || path == "/api/register" || path == "/api/password" || path.starts_with("/api/password/");
+        if limited {
+            let group = if public { "public" } else { path.trim_start_matches("/api/") };
+            let forwarded = request.headers().get("x-real-ip").and_then(|v| v.to_str().ok()).map(str::trim).filter(|v| !v.is_empty());
+            let address = match forwarded {
+                Some(real) if st.cfg.trust_proxy => real.to_string(),
+                _ => peer.ip().to_string(),
+            };
+            let limit = st.cfg.rate_limit.max(1);
+            if let Err(error) = st.limiter.check(&format!("{group}:{address}"), if public { limit * 4 } else { limit }) {
+                return error.into_response();
+            }
+        }
+    }
+    next.run(request).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Uploads and photos
+
+pub struct Photo {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+    /// Changes when the photo changes, so photo URLs can be cached for a long time.
+    pub hash: String,
+}
+
+/// Accepts only real JPEG or PNG images under 5 MB and 25 megapixels.
+pub async fn read_photo(bytes: Vec<u8>) -> Result<Photo, ApiError> {
+    tokio::task::spawn_blocking(move || check_photo(bytes)).await.map_err(internal)?
+}
+
+fn check_photo(bytes: Vec<u8>) -> Result<Photo, ApiError> {
+    if bytes.is_empty() || bytes.len() > 5_000_000 {
+        return Err(bad("Choose a JPEG or PNG image under 5 MB"));
+    }
+    let not_valid = || bad("Choose a valid JPEG or PNG image");
+    let format = image::guess_format(&bytes).map_err(|_| not_valid())?;
+    let content_type = match format {
+        ImageFormat::Png => "image/png",
+        ImageFormat::Jpeg => "image/jpeg",
+        _ => return Err(bad("Choose a JPEG or PNG image")),
+    };
+    let (width, height) = ImageReader::with_format(Cursor::new(&bytes), format).into_dimensions().map_err(|_| not_valid())?;
+    if width < 1 || height < 1 || u64::from(width) * u64::from(height) > 25_000_000 {
+        return Err(bad("Image dimensions are too large"));
+    }
+    image::load_from_memory_with_format(&bytes, format).map_err(|_| not_valid())?;
+    let hash = sha256_hex(&bytes)[..16].to_string();
+    Ok(Photo { bytes, content_type: content_type.to_string(), hash })
+}
+
+pub fn is_multipart(request: &Request) -> bool {
+    request
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().starts_with("multipart/form-data"))
+}
+
+/// Reads every part of a multipart/form-data request, by field name.
+pub async fn multipart_parts(request: Request, st: &St) -> Result<HashMap<String, Vec<u8>>, ApiError> {
+    if !is_multipart(&request) {
+        return Err(unsupported());
+    }
+    let mut multipart = Multipart::from_request(request, st).await.map_err(|_| invalid())?;
+    let mut parts = HashMap::new();
+    while let Some(field) = multipart.next_field().await.map_err(upload_error)? {
+        let name = field.name().unwrap_or_default().to_string();
+        let bytes = field.bytes().await.map_err(upload_error)?;
+        parts.insert(name, bytes.to_vec());
+    }
+    Ok(parts)
+}
+
+fn upload_error(error: MultipartError) -> ApiError {
+    if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "Image must be under 5 MB")
+    } else {
+        invalid()
+    }
+}
+
+/// Reads the required "photo" part of an upload and checks it.
+pub async fn uploaded_photo(request: Request, st: &St) -> Result<Photo, ApiError> {
+    let mut parts = multipart_parts(request, st).await?;
+    read_photo(parts.remove("photo").ok_or_else(invalid)?).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Email
+
+/// Sends plain-text email in the background. Without MAIL_HOST the message is written to the log
+/// instead, which keeps a local installation working without a mail server.
+pub struct Mailer {
+    transport: Option<AsyncSmtpTransport<Tokio1Executor>>,
+    from: String,
+}
+
+impl Mailer {
+    pub fn new(cfg: &Config) -> Self {
+        let transport = if cfg.mail_host.is_empty() {
+            None
+        } else {
+            let builder = if cfg.mail_starttls {
+                AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.mail_host)
+            } else {
+                Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.mail_host))
+            };
+            match builder {
+                Ok(builder) => {
+                    let mut builder = builder.port(cfg.mail_port);
+                    if cfg.mail_auth && !cfg.mail_username.is_empty() {
+                        builder = builder.credentials(Credentials::new(cfg.mail_username.clone(), cfg.mail_password.clone()));
+                    }
+                    Some(builder.build())
+                }
+                Err(error) => {
+                    tracing::warn!("Email is turned off because MAIL_HOST could not be used: {error}");
+                    None
+                }
+            }
+        };
+        Self { transport, from: cfg.mail_from.clone() }
+    }
+
+    pub fn send(&self, to: &str, subject: &str, text: String) {
+        let to = to.trim();
+        if to.is_empty() {
+            return;
+        }
+        let Some(transport) = self.transport.clone() else {
+            tracing::info!("Email not sent because MAIL_HOST is not set.\nTo: {to}\nSubject: {subject}\n{text}");
+            return;
+        };
+        let message = (|| -> Result<Message, Box<dyn std::error::Error>> {
+            Ok(Message::builder()
+                .from(self.from.parse()?)
+                .to(to.parse()?)
+                .subject(subject)
+                .header(ContentType::TEXT_PLAIN)
+                .body(text)?)
+        })();
+        let to = to.to_string();
+        match message {
+            Ok(message) => {
+                tokio::spawn(async move {
+                    if let Err(error) = transport.send(message).await {
+                        tracing::warn!("Could not send email to {to}: {error}");
+                    }
+                });
+            }
+            Err(error) => tracing::warn!("Could not send email to {to}: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_per_key_and_resets_each_minute() {
+        let limiter = RateLimiter::default();
+        let now = 1_893_456_000_000; // 2030-01-01T00:00:00Z
+        assert!(limiter.try_acquire_at("a", 2, now));
+        assert!(limiter.try_acquire_at("a", 2, now));
+        assert!(!limiter.try_acquire_at("a", 2, now));
+        assert!(limiter.try_acquire_at("b", 2, now));
+        assert!(limiter.try_acquire_at("a", 2, now + 60_000));
+    }
+
+    #[test]
+    fn email_rules() {
+        assert!(looks_like_email("ann@example.com"));
+        assert!(!looks_like_email("ann@example"));
+        assert!(!looks_like_email("ann example@x.com"));
+        assert!(!looks_like_email("a@b@c.com"));
+        assert_eq!(valid_email(" Ann@Example.COM ").unwrap(), "ann@example.com");
+    }
+}

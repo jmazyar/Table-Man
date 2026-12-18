@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#245b45">
+  <meta name="description" content="{{ page.description | default: site.description }}">
+  <title>{% if page.title and page.title != site.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+  <link rel="icon" type="image/svg+xml" href="demo/icon.svg">
+  <style>
+    :root { --ink: #21352f; --muted: #586c61; --accent: #245b45; --soft: #e4eee1; --line: #dce5db; --page: #f7f8f3; --gold: #8d6f37; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    a { color: var(--accent); }
+    header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px;
+      padding: 14px max(5%, calc((100vw - 1100px) / 2)); background: rgba(247, 248, 243, .96); border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 10px; color: #183c31; text-decoration: none; font-size: 22px; font-weight: 700; letter-spacing: -.05em; }
+    .mark { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; gap: 3px; background: var(--accent); border-radius: 11px; transform: rotate(-8deg); }
+    .mark i { width: 4px; height: 14px; border-radius: 4px; background: #fff; } .mark i:nth-child(2) { height: 21px; background: #e6d58c; } .mark i:nth-child(3) { height: 10px; }
+    nav { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .95rem; font-weight: 600; }
+    nav a { text-decoration: none; padding: 6px 0; } nav a:hover, nav a[aria-current] { text-decoration: underline; text-underline-offset: 5px; }
+    main { max-width: 860px; margin: 0 auto; padding: 32px 5% 64px; }
+    h1, h2, h3 { line-height: 1.15; letter-spacing: -.03em; font-weight: 650; }
+    h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); margin: .4em 0 .3em; }
+    h2 { font-size: 1.7rem; margin-top: 2.2em; padding-top: .4em; border-top: 1px solid var(--line); }
+    h3 { font-size: 1.2rem; margin-top: 1.8em; }
+    img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px #21352f14; }
+    code { background: var(--soft); padding: .1em .35em; border-radius: 5px; font-size: .9em; }
+    pre { background: #183c31; color: #f1f5ee; padding: 16px 18px; border-radius: 12px; overflow-x: auto; line-height: 1.5; }
+    pre code { background: none; padding: 0; color: inherit; }
+    table { width: 100%; border-collapse: collapse; margin: 1.2em 0; font-size: .95rem; display: block; overflow-x: auto; }
+    th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+    th { background: var(--soft); }
+    blockquote { margin: 1.4em 0; padding: 12px 18px; background: #fbf6e6; border-left: 4px solid #e6d58c; border-radius: 0 10px 10px 0; }
+    blockquote p { margin: .3em 0; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 1.6em 0; }
+    .button { display: inline-block; padding: 12px 22px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; text-decoration: none; }
+    .button.secondary { background: transparent; color: var(--accent); border: 1px solid #b7cbbc; }
+    .lead { font-size: 1.2rem; color: var(--muted); }
+    .mermaid { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: center; }
+    footer { border-top: 1px solid var(--line); padding: 24px 5%; text-align: center; color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>TableMan</a>
+    <nav aria-label="Site">
+      {%- assign here = page.url | remove: ".html" -%}
+      <a href="./"{% if here == "/" or here == "/index" %} aria-current="page"{% endif %}>Home</a>
+      <a href="demo/">Try the demo</a>
+      <a href="install.html"{% if here == "/install" %} aria-current="page"{% endif %}>Install</a>
+      <a href="guide.html"{% if here == "/guide" %} aria-current="page"{% endif %}>Using TableMan</a>
+      <a href="ARCHITECTURE.html"{% if here == "/ARCHITECTURE" %} aria-current="page"{% endif %}>How it works</a>
+      <a href="https://github.com/jmazyar/table-man">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    {{ content }}
+  </main>
+  <footer>TableMan is free and open source. It runs on your own computer; your data stays with you.</footer>
+  <script type="module">
+    // Draws the diagrams written as ```mermaid code blocks.
+    const blocks = document.querySelectorAll('.language-mermaid');
+    if (blocks.length) {
+      const {default: mermaid} = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+      blocks.forEach(block => {
+        const diagram = document.createElement('div');
+        diagram.className = 'mermaid';
+        diagram.textContent = block.textContent;
+        block.replaceWith(diagram);
+      });
+      mermaid.initialize({startOnLoad: false, theme: 'neutral'});
+      await mermaid.run();
+    }
+  </script>
+</body>
+</html>

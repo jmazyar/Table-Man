@@ -1,0 +1,68 @@
+export const currencies = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'CAD', 'AUD', 'INR', 'HKD', 'SGD'];
+
+export const money = (value, currency) =>
+  new Intl.NumberFormat(undefined, {style: 'currency', currency: currency || 'EUR'}).format((Number(value) || 0) / 100);
+
+export const dateTime = value => new Date(value).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+export const time = value => new Date(value).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
+export const dayLabel = value => new Date(value).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
+
+/** Minutes since the given time, for kitchen tickets. */
+export const minutesAgo = value => Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));
+
+/** Where the app is served from: "/" normally, a sub-folder for the online demo. */
+export const base = import.meta.env.BASE_URL;
+
+/** The restaurant slug in a /r/<slug> path, or null. */
+export const slugFromPath = pathname => {
+  const match = pathname.slice(base.length - 1).match(/^\/r\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
+/** True when this page was opened as localhost, an address other devices cannot use. */
+export const isLocalAddress = () => ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
+
+// The origin used in links and QR codes. The dashboard sets it to the server's network address
+// when it was opened as localhost, so printed codes work on guests' phones.
+let shareOrigin = null;
+export const setShareOrigin = origin => { shareOrigin = origin; };
+
+/** The dashboard address for staff devices. */
+export const dashboardUrl = () => `${shareOrigin || location.origin}${base}?owner=1`;
+
+export const restaurantUrl = (slug, table) =>
+  `${shareOrigin || location.origin}${base}r/${encodeURIComponent(slug)}${table ? `?table=${table}#guest-menu` : ''}`;
+
+export const fulfillmentLabel = order =>
+  order.table_number != null ? `Table ${order.table_number}`
+    : ({delivery: 'Delivery', eat_in: 'Eat in', takeaway: 'Takeaway', table: 'Table'})[order.fulfillment] || 'Takeaway';
+
+export const orderStatuses = ['new', 'accepted', 'preparing', 'ready', 'completed', 'cancelled'];
+export const orderStatusLabel = {
+  new: 'Received', accepted: 'Accepted', preparing: 'Being prepared', ready: 'Ready', completed: 'Completed', cancelled: 'Cancelled',
+};
+export const reservationStatuses = ['pending', 'confirmed', 'seated', 'no_show', 'declined', 'cancelled'];
+export const reservationStatusLabel = {
+  pending: 'Pending', confirmed: 'Confirmed', seated: 'Seated', no_show: 'No-show', declined: 'Declined', cancelled: 'Cancelled',
+};
+export const requestLabel = {assistance: 'Assistance requested', water: 'Water requested', bill: 'Bill requested'};
+export const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Groups repeated item ids into [{id, count}] while keeping first-seen order. */
+export function countItems(ids) {
+  const counts = new Map();
+  ids.forEach(id => counts.set(id, (counts.get(id) || 0) + 1));
+  return [...counts].map(([id, count]) => ({id, count}));
+}
+
+/** Groups order item snapshots by name for display, e.g. "2 × Soup". */
+export function summarizeItems(items) {
+  const counts = new Map();
+  items.forEach(item => counts.set(item.name, (counts.get(item.name) || 0) + 1));
+  return [...counts].map(([name, count]) => ({name, count}));
+}
+
+export const localDateInput = (date = new Date()) => {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+};

@@ -1,0 +1,179 @@
+# Publishes TableMan, started by hand from the Actions tab: "Publish" -> "Run workflow".
+#  - Programs: builds TableMan for Windows, macOS and Linux and attaches them to the run.
+#  - Version: also publishes those programs as a GitHub release (for example v2.0.0), which anyone
+#    can download and which the website's install guide links to. Nothing is committed.
+#  - Website: publishes docs/ (home, install guide, user guide, how it works) and the online demo
+#    on GitHub Pages. One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      programs:
+        description: Build the programs for Windows, macOS and Linux
+        type: boolean
+        default: true
+      version:
+        description: Publish the programs as a release with this version, such as v2.0.0 (leave empty for no release)
+        type: string
+        default: ""
+      website:
+        description: Publish the website and the online demo
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  programs:
+    if: inputs.programs || inputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: tableman-linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            file: tableman
+          - name: tableman-windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            file: tableman.exe
+          - name: tableman-macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            file: tableman
+          - name: tableman-macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            file: tableman
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the web app
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Prepare the Rust target
+        shell: bash
+        run: |
+          rustup target add ${{ matrix.target }}
+          if [[ "${{ matrix.target }}" == *musl ]]; then sudo apt-get update && sudo apt-get install -y musl-tools; fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: ${{ matrix.target }}
+
+      - name: Build the program
+        working-directory: server
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: server/target/${{ matrix.target }}/release/${{ matrix.file }}
+          retention-days: 30
+
+  release:
+    if: inputs.version != ''
+    needs: programs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Use a version like v2.0.0"; exit 1; fi
+          mkdir files
+          # Each artifact folder holds one program; name the file after the folder, e.g. tableman-windows-x64.exe.
+          for folder in built/*/; do
+            name=$(basename "$folder")
+            for file in "$folder"*; do
+              extension=""; [[ "$file" == *.exe ]] && extension=".exe"
+              cp "$file" "files/$name$extension"
+            done
+          done
+          ls -l files
+          gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$GITHUB_SHA" \
+            --notes "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html"
+
+  website:
+    if: inputs.website
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The site lives under /<repository>/, so the demo is built for /<repository>/demo/.
+      - name: Build the demo
+        working-directory: web
+        env:
+          VITE_DEMO: "1"
+        run: |
+          npm ci --no-audit --no-fund
+          npx vite build --base "${{ steps.pages.outputs.base_path }}/demo/" --outDir ../.cache/demo --emptyOutDir
+
+      - name: Build the pages
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - name: Add the demo to the site
+        run: sudo cp -r .cache/demo _site/demo
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: website
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

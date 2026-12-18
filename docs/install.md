@@ -1,0 +1,214 @@
+---
+title: Install TableMan
+description: Download TableMan, start it on a computer in your restaurant and connect tablets, phones and the kitchen screen.
+---
+
+# Install TableMan
+
+TableMan is a single program. You start it on one computer, and every other device opens it in a web browser. This guide takes about ten minutes.
+
+> **Want to look around first?** The [online demo](demo/) runs in your browser with sample data. Nothing is installed.
+
+## What you need
+
+- **One computer that stays on during service.** Windows 10 or 11, a Mac (2017 or newer), or a 64-bit Linux PC. It does not need to be powerful: an old office PC or laptop is fine.
+- **A Wi-Fi network** that the computer, your tablets and phones share. Guests who order from their table need to be on it too, usually through your guest Wi-Fi (see [Guest Wi-Fi](#guest-wi-fi) below).
+- **Any tablets or phones** for staff, and optionally a screen in the kitchen. They only need a web browser.
+
+## 1. Download
+
+Download the file for the computer that will run TableMan. The links always give the [latest release](https://github.com/jmazyar/table-man/releases/latest).
+
+| Computer | File |
+| --- | --- |
+| Windows | [tableman-windows-x64.exe](https://github.com/jmazyar/table-man/releases/latest/download/tableman-windows-x64.exe) |
+| Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64](https://github.com/jmazyar/table-man/releases/latest/download/tableman-macos-arm64) |
+| Mac with an Intel processor | [tableman-macos-x64](https://github.com/jmazyar/table-man/releases/latest/download/tableman-macos-x64) |
+| Linux PC | [tableman-linux-x64](https://github.com/jmazyar/table-man/releases/latest/download/tableman-linux-x64) |
+
+To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon.
+
+Move the file somewhere permanent, for example a `TableMan` folder in your Documents.
+
+## 2. Start it
+
+### Windows
+
+1. Double-click `tableman-windows-x64.exe`.
+2. Windows may say it protected your PC, because the program is not from the Microsoft Store. Click **More info**, then **Run anyway**.
+3. When Windows Firewall asks, allow access on **private networks**. Tablets and phones cannot reach TableMan without this.
+
+A black window opens and says `TableMan is running`, followed by the address for tablets and phones. Keep it open (you can minimise it). Closing it stops TableMan.
+
+### Mac
+
+1. Open **Terminal** (in Applications → Utilities).
+2. Type `chmod +x ` (with a space), drag the downloaded file into the Terminal window and press Return. This marks it as a program.
+3. In Finder, Control-click the file and choose **Open**, then **Open** again. macOS asks once, because the program is not from the App Store.
+4. If the Mac asks whether TableMan may accept incoming network connections, click **Allow**.
+
+A Terminal window opens and says `TableMan is running`. Keep it open.
+
+### Linux
+
+```sh
+chmod +x tableman-linux-x64
+./tableman-linux-x64
+```
+
+## 3. Create your restaurant
+
+On the same computer, open a browser and go to **[http://localhost:8080](http://localhost:8080)**. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
+
+Then open **Settings** in the dashboard and set the number of tables, your currency, opening hours and seats for reservations. The [user guide](guide.md) explains each screen.
+
+## 4. Connect tablets, phones and the kitchen screen
+
+Other devices use the computer's network address instead of `localhost`. TableMan finds it for you:
+
+- The TableMan window shows it when it starts: `On tablets and phones on the same network, open http://192.168.1.20:8080`.
+- In the dashboard, the **Links & QR** tab shows the same address in large type with a QR code.
+- Devices that support it can also use the name **http://tableman.local:8080**, which never changes. It works on iPhones, iPads, Macs, Windows computers and most Linux computers. Many Android phones and tablets don't support these names: use the QR code or the number address there.
+
+On each tablet or phone, connect to the same Wi-Fi, then **scan that QR code with the camera**, or type the address into the browser. Sign in with your account, or with a team account you create under **Team**. Each waiter only does this once: after adding TableMan to the home screen (below), it opens with one tap.
+
+Tips:
+
+- **Add it to the home screen.** In Safari use Share → **Add to Home Screen**; in Chrome use the menu → **Install app** or **Add to Home screen**. TableMan then opens full screen like an app.
+- **Kitchen screen:** open `http://192.168.1.20:8080/?kitchen=1` on the kitchen's tablet or screen for the full-screen kitchen board.
+- **Keep the address fixed.** Routers can give the computer a new number address after a restart, which breaks printed QR codes and Android home-screen icons. (`tableman.local` keeps working.) In your router's settings, look for "DHCP reservation" or "static lease" and reserve the current address for this computer. Your internet provider's support can help with this.
+
+## 5. Print the table QR codes
+
+Go to **Links & QR** and click **Print all codes**. The codes contain the computer's network address, so they work on guests' phones even when you print them from the TableMan computer itself. Put each code on its table. Guests scan it with their phone camera to see the menu, order and call staff.
+
+### Guest Wi-Fi
+
+Guests' phones must reach the TableMan computer to order. Many routers keep guest Wi-Fi separate from your own network ("client isolation" or "guest network"). Either put the TableMan computer on the network your guests use, or allow guest devices to reach it in your router's settings. Guests on mobile data cannot reach TableMan unless you put it on the internet (see [Online access](#online-access)).
+
+## Every day
+
+- **Start TableMan before service** and leave its window open. To start it automatically when the computer starts:
+  - **Windows:** press Windows+R, type `shell:startup`, press Enter, and put a shortcut to the program in the folder that opens.
+  - **Mac:** System Settings → General → **Login Items** → add the program.
+  - **Linux:** add it to your desktop's startup applications, or create a systemd user service.
+- **Stop it** by closing its window, or pressing Ctrl+C in it.
+- **Keep the computer awake** during service: turn off sleep in its power settings.
+
+## Back up your data
+
+Everything TableMan stores, including menu photos, is in one folder:
+
+| Computer | Data folder |
+| --- | --- |
+| Windows | `%APPDATA%\TableMan` (paste this into the File Explorer address bar) |
+| Mac | `~/Library/Application Support/TableMan` (in Finder: Go → Go to Folder) |
+| Linux | `~/.local/share/TableMan` |
+
+To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back in the same place and start TableMan.
+
+The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private.
+
+## Update to a new version
+
+1. Back up the data folder.
+2. Stop TableMan.
+3. Download the new file from the [latest release](https://github.com/jmazyar/table-man/releases/latest) and replace the old one.
+4. Start TableMan. Your data is kept and updated automatically.
+
+## Settings
+
+TableMan works without any settings. To change something, set it before starting the program. The easiest way is a small start file next to the program:
+
+**Windows:** create `start-tableman.bat` with Notepad:
+
+```bat
+set PORT=8080
+set PUBLIC_URL=http://192.168.1.20:8080
+tableman-windows-x64.exe
+```
+
+**Mac and Linux:** create `start-tableman.sh`, mark it as a program with `chmod +x start-tableman.sh` and run it:
+
+```sh
+#!/bin/sh
+cd "$(dirname "$0")"
+export PORT=8080
+export PUBLIC_URL=http://192.168.1.20:8080
+./tableman-macos-arm64
+```
+
+| Setting | What it does |
+| --- | --- |
+| `PORT` | The port in the address (default `8080`). Change it if another program already uses 8080. |
+| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Leave it out to use this computer's network address, found automatically. |
+| `LOCAL_NAME` | The network name, default `tableman` for `http://tableman.local:8080`. Give each copy its own name if two run on one network, such as `cafe-rosa`. `off` turns it off. |
+| `DATA_DIR` | A different data folder, for example on another drive. |
+| `DATABASE_URL` | Use PostgreSQL instead of the built-in database (see below). |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your email provider's SMTP settings, for password resets and reservation emails. |
+| `RATE_LIMIT_PER_MINUTE` | How often sign-in and guest forms can be sent from one device per minute (default 30). |
+| `TRUST_PROXY` | Set to `true` only when TableMan runs behind a web server such as Caddy or nginx. |
+
+### Email
+
+Without email settings TableMan works normally, but sends no emails. Instead, each message is written in the TableMan window. That is also where you find a password reset link if someone forgets their password.
+
+With email, guests get booking confirmations and you get an email for each new reservation. Use the SMTP settings from your email provider. They usually look like this:
+
+```bat
+set MAIL_HOST=smtp.example.com
+set MAIL_PORT=587
+set MAIL_USERNAME=bookings@your-restaurant.com
+set MAIL_PASSWORD=your-app-password
+set MAIL_FROM=Your Restaurant <bookings@your-restaurant.com>
+set PUBLIC_URL=http://192.168.1.20:8080
+```
+
+Many providers, such as Gmail and Outlook, require an "app password" for this instead of your normal password.
+
+## Run it on a server
+
+### With Docker
+
+On a computer with Docker, download the project from GitHub and run:
+
+```sh
+docker compose up -d --build
+```
+
+TableMan is then at port 8080 and keeps its data in `workspace/data`. Put settings in a `.env` file next to `compose.yaml` (copy `.env.example`). Set `PUBLIC_URL` to the computer's network address, such as `http://192.168.1.20:8080`: inside Docker, TableMan cannot find it itself, and `tableman.local` is not available.
+
+### With PostgreSQL
+
+The built-in database (SQLite) suits one restaurant well. For a large restaurant, or if you already run PostgreSQL, point TableMan at an empty PostgreSQL database:
+
+```sh
+DATABASE_URL=postgres://tableman:password@localhost:5432/tableman ./tableman-linux-x64
+```
+
+TableMan creates its tables the first time. Back up with `pg_dump` instead of copying the data folder.
+
+### Online access
+
+To let guests order and book from anywhere, TableMan must be reachable on the internet over HTTPS. A common setup is a small rented server with a domain name, running TableMan behind [Caddy](https://caddyserver.com/), which handles HTTPS certificates automatically:
+
+```text
+bookings.your-restaurant.com {
+    reverse_proxy localhost:8080
+}
+```
+
+Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true`, use strong passwords, and set up daily backups. The in-page QR scanner on guests' phones also needs HTTPS.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| The window closes right away, or says the address is in use | Another program uses port 8080. Set `PORT=8081` and use `:8081` in the address. |
+| Tablets show "can't connect" | Check the address and `:8080`, that the device is on the same Wi-Fi, and that the firewall allows TableMan (Windows: Settings → Privacy & security → Windows Security → Firewall → **Allow an app through firewall**). |
+| Guests can't open the QR code | Their phone must be on a Wi-Fi network that can reach the TableMan computer (see [Guest Wi-Fi](#guest-wi-fi)). |
+| `tableman.local` doesn't open | The device may not support `.local` names (common on Android), or another TableMan already uses the name. Use the number address or QR code, or set a different `LOCAL_NAME`. |
+| The window says "No network address found" | The computer is not connected to a network. Connect it to your Wi-Fi or router and start TableMan again. |
+| QR codes stopped working | The computer's address changed. Reserve its address in the router, then print the codes again. |
+| Forgot a password | Click **Forgot password** on the sign-in page. Without email settings, the reset link appears in the TableMan window. The owner can also set a new password for team members under **Team**. |
+| "This page can't be reached" on the computer itself | Check that the TableMan window is open and says it is running. |

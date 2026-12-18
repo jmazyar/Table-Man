@@ -1,0 +1,49 @@
+import React, {useState} from 'react';
+import {api, send} from '../lib/api';
+import {fulfillmentLabel, minutesAgo, orderStatusLabel, summarizeItems, time} from '../lib/format';
+import {useLive} from './live';
+
+const next = {new: ['accepted', 'Accept'], accepted: ['preparing', 'Start preparing'], preparing: ['ready', 'Mark ready'], ready: ['completed', 'Mark served']};
+const columns = [['new', 'New'], ['accepted', 'Accepted'], ['preparing', 'Preparing'], ['ready', 'Ready']];
+
+/** Order tickets grouped by stage. Tickets older than 20 minutes are highlighted. */
+export default function Kitchen({standalone = false}) {
+  const {orders, reload, error} = useLive();
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(null);
+  async function advance(id, status) {
+    setBusy(id);
+    try { await api(`/orders/${id}`, send('PUT', {status})); await reload(); setMessage(''); }
+    catch (e) { setMessage(e.message); }
+    finally { setBusy(null); }
+  }
+  const Heading = standalone ? 'h1' : 'h2';
+  return <section className="kitchen">
+    <div className="sectionhead">
+      <div><p className="eyebrow">ORDER QUEUE</p><Heading>Kitchen display</Heading><p>{orders.length} active orders. Updates every 10 seconds.</p></div>
+      <button className="secondary" onClick={reload}>Refresh</button>
+    </div>
+    {(message || error) && <p role="alert">{message || error}</p>}
+    <div className="kitchen-board">
+      {columns.map(([status, label]) => {
+        const tickets = orders.filter(order => order.status === status);
+        return <div className="kitchen-column" key={status}>
+          <h3>{label} <span className="count">{tickets.length}</span></h3>
+          {tickets.length ? tickets.map(order => {
+            const age = minutesAgo(order.created_at);
+            return <article className={`card kitchen-ticket ${age >= 20 ? 'late' : ''}`} key={order.id}>
+              <div className="ticket-head"><strong>#{order.id} · {fulfillmentLabel(order)}</strong><span className="table-pill">{age} min</span></div>
+              <small>{time(order.created_at)} · {orderStatusLabel[order.status]}{order.source === 'staff' ? ' · by staff' : ''}</small>
+              <ul>{summarizeItems(order.items).map(item => <li key={item.name}><b>{item.count}×</b> {item.name}</li>)}</ul>
+              {order.note && <p className="ticket-note">Note: {order.note}</p>}
+              <div className="guest-actions">
+                <button disabled={busy === order.id} onClick={() => advance(order.id, next[status][0])}>{next[status][1]}</button>
+                {status === 'new' && <button className="secondary" disabled={busy === order.id} onClick={() => { if (confirm(`Reject order #${order.id}?`)) advance(order.id, 'cancelled'); }}>Reject</button>}
+              </div>
+            </article>;
+          }) : <p className="empty">Nothing here.</p>}
+        </div>;
+      })}
+    </div>
+  </section>;
+}

@@ -1,0 +1,129 @@
+# Runs every TableMan check on GitHub, never on your own computer. Start it from the Actions tab:
+# "Checks" -> "Run workflow". Tick "Update README screenshots" to also commit fresh screenshots
+# to docs/screenshots, in the name of the person who started the run.
+name: Checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_screenshots:
+        description: Update README screenshots
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tableman
+          POSTGRES_PASSWORD: tableman
+          POSTGRES_DB: tableman
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tableman"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      CARGO_TERM_COLOR: never
+      RATE_LIMIT_PER_MINUTE: "500"
+      JWT_SECRET: checks-only-secret-that-is-long-enough-1234567890
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web app lint, demo build and build
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          VITE_DEMO=1 npx vite build --base /demo/ --outDir ../.cache/demo --emptyOutDir
+          npm run build
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - name: Server unit tests
+        working-directory: server
+        shell: bash
+        run: |
+          mkdir -p ../.cache
+          cargo test 2>&1 | tee ../.cache/cargo.log || { python3 ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
+
+      - name: Build the program
+        working-directory: server
+        shell: bash
+        run: |
+          mkdir -p ../.cache
+          cargo build --release 2>&1 | tee ../.cache/cargo.log || { python3 ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the browser for the UI test
+        run: |
+          pip install playwright==1.49.1
+          python -m playwright install --with-deps chromium
+
+      - name: End-to-end and browser tests with SQLite
+        run: |
+          DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/health >/dev/null && break; sleep 1; done
+          python docs/scripts/smoke_test.py http://localhost:8080
+          SCREENSHOTS=.cache/ui-screenshots python docs/scripts/ui_test.py http://localhost:8080
+
+      - name: End-to-end tests with PostgreSQL
+        run: |
+          DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
+            server/target/release/tableman > "$RUNNER_TEMP/postgres.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://localhost:8081/api/health >/dev/null && break; sleep 1; done
+          python docs/scripts/smoke_test.py http://localhost:8081
+
+      - name: Server logs
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP"/*.log || true
+
+      - name: Keep screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: .cache/ui-screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Commit README screenshots
+        if: inputs.update_screenshots
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          S=.cache/ui-screenshots D=docs/screenshots
+          cp $S/landing.png $D/landing.png
+          cp $S/floor-panel.png $D/tables.png
+          cp $S/tab-kitchen.png $D/kitchen.png
+          cp $S/tab-reservations.png $D/reservations.png
+          cp $S/guest-order-mobile.png $D/guest-order.png
+          cp $S/guest-booking-mobile.png $D/guest-booking.png
+          git add $D
+          if git diff --cached --quiet; then echo "Screenshots unchanged."; exit 0; fi
+          # Committed in the name of whoever started the run, so the history has no bot author.
+          git -c user.name="$ACTOR" -c user.email="$ACTOR_ID+$ACTOR@users.noreply.github.com" \
+            commit -m "Update screenshots"
+          git push

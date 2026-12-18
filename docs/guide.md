@@ -1,0 +1,110 @@
+---
+title: Using TableMan
+description: Set up your restaurant in TableMan and run service from the dashboard.
+---
+
+# Using TableMan
+
+This guide follows a restaurant from setup to the end of an evening. You can try every step in the [online demo](demo/) first. If TableMan is not installed yet, start with [Install TableMan](install.md).
+
+## Set up your restaurant
+
+Sign in and open the dashboard. Do these once, in order:
+
+1. **Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Turn on **restaurant delivery** if you deliver yourself. Add your Google review link if you want guests to see a "Review us on Google" button.
+2. **Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
+3. **Menu.** Add your dishes with a category (such as Starters, Mains, Drinks), price, description, allergens and an optional photo. Use the arrows to set the order guests see.
+4. **Guest page.** Choose a colour style, a welcome message and an optional title photo. Click **View guest page** to see it as guests will.
+5. **Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
+6. **Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
+
+### Who can do what
+
+| | Staff | Manager | Owner |
+| --- | :---: | :---: | :---: |
+| Tables, kitchen, requests, orders, payments and reservations | ✓ | ✓ | ✓ |
+| Mark dishes sold out | ✓ | ✓ | ✓ |
+| Edit the menu, guest page and settings | | ✓ | ✓ |
+| Reports, links and QR codes | | ✓ | ✓ |
+| Team accounts, delete the restaurant | | | ✓ |
+
+## During service
+
+![The Tables screen](screenshots/tables.png)
+
+### Tables
+
+The **Tables** screen shows every table and its status: available, occupied, reserved or cleaning. A table shows how many orders are open, how much is unpaid and whether a guest is waiting for something. A confirmed booking in the next three hours appears on its table.
+
+Tap a table to:
+
+- **Change its status**, for example to cleaning after guests leave, then back to available.
+- **Take an order:** tap dishes to add them, add a kitchen note, and send it to the kitchen.
+- **See the open bill** and **settle it** in cash, by card or another way. Settling marks every open order as paid, finishes orders that were served, closes the table's requests and marks the table for cleaning.
+
+### Kitchen
+
+![The kitchen board](screenshots/kitchen.png)
+
+The **Kitchen** board lists tickets by stage. Tap the button on a ticket to move it on: **Accept**, **Start preparing**, **Mark ready**, **Mark served**. Tickets older than 20 minutes are highlighted. New orders can be rejected while they are still new.
+
+For a screen in the kitchen, open the address with `/?kitchen=1` on the end, for example `http://192.168.1.20:8080/?kitchen=1`, or click **Kitchen screen** in the dashboard.
+
+Click **Turn on sound alerts** at the top of the dashboard to hear a chime for each new order or guest request. The tab title also counts what is waiting.
+
+### Service requests
+
+Guests at a table can ask for **assistance**, **water** or **the bill** from their phone. Requests appear under **Service** and as a dot on the table. Mark them done when handled.
+
+### Orders
+
+**Orders** lists recent orders with their items, type (table, eat in, takeaway or delivery), status and payment. Delivery orders show the guest's name, phone and address. You can mark single orders paid or unpaid here, for example for takeaway orders paid at the counter.
+
+### Sold out
+
+When a dish runs out, open **Menu** and click **Mark sold out**. Guests can no longer order it until you mark it available again.
+
+## How guests order
+
+![A guest ordering on their phone](screenshots/guest-order.png)
+
+1. The guest scans the QR code on their table with the phone camera. The menu opens with their table number already set.
+2. They add dishes, write a note for the kitchen if they like, choose how they will pay and send the order.
+3. The order appears on the kitchen board straight away. The guest's phone shows its progress: received, accepted, being prepared, ready.
+4. They can call for water, assistance or the bill from the same page.
+
+From your restaurant link (without a table), guests choose **eat in**, **takeaway** or, if enabled, **delivery** with their contact details.
+
+TableMan does not take card payments online. Guests pay at the table or counter as usual, and staff record the payment.
+
+## Reservations
+
+![A guest booking a table](screenshots/guest-booking.png)
+
+Guests open the **Reservations** part of your guest page, choose the party size and date, and see the free times. A time is offered only when the whole booking fits within opening hours and enough seats are free.
+
+New requests appear under **Reservations** in the dashboard as **pending**, unless automatic confirmation is on. Click **Confirm** or **Decline** on a pending request. The status list on each booking also marks it **seated** when the guests arrive, **no-show** if they don't come, or **cancelled**. Assign a table to a booking so it shows on the Tables screen.
+
+Use **Add a booking** for bookings taken by phone or in person. These are saved as confirmed.
+
+If the guest gave an email address and email is set up, they receive an email when they book and when you confirm, decline or cancel. Each email has a private link where they can see the booking and cancel it. You receive an email for each new request and each cancellation.
+
+## After service: reports
+
+**Reports** shows any date range, the last 30 days by default:
+
+- Revenue from completed orders, how much was recorded as paid, and the average order.
+- Revenue for each day, the ten best-selling dishes, and orders by type and status.
+- Reservations, guests and no-shows, and how many table requests there were.
+
+Click **Export orders (CSV)** to download every order in the range as a spreadsheet for your accountant.
+
+## Your account
+
+Under **Account**, change your password. Changing it signs you out on every other device. The owner can also delete the restaurant and all its data there (**Delete account**). This cannot be undone, so [back up](install.md#back-up-your-data) first.
+
+## Tips for tablets
+
+- Add TableMan to the tablet's home screen so it opens full screen.
+- Give each staff member their own account. Signing out on a shared tablet takes one tap.
+- Keep the tablet charging at the counter, and set its screen to stay on longer during service.

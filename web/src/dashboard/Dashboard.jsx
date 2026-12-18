@@ -1,0 +1,99 @@
+import React, {useEffect, useState} from 'react';
+import {api} from '../lib/api';
+import {base, isLocalAddress, setShareOrigin} from '../lib/format';
+import {alertsEnabled, setAlertsEnabled} from '../lib/alerts';
+import {LiveProvider, useLive} from './live';
+import Floor from './Floor';
+import Kitchen from './Kitchen';
+import Service from './Service';
+import Reservations from './Reservations';
+import Orders from './Orders';
+import Menu from './Menu';
+import Links from './Links';
+import Reports from './Reports';
+import GuestDesign from './GuestDesign';
+import Settings from './Settings';
+import Staff from './Staff';
+import Account from './Account';
+
+const rank = {owner: 0, manager: 1, staff: 2};
+/** [id, label, minimum role] */
+const TABS = [
+  ['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['service', 'Service', 'staff'],
+  ['reservations', 'Reservations', 'staff'], ['orders', 'Orders', 'staff'], ['menu', 'Menu', 'staff'],
+  ['tables', 'Links & QR', 'manager'], ['reports', 'Reports', 'manager'], ['design', 'Guest page', 'manager'],
+  ['settings', 'Settings', 'manager'], ['staff', 'Team', 'owner'], ['account', 'Account', 'staff'],
+];
+export const can = (me, role) => rank[me.role] <= rank[role];
+
+export default function Dashboard({logout, onTokenChange}) {
+  const [me, setMe] = useState(null);
+  const [error, setError] = useState('');
+  const [network, setNetwork] = useState(null);
+  const load = async () => {
+    try {
+      const [profile, net] = await Promise.all([api('/me'), api('/network').catch(() => ({address: null}))]);
+      if (isLocalAddress() && net.address) setShareOrigin(new URL(net.address).origin);
+      setNetwork(net);
+      setMe(profile);
+      setError('');
+    } catch (e) { setError(e.message); }
+  };
+  useEffect(() => { load(); }, []);
+  if (!me) return <p role="status" className="loading">{error || 'Loading dashboard…'}</p>;
+  return <LiveProvider><DashboardBody me={me} network={network} reloadMe={load} logout={logout} onTokenChange={onTokenChange}/></LiveProvider>;
+}
+
+function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
+  const tabs = TABS.filter(([, , role]) => can(me, role));
+  const fromHash = () => tabs.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
+  const [active, setActive] = useState(fromHash);
+  const [alerts, setAlerts] = useState(alertsEnabled);
+  const live = useLive();
+  useEffect(() => {
+    const update = () => setActive(fromHash());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, [me.role]);
+  const badges = {
+    kitchen: live.orders.filter(o => o.status === 'new').length,
+    service: live.requests.length,
+  };
+  async function toggleAlerts() { await setAlertsEnabled(!alerts); setAlerts(!alerts); }
+
+  const views = {
+    floor: <Floor restaurant={me}/>,
+    kitchen: <Kitchen/>,
+    service: <Service/>,
+    reservations: <Reservations restaurant={me}/>,
+    orders: <Orders restaurant={me}/>,
+    menu: <Menu restaurant={me} canEdit={can(me, 'manager')}/>,
+    tables: <Links restaurant={me} network={network}/>,
+    reports: <Reports restaurant={me}/>,
+    design: <GuestDesign me={me} reload={reloadMe}/>,
+    settings: <Settings me={me} reload={reloadMe}/>,
+    staff: <Staff/>,
+    account: <Account me={me} logout={logout} onTokenChange={onTokenChange}/>,
+  };
+
+  return <>
+    <div className="top">
+      <div>
+        <p className="eyebrow">RESTAURANT DASHBOARD · {me.role.toUpperCase()}</p>
+        <h1>{me.name}</h1>
+        <p>Signed in as {me.user_name}. Orders and requests update every 10 seconds.</p>
+      </div>
+      <div className="top-actions">
+        <button type="button" className={alerts ? '' : 'secondary'} aria-pressed={alerts} onClick={toggleAlerts}>{alerts ? 'Sound alerts on' : 'Turn on sound alerts'}</button>
+        <a className="button-link secondary-link" href={`${base}?kitchen=1`} target="_blank" rel="noreferrer">Kitchen screen</a>
+      </div>
+    </div>
+    <nav className="dashboard-nav" aria-label="Restaurant management">
+      {tabs.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'page' : undefined}>
+        {label}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}
+      </a>)}
+    </nav>
+    {live.error && <p role="alert">{live.error}</p>}
+    {views[active]}
+  </>;
+}

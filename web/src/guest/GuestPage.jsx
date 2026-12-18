@@ -1,0 +1,206 @@
+import React, {Suspense, lazy, useEffect, useMemo, useRef, useState} from 'react';
+import {api, send} from '../lib/api';
+import {countItems, money} from '../lib/format';
+import {useStoredList} from '../lib/hooks';
+import {presetFor} from '../lib/presets';
+import Booking from './Booking';
+import MyOrders from './MyOrders';
+
+// The camera library is large, so it loads only when a guest opens the scanner.
+const Scanner = lazy(() => import('../components/Scanner'));
+
+/** The restaurant's public page: menu and ordering, table service and reservations. */
+export default function GuestPage({slug, initialTable, reservationToken}) {
+  const [restaurant, setRestaurant] = useState(null);
+  const [error, setError] = useState('');
+  const [scanner, setScanner] = useState(false);
+  const [tab, setTab] = useState(() => location.hash === '#book' ? 'book' : 'order');
+  const table = initialTable;
+
+  useEffect(() => {
+    const sync = () => setTab(location.hash === '#book' ? 'book' : 'order');
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  useEffect(() => {
+    api(`/public/${encodeURIComponent(slug)}`).then(r => {
+      if (initialTable !== null && (!Number.isInteger(initialTable) || initialTable < 1 || initialTable > r.tables_count)) throw Error('This table is unavailable');
+      setRestaurant(r);
+    }).catch(e => setError(e.message));
+  }, [slug, initialTable]);
+  useEffect(() => {
+    document.title = restaurant ? `${restaurant.name} | TableMan` : 'TableMan';
+    return () => { document.title = 'TableMan'; };
+  }, [restaurant]);
+  useEffect(() => {
+    if (!restaurant) return;
+    if (location.hash === '#book') document.getElementById('book')?.scrollIntoView();
+    else if (table !== null && location.hash === '#guest-menu') document.getElementById('guest-menu')?.scrollIntoView();
+  }, [restaurant]);
+
+  if (!restaurant) return <div className="error-page"><h1>{error ? 'Unable to open menu' : 'Loading menu…'}</h1><p>{error}</p></div>;
+  const style = restaurant.hero_style || 'garden';
+  return <div className={`guest theme-${style}`}>
+    <div className={`guest-hero hero-style-${style}`} style={{
+      backgroundColor: presetFor(style).color,
+      backgroundImage: restaurant.hero_image_url ? `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")` : undefined,
+    }}>
+      <div><p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p></div>
+      <div className="guest-hero-mark" aria-hidden="true">✳</div>
+    </div>
+    <nav className="guest-tabs" aria-label="Guest page">
+      <a href="#guest-menu" aria-current={tab === 'order' ? 'page' : undefined}>Order food</a>
+      <a href="#book" aria-current={tab === 'book' ? 'page' : undefined}>Reservations</a>
+    </nav>
+    <div className="guest-actions guest-quick-actions">
+      {restaurant.google_review_url && <a className="button-link review-link" href={restaurant.google_review_url} target="_blank" rel="noopener noreferrer">Review us on Google</a>}
+      {table === null && <button className="secondary" onClick={() => setScanner(true)}>Scan table QR</button>}
+    </div>
+    <div hidden={tab !== 'order'}><OrderView slug={slug} restaurant={restaurant} table={table}/></div>
+    <div hidden={tab !== 'book'}><Booking slug={slug} restaurant={restaurant} reservationToken={reservationToken}/></div>
+    {scanner && <Suspense fallback={<div className="modal-backdrop"><p role="status" className="scanner-panel">Starting camera…</p></div>}><Scanner slug={slug} onClose={() => setScanner(false)}/></Suspense>}
+  </div>;
+}
+
+function OrderView({slug, restaurant, table}) {
+  const [cart, setCart] = useState([]);
+  const [message, setMessage] = useState('');
+  const [serviceMessage, setServiceMessage] = useState('');
+  const [fulfillment, setFulfillment] = useState('takeaway');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [delivery, setDelivery] = useState({name: '', phone: '', address: ''});
+  const [note, setNote] = useState('');
+  const [query, setQuery] = useState('');
+  const [stored, setStored] = useStoredList(`tableman_orders_${slug}`);
+  const pending = useRef(false);
+  const currency = restaurant.currency;
+  const typeLabel = table !== null ? `Table ${table}` : ({delivery: 'Delivery', eat_in: 'Eat in', takeaway: 'Takeaway'})[fulfillment];
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? restaurant.menu.filter(item => `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(q)) : restaurant.menu;
+  }, [query, restaurant.menu]);
+  const categories = [...new Set(visible.map(item => item.category?.trim() || 'Other'))];
+  const total = cart.reduce((sum, id) => sum + (restaurant.menu.find(i => i.id === id)?.price || 0), 0);
+  const add = id => setCart(previous => previous.length >= 100 ? previous : [...previous, id]);
+  const removeOne = id => setCart(previous => { const next = [...previous]; next.splice(next.indexOf(id), 1); return next; });
+
+  async function requestService(type) {
+    try {
+      await api(`/public/${encodeURIComponent(slug)}/requests`, send('POST', {table_number: table, request_type: type}));
+      setServiceMessage('Your request was sent. Someone will be with you shortly.');
+    } catch (e) { setServiceMessage(e.message); }
+  }
+
+  async function order() {
+    if (pending.current) return;
+    if ((restaurant.accept_cash || restaurant.accept_card) && !paymentMethod) { setMessage('Choose how you will pay.'); return; }
+    if (table === null && fulfillment === 'delivery' && (!delivery.name.trim() || !delivery.phone.trim() || !delivery.address.trim())) {
+      setMessage('Enter your name, phone number and delivery address.'); return;
+    }
+    pending.current = true;
+    setMessage('Sending order…');
+    try {
+      const result = await api(`/public/${encodeURIComponent(slug)}/orders`, send('POST', {
+        table_number: table, items: cart, fulfillment: table !== null ? 'table' : fulfillment, payment_method: paymentMethod || null, note,
+        delivery_name: delivery.name, delivery_phone: delivery.phone, delivery_address: delivery.address,
+      }));
+      setStored(previous => [...previous, {id: result.id, token: result.token, at: Date.now()}]);
+      setCart([]); setNote('');
+      setMessage(`Order #${result.id} sent to the restaurant. Follow its progress above.`);
+      document.querySelector('.my-orders')?.scrollIntoView({behavior: 'smooth'});
+    } catch (e) { setMessage(e.message); }
+    finally { pending.current = false; }
+  }
+
+  return <>
+    <MyOrders slug={slug} stored={stored} setStored={setStored}/>
+    {table === null && <section className="fulfillment">
+      <p className="eyebrow">YOUR ORDER</p>
+      <h2>How would you like your order?</h2>
+      <div className="card fulfillment-options">
+        <label><input type="radio" name="fulfillment" checked={fulfillment === 'eat_in'} onChange={() => setFulfillment('eat_in')}/> Eat in</label>
+        <label><input type="radio" name="fulfillment" checked={fulfillment === 'takeaway'} onChange={() => setFulfillment('takeaway')}/> Takeaway</label>
+        {restaurant.delivery_enabled && <label><input type="radio" name="fulfillment" checked={fulfillment === 'delivery'} onChange={() => setFulfillment('delivery')}/> Restaurant delivery</label>}
+        {fulfillment === 'delivery' && <>
+          <p>The restaurant will contact you about delivery.</p>
+          <label>Name<input maxLength="120" autoComplete="name" value={delivery.name} onChange={e => setDelivery({...delivery, name: e.target.value})}/></label>
+          <label>Phone<input type="tel" maxLength="60" autoComplete="tel" value={delivery.phone} onChange={e => setDelivery({...delivery, phone: e.target.value})}/></label>
+          <label>Delivery address<textarea rows="3" maxLength="500" autoComplete="street-address" value={delivery.address} onChange={e => setDelivery({...delivery, address: e.target.value})}/></label>
+        </>}
+        {fulfillment === 'eat_in' && <p>Dining in? Scan your table QR code to attach your table number, or place your order without one.</p>}
+      </div>
+    </section>}
+    <div className="guest-menu-head" id="guest-menu">
+      <div><p className="eyebrow">MADE FOR SHARING</p><h2>Take a look at the menu.</h2></div>
+      <span className="table-pill">{typeLabel}</span>
+    </div>
+    {restaurant.menu.length > 6 && <div className="menu-tools">
+      <input type="search" aria-label="Search the menu" placeholder="Search dishes" value={query} onChange={e => setQuery(e.target.value)}/>
+      {!query && categories.length > 1 && <div className="category-chips">{categories.map(c => <a key={c} href={`#cat-${encodeURIComponent(c)}`} className="table-pill">{c}</a>)}</div>}
+    </div>}
+    <div className="menu-categories">
+      {restaurant.menu.length === 0 ? <div className="card"><p>The menu is being prepared.</p></div>
+        : visible.length === 0 ? <div className="card"><p>No dishes match “{query}”.</p></div>
+          : categories.map(category => <section className="menu-category" key={category} id={`cat-${encodeURIComponent(category)}`}>
+            <h3>{category}</h3>
+            <div className="menu-list">{visible.filter(item => (item.category?.trim() || 'Other') === category).map(item => {
+              const inCart = cart.filter(id => id === item.id).length;
+              return <div className={`menu-item ${item.available ? '' : 'unavailable'}`} key={item.id}>
+                {item.photo_url && <img className="guest-menu-photo" src={item.photo_url} alt="" loading="lazy"/>}
+                <div className="menu-item-copy">
+                  <h3>{item.name}</h3>
+                  {item.description && <p>{item.description}</p>}
+                  {item.allergens && <p className="allergens">Allergens: {item.allergens}</p>}
+                  <strong>{money(item.price, currency)}</strong>
+                  {!item.available && <p>Currently unavailable</p>}
+                </div>
+                <div className="quantity">
+                  {inCart > 0 && <><button className="add-button" aria-label={`Remove one ${item.name}`} onClick={() => removeOne(item.id)}>−</button><span aria-label={`${inCart} in order`}>{inCart}</span></>}
+                  <button className="add-button" disabled={!item.available || cart.length >= 100} aria-label={`Add ${item.name}`} onClick={() => add(item.id)}>+</button>
+                </div>
+              </div>;
+            })}</div>
+          </section>)}
+    </div>
+    {table !== null && <section className="guest-service">
+      <p className="eyebrow">AT YOUR TABLE</p>
+      <h2>Need something?</h2>
+      <div className="guest-actions">
+        <button className="secondary" onClick={() => requestService('assistance')}>Request assistance</button>
+        <button className="secondary" onClick={() => requestService('water')}>Request water</button>
+        <button className="secondary" onClick={() => requestService('bill')}>Request the bill</button>
+      </div>
+      <p role="status">{serviceMessage}</p>
+    </section>}
+    {(restaurant.accept_cash || restaurant.accept_card) && <section className="payment-preference">
+      <p className="eyebrow">PAYMENT</p>
+      <h2>How will you pay?</h2>
+      <div className="card fulfillment-options">
+        {restaurant.accept_cash && <label><input type="radio" name="payment_method" checked={paymentMethod === 'cash'} onChange={() => setPaymentMethod('cash')}/> Cash in person</label>}
+        {restaurant.accept_card && <label><input type="radio" name="payment_method" checked={paymentMethod === 'card'} onChange={() => setPaymentMethod('card')}/> Card in person</label>}
+        <p>Pay the restaurant directly when you receive your order.</p>
+      </div>
+    </section>}
+    <div className="card checkout">
+      <div className="checkout-summary">
+        <strong>Your order</strong>
+        <p>{cart.length} {cart.length === 1 ? 'item' : 'items'} · {money(total, currency)}</p>
+        <p role="status">{message}</p>
+      </div>
+      {cart.length > 0 && <div className="cart-items">
+        {countItems(cart).map(({id, count}) => {
+          const item = restaurant.menu.find(entry => entry.id === id);
+          return <div key={id}><span>{count} × {item?.name}</span><span className="cart-buttons">
+            <button type="button" className="text" onClick={() => removeOne(id)} aria-label={`Remove one ${item?.name}`}>−</button>
+            <button type="button" className="text" onClick={() => add(id)} aria-label={`Add one ${item?.name}`}>+</button>
+          </span></div>;
+        })}
+        <label className="order-note">Note for the kitchen <span className="optional">(optional)</span><input value={note} maxLength="300" onChange={e => setNote(e.target.value)} placeholder="e.g. no onions, allergy"/></label>
+      </div>}
+      <span className="table-pill">{typeLabel}</span>
+      <button disabled={!cart.length} onClick={order}>Place order</button>
+      <button className="text" disabled={!cart.length} onClick={() => setCart([])}>Clear</button>
+    </div>
+  </>;
+}

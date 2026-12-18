@@ -1,0 +1,174 @@
+# How TableMan works
+
+TableMan is one program. It serves the React web app and the API from the same address, and stores its data in a single SQLite file, or in PostgreSQL for larger setups. Restaurant owners and their team open it in a browser to run the dining room, the kitchen, reservations and the menu. Guests use a restaurant-specific page to browse the menu, order, call staff to their table, follow their order and book a table.
+
+```mermaid
+flowchart LR
+    Owner[Owner, managers and staff] --> Browser[Browser on computer, tablet or phone]
+    Guest[Restaurant guest] --> Browser
+    Browser -->|HTTP on port 8080| App[tableman program\nweb app + API]
+    App --> DB[(SQLite file in the data folder\nor PostgreSQL)]
+    App -.->|optional SMTP| Mail[Mail server]
+```
+
+## The program and requests
+
+- The program is written in Rust (`axum` web framework, `sqlx` database access). The built web app (`web/dist`) is embedded in the program at build time, so one file is all a restaurant needs.
+- Requests under `/api/` go to the API. Every other path returns a file of the web app, or `index.html` for app routes such as `/r/<slug>`. Hashed files under `assets/` are cached for a year; everything else is revalidated.
+- Every response carries security headers (Content Security Policy, frame denial, `nosniff`, referrer policy). Responses are gzip-compressed and request bodies are limited to 6 MB.
+- Other devices on the same network open the computer's address, for example `http://192.168.1.20:8080`. The program finds that address at startup and logs it, announces `tableman.local` with multicast DNS for devices that support `.local` names (Apple devices, Windows, most Linux; often not Android), and `GET /api/network` gives it to the dashboard (or `PUBLIC_URL` when set). The dashboard then uses it for table QR codes and links even when it was opened as `localhost`, and shows it with a QR code for staff devices.
+- The program stops cleanly on Ctrl+C or a stop signal from the system or Docker.
+
+## Data folder and configuration
+
+All settings come from environment variables (see `.env.example`); none are required.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `PORT`, `HOST` | `8080`, `0.0.0.0` | Where the program listens. |
+| `DATA_DIR` | `TableMan` in the system's app-data folder | Holds `tableman.db` and `secret.key`. |
+| `DATABASE_URL` | `sqlite://<DATA_DIR>/tableman.db` | Use `postgres://user:password@host/db` for PostgreSQL. |
+| `JWT_SECRET` | generated once and kept in `secret.key` | Signs sign-in tokens; at least 32 bytes when set. |
+| `PUBLIC_URL` | this computer's network address | Address used in QR codes, links and emails. |
+| `LOCAL_NAME` | `tableman` | Announced as `<name>.local` on the network; `off` turns it off. |
+| `MAIL_*` | empty | SMTP server for emails. |
+| `RATE_LIMIT_PER_MINUTE` | `30` | Limit for sign-in and guest submissions per client address. |
+| `TRUST_PROXY` | `false` | Read the client address from `X-Real-IP`; only behind a reverse proxy you control. |
+
+Backing up TableMan with SQLite means copying the data folder while the program is stopped.
+
+## Source layout
+
+### Server (`server/src`)
+
+| File | Responsibility |
+| --- | --- |
+| `main.rs` | Startup, shared state, routing and middleware. |
+| `config.rs` | Environment settings, data folder, the stored secret and the computer's network address. |
+| `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number. |
+| `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |
+| `schema.sql` | The database schema, written once for both SQLite and PostgreSQL. |
+| `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
+| `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer. |
+| `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
+| `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the provider catalog (`countries.rs`). |
+| `menu.rs` | Menu items, photos, availability and display order. |
+| `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
+| `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
+| `service.rs` | Table service requests (assistance, water, bill). |
+| `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings and guest bookings with emails. |
+| `reports.rs` | Sales and activity report for a date range, and the CSV order export. |
+| `staff.rs` | Team accounts managed by the owner. |
+| `public.rs` | Everything guests call without signing in, under `/api/public/<slug>`. |
+| `web.rs` | The embedded web app and security headers. |
+
+Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow.
+
+### Web (`web/src`)
+
+| Folder | Contents |
+| --- | --- |
+| `App.jsx`, `main.jsx` | Entry point and routing between the landing page, sign-in, password reset, dashboard, kitchen screen and guest page. |
+| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), guest page presets and dashboard sound alerts. |
+| `style.css` | All styles, in sections: tokens and base elements, layout, landing and sign-in, dashboard, guest page, guest themes, responsive rules. |
+| `components/` | Header, table QR card with printing, and the camera QR scanner. |
+| `pages/` | Landing, sign-in and registration with "forgot password", and the reset-password page. |
+| `dashboard/` | One file per dashboard tab. `live.jsx` polls active orders and requests every 10 seconds and shares them with the tabs, badges and alerts. `Dashboard.jsx` shows the tabs that the signed-in role may use. |
+| `guest/` | Guest page with menu and ordering, live order tracking (`MyOrders.jsx`) and booking with availability (`Booking.jsx`). |
+
+The large QR scanner library loads only when a guest opens the scanner, and React and the QR code generator are built into separate files that browsers keep cached between releases. `package-lock.json` pins every dependency, and ESLint (`npm run lint`) checks for undefined names, unused code and hook misuse. `public/manifest.webmanifest` lets phones and tablets install TableMan to the home screen.
+
+## Accounts and permissions
+
+A restaurant is an `owners` row; the person who registered is its owner. The owner can add team accounts (`staff` table) with one of two roles:
+
+| Capability | Staff | Manager | Owner |
+| --- | :---: | :---: | :---: |
+| Tables, kitchen, service requests, orders, payments, reservations | ✓ | ✓ | ✓ |
+| Mark dishes sold out or available | ✓ | ✓ | ✓ |
+| Edit the menu, guest page design, settings, opening hours | | ✓ | ✓ |
+| Reports and CSV export, links and QR codes | | ✓ | ✓ |
+| Team accounts, delete the restaurant | | | ✓ |
+
+Every person signs in with their own email and password; emails are unique across owners and staff. The API issues a JWT signed with `JWT_SECRET` that lasts seven days. The token carries the restaurant id, the staff id for team accounts, and a token version. On every request the API reads the account from the database: deleted accounts are refused, a staff member's current role applies immediately, and a token whose version no longer matches is refused. Changing or resetting a password increments the version, which signs out every other session.
+
+Password reset stores only a SHA-256 hash of a random token, valid for one hour and usable once. The reset link uses `PUBLIC_URL`, never the address of the request, so a reset email cannot point to another site. The "forgot password" response is the same whether or not the email exists.
+
+## Guest ordering
+
+1. A guest opens `/r/<slug>` from a shared link, or `/r/<slug>?table=N` from a table QR code. Older links with `?restaurant=<slug>` still work.
+2. React loads the restaurant, menu and opening hours from `GET /api/public/<slug>`. Without a table, the guest chooses eat in, takeaway or, when enabled, restaurant delivery with contact details.
+3. The guest adds dishes, optionally writes a note for the kitchen and chooses a payment preference. The API checks the table number, delivery details and payment preference against the settings, rejects unavailable dishes and calculates the total from stored prices. It saves item and currency snapshots with the order and returns a private tracking token. A table order marks an available table as occupied.
+4. The browser keeps recent tracking tokens and polls `GET /api/public/<slug>/orders/<token>` to show progress: received, accepted, being prepared, ready.
+5. At a table, guests can call for assistance, water or the bill. A repeat request while one is still open is not duplicated.
+
+Staff can also place orders from the Tables tab. Those orders are marked as entered by staff.
+
+## Kitchen and dining room
+
+The dashboard polls active orders and open requests every 10 seconds. New ones raise a badge, a title counter and, when sound alerts are on, a chime and a browser notification. The kitchen board groups tickets by stage and highlights tickets older than 20 minutes. `/?kitchen=1` opens the board full screen for a kitchen display.
+
+The Tables tab shows each table's status (available, occupied, reserved, cleaning), active orders, open requests, unpaid total and any confirmed booking in the next three hours. Opening a table shows its open bill. Settling records the payment method on every unpaid order, completes orders that were ready, closes the table's requests and marks the table for cleaning. Single orders can also be marked paid or unpaid on the Orders tab.
+
+Payment in TableMan is a record kept by staff. TableMan does not charge cards or connect to payment providers.
+
+## Reservations
+
+Managers set the restaurant time zone, the seating time per booking (default 90 minutes), the number of seats available for reservations (default four per table), weekly opening hours and whether available bookings are confirmed automatically.
+
+- **With opening hours**, the guest picks a party size and date, and `GET /api/public/<slug>/availability` returns start times every 30 minutes. A time is offered when the whole seating fits inside an opening period and the guests already booked during that seating, plus the new party, stay within the seat count. Pending, confirmed and seated bookings count toward capacity. The API checks the same rules again when the request arrives, holding the server's write lock so two guests cannot take the last seats at once.
+- **Without opening hours**, guests may request any future time and staff decide.
+
+Requests are `pending` unless automatic confirmation is on. Staff can confirm, decline, mark seated or no-show, cancel and assign a table. Phone bookings entered by staff are confirmed without availability checks. Guests receive a private link where they can see the status and cancel a future booking. When the guest's contact is an email address, they receive an email on request, confirmation, decline and cancellation. The owner receives an email for each new request and each guest cancellation.
+
+The booking rules at the top of `reservations.rs` have no I/O and are covered by unit tests, including daylight-saving gaps and overlapping bookings.
+
+## Email
+
+When `MAIL_HOST` is set, the program sends plain-text email through that SMTP server in the background, so a slow mail server never delays a request. When it is empty, each message is written to the program's output instead (`docker compose logs` when run with Docker), which is how password reset works on a local machine. Email is used for password reset and reservation updates.
+
+## Reports
+
+The Reports tab covers a date range in the restaurant's time zone. Revenue counts completed orders; the report also shows how much of that was recorded as paid, the average order, daily revenue, the ten best-selling dishes, completed orders by type, all orders by status, reservations with guest and no-show counts, and table requests. The CSV export lists every order in the range. Cells that a spreadsheet would treat as a formula are prefixed with an apostrophe.
+
+## Database
+
+| Table | Contents |
+| --- | --- |
+| `owners` | Restaurant and owner account: credentials, settings, guest page design, time zone and reservation rules. |
+| `staff` | Team accounts with role and token version. |
+| `password_resets` | Hashed single-use reset tokens. |
+| `menu` | Dishes with price, category, allergens, availability, display position and optional photo. |
+| `orders` | Item snapshots, total, currency, type, delivery details, note, status, payment status and method, tracking token, source. |
+| `service_requests` | Table requests and when they were completed. |
+| `restaurant_tables` | Staff-selected status per table number. |
+| `reservations` | Guest, contact, party size, start time, status, note, assigned table, guest token. |
+| `opening_hours` | Weekly opening periods per restaurant. |
+| `restaurant_provider_preferences` | Payment and delivery providers the owner works with. |
+
+Deleting a restaurant deletes its rows in every table. Prices are integer hundredths of the restaurant currency. Changing currency does not convert menu prices; past orders keep the currency they were placed in. Photos (JPEG or PNG, under 5 MB and 25 megapixels, decoded to verify them) are stored in the database, so a backup includes them. Image URLs contain a content hash, so browsers cache them for a year.
+
+The same SQL runs on both databases, so the schema keeps to what both support: times are whole milliseconds since 1970 (UTC), yes/no values are `0` or `1`, opening hours are `HH:MM` text and order items are JSON text. SQLite runs with a single connection in WAL mode. Changes that read and then write, such as placing an order or booking the last seats, run one at a time under a lock inside the program.
+
+### Migrations
+
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+
+## Security measures
+
+- Passwords are hashed with bcrypt. Tokens are signed with HS256; the program refuses to start with a `JWT_SECRET` shorter than 32 bytes, and without one it generates a random secret and keeps it in the data folder.
+- Sign-in, registration, password reset and guest submissions are rate-limited per client address (`RATE_LIMIT_PER_MINUTE`, four times that for guest submissions, because guests often share venue Wi-Fi). Sign-in is also limited to 10 attempts per email per minute, and reset emails to three per email per minute. The limiter is in memory, so it applies per running program.
+- Every query is parameterised. Every owner query is scoped to the signed-in restaurant. Guests reach orders and reservations only through unguessable tokens.
+- Uploaded images are decoded before they are stored. Google review links must be HTTPS on a Google host.
+- Unexpected errors are logged on the server and return a generic message.
+
+## Deploying beyond one machine
+
+The same program runs on a server or container platform; `Dockerfile` and `compose.yaml` build and run it with the data folder in `workspace/data`. A public deployment needs HTTPS in front of the program (camera scanning also requires it, and set `TRUST_PROXY=true` behind the proxy), a strong `JWT_SECRET`, PostgreSQL or regular backups of the data folder, and a shared rate limiter at the load balancer when more than one copy runs. This repository does not provision cloud resources.
+
+## Not included
+
+- Online card payments and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
+- Native mobile apps. The web app is responsive and installable to the home screen.
+- Push notifications when the dashboard is closed, and SMS.
+- Accounts for guests. Guests stay anonymous; their browser remembers their own orders and reservations.

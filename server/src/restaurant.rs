@@ -1,0 +1,341 @@
+//! The signed-in restaurant: profile, settings, guest page design and account deletion.
+
+use std::collections::{HashMap, HashSet};
+
+use axum::{
+    extract::{Query, Request, State},
+    routing::{get, put},
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use sqlx::any::AnyRow;
+
+use crate::{
+    auth::{verify_password, AuthUser, Role},
+    countries::{has_payment_and_delivery, is_country, providers_for, sorted},
+    db::*,
+    error::*,
+    util::*,
+    St,
+};
+
+pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash";
+
+const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
+
+/// Restaurant details shared by the dashboard and the guest page. The title photo URL carries a
+/// hash, so it changes when the photo changes.
+pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
+    let slug = row.text("slug")?;
+    let hero = row.text_opt("hero_image_hash")?.map(|hash| format!("/api/public/{slug}/hero?v={hash}"));
+    let mut object = Map::new();
+    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "timezone"] {
+        object.insert(column.into(), json!(row.text_opt(column)?));
+    }
+    object.insert("tables_count".into(), json!(row.int("tables_count")?));
+    for column in ["delivery_enabled", "accept_cash", "accept_card"] {
+        object.insert(column.into(), json!(row.flag(column)?));
+    }
+    object.insert("hero_image_url".into(), json!(hero));
+    Ok(object)
+}
+
+pub fn routes() -> Router<St> {
+    Router::new()
+        .route("/me", get(me).put(save_settings).delete(delete_account))
+        .route("/design", put(design))
+        .route("/design/image", put(upload_hero).delete(delete_hero))
+        .route("/providers", get(providers))
+        .route("/countries", get(countries))
+        .route("/provider-countries", get(provider_countries))
+        .route("/network", get(network))
+}
+
+async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let mut c = st.db.acquire().await?;
+    let row = sqlx::query(&format!("SELECT {PROFILE_COLUMNS} FROM owners WHERE id=$1"))
+        .bind(user.restaurant_id)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(|| not_found("Not found"))?;
+    let mut object = profile(&row)?;
+    object.insert("id".into(), json!(row.int("id")?));
+    object.insert("slug".into(), json!(row.text("slug")?));
+    object.insert("role".into(), json!(user.role.id()));
+    match user.staff_id {
+        Some(staff_id) => {
+            let staff = sqlx::query("SELECT name,email FROM staff WHERE id=$1").bind(staff_id).fetch_optional(&mut *c).await?.ok_or_else(|| not_found("Not found"))?;
+            object.insert("user_name".into(), json!(staff.text("name")?));
+            object.insert("user_email".into(), json!(staff.text("email")?));
+        }
+        None => {
+            let email = row.text("email")?;
+            object.insert("user_name".into(), json!(row.text("name")?));
+            object.insert("user_email".into(), json!(email));
+            object.insert("email".into(), json!(email));
+        }
+    }
+    Ok(Json(Value::Object(object)))
+}
+
+#[derive(Deserialize)]
+struct Settings {
+    name: Option<String>,
+    #[serde(default, deserialize_with = "de::int")]
+    tables_count: Option<i64>,
+    currency: Option<String>,
+    #[serde(default, deserialize_with = "de::flag")]
+    delivery_enabled: Option<bool>,
+    google_review_url: Option<String>,
+    country_code: Option<String>,
+    #[serde(default, deserialize_with = "de::flag")]
+    accept_cash: Option<bool>,
+    #[serde(default, deserialize_with = "de::flag")]
+    accept_card: Option<bool>,
+    selected_providers: Option<Vec<Option<String>>>,
+}
+
+async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Settings>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let name = required(&s.name, 120)?;
+    let tables = s.tables_count.unwrap_or(0);
+    if !(1..=500).contains(&tables) {
+        return Err(invalid());
+    }
+    optional(&s.google_review_url, 2048)?;
+    let selected: Option<Vec<String>> = match &s.selected_providers {
+        None => None,
+        Some(list) if list.len() > 20 => return Err(invalid()),
+        Some(list) => Some(list.iter().map(|p| required(p, usize::MAX)).collect::<Result<_, _>>()?),
+    };
+
+    let _guard = st.lock.lock().await;
+    let mut tx = st.db.begin().await?;
+    let current: Option<String> = sqlx::query_scalar("SELECT country_code FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *tx).await?;
+    let country = s.country_code.clone().or(current).unwrap_or_default();
+    if let Some(code) = s.country_code.as_deref() {
+        if !code.is_empty() && !is_country(code) {
+            return Err(bad("Select a valid country"));
+        }
+    }
+    if let Some(list) = &selected {
+        let allowed: HashSet<&str> = providers_for(&country).iter().map(|p| p.id).collect();
+        let unique: HashSet<&String> = list.iter().collect();
+        if !list.iter().all(|p| allowed.contains(p.as_str())) || unique.len() != list.len() {
+            return Err(bad("Invalid providers for the selected country"));
+        }
+        if country.is_empty() && !list.is_empty() {
+            return Err(bad("Select a country first"));
+        }
+    }
+    if let Some(currency) = s.currency.as_deref() {
+        if !CURRENCIES.contains(&currency) {
+            return Err(bad("Unsupported currency"));
+        }
+    }
+    let review = review_url(s.google_review_url.as_deref())?;
+
+    let mut sql = Sql::new("UPDATE owners SET name=");
+    sql.arg(name.trim()).push(", tables_count=").arg(tables);
+    if let Some(currency) = &s.currency {
+        sql.push(", currency=").arg(currency);
+    }
+    if let Some(value) = s.delivery_enabled {
+        sql.push(", delivery_enabled=").arg(value);
+    }
+    match review {
+        Some(url) if url.is_empty() => {
+            sql.push(", google_review_url=NULL");
+        }
+        Some(url) => {
+            sql.push(", google_review_url=").arg(url);
+        }
+        None => {}
+    }
+    match s.country_code.as_deref() {
+        Some("") => {
+            sql.push(", country_code=NULL");
+        }
+        Some(code) => {
+            sql.push(", country_code=").arg(code);
+        }
+        None => {}
+    }
+    if let Some(value) = s.accept_cash {
+        sql.push(", accept_cash=").arg(value);
+    }
+    if let Some(value) = s.accept_card {
+        sql.push(", accept_card=").arg(value);
+    }
+    sql.push(" WHERE id=").arg(owner);
+    sql.query().execute(&mut *tx).await?;
+
+    if let Some(list) = selected {
+        if !country.is_empty() {
+            sqlx::query("DELETE FROM restaurant_provider_preferences WHERE owner_id=$1 AND country_code=$2")
+                .bind(owner)
+                .bind(country.as_str())
+                .execute(&mut *tx)
+                .await?;
+            for provider in list {
+                sqlx::query("INSERT INTO restaurant_provider_preferences (owner_id,country_code,provider_id) VALUES ($1,$2,$3)")
+                    .bind(owner)
+                    .bind(country.as_str())
+                    .bind(provider)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    ok()
+}
+
+/// Accepts only HTTPS links on Google review hosts. Returns Some("") to clear the link, or None to
+/// keep the current one.
+pub fn review_url(value: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(value) = value else { return Ok(None) };
+    if value.trim().is_empty() {
+        return Ok(Some(String::new()));
+    }
+    let error = || bad("Enter a valid HTTPS Google review link");
+    let url = url::Url::parse(value.trim()).map_err(|_| error())?;
+    let host = url.host_str().unwrap_or_default().to_lowercase();
+    let google = host == "google.com" || host.ends_with(".google.com") || host == "g.page" || host == "maps.app.goo.gl";
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() || !google {
+        return Err(error());
+    }
+    Ok(Some(url.to_string()))
+}
+
+#[derive(Deserialize)]
+struct PasswordBody {
+    password: Option<String>,
+}
+
+async fn delete_account(State(st): State<St>, user: AuthUser, Body(body): Body<PasswordBody>) -> ApiResult {
+    let password = required(&body.password, 200)?;
+    let owner = user.require(Role::Owner)?;
+    let _guard = st.lock.lock().await;
+    let stored: Option<String> = {
+        let mut c = st.db.acquire().await?;
+        let stored = sqlx::query_scalar("SELECT password FROM owners WHERE id=$1").bind(owner).fetch_optional(&mut *c).await?;
+        stored
+    };
+    if !verify_password(password, stored).await {
+        return Err(unauthorized("Incorrect password"));
+    }
+    let mut tx = st.db.begin().await?;
+    sqlx::query(
+        "DELETE FROM password_resets WHERE (account_type='owner' AND account_id=$1) \
+         OR (account_type='staff' AND account_id IN (SELECT id FROM staff WHERE owner_id=$2))",
+    )
+    .bind(owner)
+    .bind(owner)
+    .execute(&mut *tx)
+    .await?;
+    for table in ["staff", "menu", "orders", "service_requests", "restaurant_tables", "restaurant_provider_preferences", "reservations", "opening_hours"] {
+        sqlx::query(&format!("DELETE FROM {table} WHERE owner_id=$1")).bind(owner).execute(&mut *tx).await?;
+    }
+    sqlx::query("DELETE FROM owners WHERE id=$1").bind(owner).execute(&mut *tx).await?;
+    tx.commit().await?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct Design {
+    hero_color: Option<String>,
+    hero_message: Option<String>,
+    hero_style: Option<String>,
+}
+
+async fn design(State(st): State<St>, user: AuthUser, Body(d): Body<Design>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let color = required(&d.hero_color, 7)?;
+    let hex_color = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
+    let message = required(&d.hero_message, 200)?;
+    if !hex_color || d.hero_style.as_deref().is_some_and(|style| !STYLES.contains(&style)) {
+        return Err(invalid());
+    }
+    let mut sql = Sql::new("UPDATE owners SET hero_color=");
+    sql.arg(color).push(", hero_message=").arg(message.trim());
+    if let Some(style) = &d.hero_style {
+        sql.push(", hero_style=").arg(style);
+    }
+    sql.push(" WHERE id=").arg(owner);
+    let mut c = st.db.acquire().await?;
+    sql.query().execute(&mut *c).await?;
+    ok()
+}
+
+async fn upload_hero(State(st): State<St>, user: AuthUser, request: Request) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let photo = uploaded_photo(request, &st).await?;
+    let mut c = st.db.acquire().await?;
+    sqlx::query("UPDATE owners SET hero_image=$1, hero_image_type=$2, hero_image_hash=$3 WHERE id=$4")
+        .bind(photo.bytes)
+        .bind(photo.content_type)
+        .bind(photo.hash)
+        .bind(owner)
+        .execute(&mut *c)
+        .await?;
+    ok()
+}
+
+async fn delete_hero(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let mut c = st.db.acquire().await?;
+    sqlx::query("UPDATE owners SET hero_image=NULL, hero_image_type=NULL, hero_image_hash=NULL WHERE id=$1").bind(owner).execute(&mut *c).await?;
+    ok()
+}
+
+async fn providers(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<String, String>>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let country = query.get("country").ok_or_else(invalid)?;
+    if !country.is_empty() && !is_country(country) {
+        return Err(bad("Select a valid country"));
+    }
+    let mut c = st.db.acquire().await?;
+    let selected: Vec<String> =
+        sqlx::query_scalar("SELECT provider_id FROM restaurant_provider_preferences WHERE owner_id=$1 AND country_code=$2 ORDER BY provider_id")
+            .bind(owner)
+            .bind(country.as_str())
+            .fetch_all(&mut *c)
+            .await?;
+    Ok(Json(json!({"providers": providers_for(country), "selected": selected})))
+}
+
+/// The address that staff devices and guests' phones use to reach this server.
+async fn network(State(st): State<St>, _user: AuthUser) -> Json<Value> {
+    Json(json!({"address": st.cfg.network_url(), "local_address": st.local_url}))
+}
+
+async fn countries() -> Json<Value> {
+    Json(json!(sorted().into_iter().map(|(code, name)| json!({"code": code, "name": name})).collect::<Vec<_>>()))
+}
+
+async fn provider_countries() -> Json<Value> {
+    Json(json!(sorted()
+        .into_iter()
+        .filter(|(code, _)| has_payment_and_delivery(code))
+        .map(|(code, name)| json!({"code": code, "name": name}))
+        .collect::<Vec<_>>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::review_url;
+
+    #[test]
+    fn accepts_only_https_google_review_links() {
+        assert_eq!(review_url(None).unwrap(), None);
+        assert_eq!(review_url(Some("  ")).unwrap(), Some(String::new()));
+        assert_eq!(review_url(Some("https://g.page/r/abc/review")).unwrap(), Some("https://g.page/r/abc/review".into()));
+        assert_eq!(review_url(Some("https://www.google.com/maps")).unwrap(), Some("https://www.google.com/maps".into()));
+        for bad in ["http://g.page/x", "https://evil.example/google.com", "https://google.com.evil.example/", "https://user@google.com/"] {
+            assert!(review_url(Some(bad)).is_err(), "{bad}");
+        }
+    }
+}

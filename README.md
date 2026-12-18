@@ -1,0 +1,101 @@
+# TableMan
+
+TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
+
+**[Website](https://jmazyar.github.io/table-man/)** · **[Try the demo](https://jmazyar.github.io/table-man/demo/)** · **[Install guide](https://jmazyar.github.io/table-man/install.html)** · **[User guide](https://jmazyar.github.io/table-man/guide.html)**
+
+**For guests**
+- Menu with categories, photos, allergens, search and sold-out dishes.
+- Order at a table, or as eat in, takeaway or restaurant delivery, with a note for the kitchen and a payment preference.
+- Live order status: received, accepted, being prepared, ready.
+- Call for assistance, water or the bill from the table.
+- Book a table from the available times, see the booking's status and cancel it online.
+
+**For the restaurant**
+- Tables view with status, open bills and settling the bill by cash, card or other method.
+- Kitchen board by stage with late-ticket highlighting, a full-screen kitchen display, and sound and browser alerts for new orders and requests.
+- Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff.
+- Menu editing with photos, ordering and availability.
+- Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
+- Guest page designs with a title photo, shareable links and printable table QR codes.
+- Team accounts with owner, manager and staff roles, password change and email password reset.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/landing.png" alt="Landing page"><br><sub>Landing page</sub></td>
+    <td width="50%"><img src="docs/screenshots/tables.png" alt="Tables view with a selected table, its open bill and settle buttons"><br><sub>Tables: status, taking an order and settling the open bill</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/kitchen.png" alt="Kitchen board with a new order and a kitchen note"><br><sub>Kitchen board by stage, with the guest's note</sub></td>
+    <td><img src="docs/screenshots/reservations.png" alt="Reservation book with a pending request"><br><sub>Reservation book with confirm, decline and table assignment</sub></td>
+  </tr>
+</table>
+
+<p>
+  <img src="docs/screenshots/guest-order.png" alt="Guest page on a phone: order status, menu and table requests" width="260">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/guest-booking.png" alt="Guest booking on a phone with available times" width="260">
+</p>
+<sub>Guest page on a phone: live order status and table requests (left), booking from available times (right).</sub>
+
+## Run TableMan
+
+TableMan is one program. It serves the dashboard and the guest pages, and keeps its data in a folder on the computer it runs on. Other devices on the same network, such as a tablet at the counter or guests' phones, open it in a browser.
+
+The [install guide](https://jmazyar.github.io/table-man/install.html) covers each step in detail, including connecting tablets, printing QR codes, email, backups and updates.
+
+1. Download the program for your computer from the [latest release](https://github.com/jmazyar/table-man/releases/latest) (Windows, macOS or Linux).
+2. Start it. On macOS and Linux, allow it to run first (`chmod +x tableman`); Windows and macOS show a one-time warning because the program is not signed.
+3. Open http://localhost:8080 and create a restaurant. The program's window, and the dashboard's **Links & QR** tab, show the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
+
+Data is kept in the application data folder: `%APPDATA%\TableMan` on Windows, `~/Library/Application Support/TableMan` on macOS and `~/.local/share/TableMan` on Linux. Back up by copying that folder while TableMan is stopped.
+
+Useful addresses:
+
+- `/?owner=1` opens the dashboard or sign-in.
+- `/?kitchen=1` opens the full-screen kitchen display for a screen in the kitchen.
+- `/r/<slug>` is the guest page. The dashboard's "Links & QR" tab shows the links and prints table QR codes.
+
+Table QR codes and links use the computer's network address (or `PUBLIC_URL` when set), even when the dashboard is opened as `localhost`. The in-page camera scanner needs HTTPS or localhost; phone cameras can scan the printed codes directly.
+
+### With Docker
+
+```sh
+docker compose up --build
+```
+
+Data is kept in `workspace/data`. Set `PUBLIC_URL` in `.env` to the computer's network address, because the container cannot find it; `tableman.local` is off in Docker. To remove TableMan's containers, images and build cache afterwards, run `docker compose down` and `docs/scripts/docker-clean.sh`.
+
+## Configuration
+
+Every setting is optional. Set them as environment variables, or in `.env` for Docker (see `.env.example`).
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Port TableMan listens on (default 8080). |
+| `DATABASE_URL` | Empty for SQLite, a single file in the data folder. Set a PostgreSQL address such as `postgres://user:password@host:5432/tableman` for larger setups; the database must be empty the first time. |
+| `DATA_DIR` | Folder for the SQLite database and the sign-in secret. |
+| `JWT_SECRET` | Signs sign-in tokens. Without it, a random secret is created once and kept in the data folder. |
+| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Empty means this computer's network address, found automatically. Set it with Docker, or for a domain name. |
+| `LOCAL_NAME` | Name announced on the network, so devices can open `http://tableman.local:8080` (default `tableman`; `off` to turn it off). |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | SMTP server for email. Without `MAIL_HOST`, emails are written to the program's log, which is where password reset links appear on a local installation. |
+| `RATE_LIMIT_PER_MINUTE` | Sign-in, registration and reset requests per client address per minute (default 30; guest submissions get four times this). |
+| `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Real-IP`. |
+
+## Project structure
+
+- `server/` is the program, written in Rust. It serves the API and the web app, which is built into it.
+- `web/` is the React web app, built with Vite.
+- `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
+- `.github/workflows/` holds two workflows, each started by hand from the Actions tab:
+  - **Checks** tests everything and can refresh the screenshots.
+  - **Publish** builds the programs, publishes them as a release when given a version such as `v2.0.0`, and publishes `docs/` and the online demo to GitHub Pages. Once, set Settings → Pages → Source to "GitHub Actions".
+- `workspace/data` holds the Docker installation's data. Its contents are excluded from Git.
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, permissions, reservation rules, data model and security measures.
+
+## Scope
+
+TableMan records payments but does not process them, and provider choices in settings are not connected to those providers. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.

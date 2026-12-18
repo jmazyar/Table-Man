@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""End-to-end smoke test for a running TableMan server, run by the Checks workflow on GitHub.
+
+Usage: python docs/scripts/smoke_test.py [base_url]     (default http://localhost:8080)
+
+Uses only the Python standard library. It creates a throwaway restaurant, exercises the owner,
+staff and guest flows, and deletes the restaurant at the end. Run it against a test server, not
+one in use: it leaves rows in the database if it fails part-way.
+"""
+import datetime as dt
+import json
+import struct
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zlib
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
+passed = 0
+
+
+def call(method, path, body=None, token=None, expect=200, raw=False, headers=None, data=None):
+    global passed
+    hdrs = dict(headers or {})
+    if body is not None:
+        data = json.dumps(body).encode()
+        hdrs["Content-Type"] = "application/json"
+    if token:
+        hdrs["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(BASE + "/api" + path, data=data, method=method, headers=hdrs)
+    try:
+        with urllib.request.urlopen(request) as response:
+            status, payload = response.status, response.read()
+    except urllib.error.HTTPError as error:
+        status, payload = error.code, error.read()
+    if status != expect:
+        raise AssertionError(f"{method} {path}: expected {expect}, got {status}: {payload[:300]!r}")
+    passed += 1
+    if raw:
+        return payload
+    return json.loads(payload) if payload else None
+
+
+def check(condition, message):
+    global passed
+    if not condition:
+        raise AssertionError(message)
+    passed += 1
+
+
+def png():
+    """A valid 2x2 PNG."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + b"\xff\x00\x00" * 2 for _ in range(2))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def multipart(parts):
+    boundary = uuid.uuid4().hex
+    out = b""
+    for name, (filename, content_type, content) in parts.items():
+        disposition = f'form-data; name="{name}"' + (f'; filename="{filename}"' if filename else "")
+        out += f"--{boundary}\r\nContent-Disposition: {disposition}\r\nContent-Type: {content_type}\r\n\r\n".encode() + content + b"\r\n"
+    return out + f"--{boundary}--\r\n".encode(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+
+
+def main():
+    suffix = uuid.uuid4().hex[:8]
+    owner_email = f"owner-{suffix}@example.com"
+    call("GET", "/health")
+
+    # Owner account and settings
+    token = call("POST", "/register", {"email": owner_email, "password": "owner-pass-1", "name": "Smoke Test Bistro"})["token"]
+    call("POST", "/register", {"email": owner_email, "password": "owner-pass-1", "name": "Again"}, expect=409)
+    call("POST", "/login", {"email": owner_email, "password": "wrong-password"}, expect=401)
+    token = call("POST", "/login", {"email": owner_email, "password": "owner-pass-1"})["token"]
+    call("GET", "/me", expect=401)
+    me = call("GET", "/me", token=token)
+    call("GET", "/network", expect=401)
+    check("address" in call("GET", "/network", token=token), "network address is reported")
+    check(me["role"] == "owner" and me["tables_count"] == 1, "new owner profile")
+    slug = me["slug"]
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "currency": "EUR", "delivery_enabled": True,
+                        "accept_cash": True, "accept_card": True, "country_code": "DE", "selected_providers": ["stripe", "wolt"]}, token=token)
+    call("PUT", "/me", {"name": "X", "tables_count": 4, "selected_providers": ["doordash"]}, token=token, expect=400)
+    check(call("GET", "/providers?country=DE", token=token)["selected"] == ["stripe", "wolt"], "provider preferences saved")
+    call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "coastal"}, token=token)
+
+    # Menu
+    soup = call("POST", "/menu", {"name": "Soup", "price": 550, "category": "Starters"}, token=token)["id"]
+    body, hdrs = multipart({"item": (None, "application/json", json.dumps({"name": "Steak", "price": 2400, "category": "Mains"}).encode()),
+                            "photo": ("steak.png", "image/png", png())})
+    steak = call("POST", "/menu", token=token, data=body, headers=hdrs)["id"]
+    body, hdrs = multipart({"photo": ("bad.png", "image/png", b"not an image")})
+    call("PUT", f"/menu/{soup}/photo", token=token, data=body, headers=hdrs, expect=400)
+    cake = call("POST", "/menu", {"name": "Cake", "price": 400, "category": "Desserts"}, token=token)["id"]
+    call("POST", f"/menu/{cake}/move", {"direction": "up"}, token=token)
+    check([i["id"] for i in call("GET", "/menu", token=token)] == [soup, cake, steak], "menu reordered")
+    menu = call("GET", f"/public/{slug}")["menu"]
+    photo_url = next(i["photo_url"] for i in menu if i["id"] == steak)
+    check(photo_url and photo_url.startswith(f"/api/public/{slug}/menu/"), "photo url")
+    check(urllib.request.urlopen(BASE + photo_url).read()[:4] == b"\x89PNG", "photo served")
+    call("DELETE", f"/menu/{steak}/photo", token=token)
+    call("PUT", f"/menu/{cake}/availability", {"available": False}, token=token)
+
+    # Guest orders and tracking
+    call("POST", f"/public/{slug}/orders", {"items": [cake]}, expect=400)  # sold out
+    call("POST", f"/public/{slug}/orders", {"table_number": 9, "items": [soup]}, expect=404)
+    call("POST", f"/public/{slug}/orders", {"items": [soup], "fulfillment": "delivery"}, expect=400)  # no address
+    order = call("POST", f"/public/{slug}/orders", {"table_number": 2, "items": [soup, soup, steak], "payment_method": "card", "note": "No pepper"})
+    check(len(order["token"]) > 20 and order["status"] == "new", "order token")
+    tracked = call("GET", f"/public/{slug}/orders/{order['token']}")
+    check(tracked["total"] == 3500 and len(tracked["items"]) == 3, "order total from stored prices")
+    call("GET", f"/public/{slug}/orders/not-a-token", expect=404)
+    takeaway = call("POST", f"/public/{slug}/orders", {"items": [steak], "fulfillment": "takeaway", "payment_method": "cash"})
+    active = call("GET", "/orders?active=true", token=token)
+    check({o["id"] for o in active} == {order["id"], takeaway["id"]} and active[0]["note"] == "No pepper", "active orders")
+    for status in ["accepted", "preparing", "ready"]:
+        call("PUT", f"/orders/{order['id']}", {"status": status}, token=token)
+    call("PUT", f"/orders/{order['id']}", {"status": "eaten"}, token=token, expect=400)
+    check(call("GET", f"/public/{slug}/orders/{order['token']}")["status"] == "ready", "guest sees status")
+    call("PUT", f"/orders/{takeaway['id']}", {"status": "completed"}, token=token)
+    call("PUT", f"/orders/{takeaway['id']}/payment", {"payment_status": "paid", "payment_method": "cash"}, token=token)
+
+    # Table service, floor, bill and settle
+    first = call("POST", f"/public/{slug}/requests", {"table_number": 2, "request_type": "bill"})
+    again = call("POST", f"/public/{slug}/requests", {"table_number": 2, "request_type": "bill"})
+    check(first["id"] == again["id"], "duplicate request reuses the open one")
+    call("POST", f"/public/{slug}/requests", {"table_number": 2, "request_type": "dance"}, expect=400)
+    staff_order = call("POST", "/orders", {"table_number": 2, "items": [soup], "note": "Extra bread"}, token=token)
+    table2 = call("GET", "/tables", token=token)[1]
+    check(table2["active_orders"] == 2 and table2["open_requests"] == 1 and table2["unpaid_total"] == 3500 + 550, "table summary")
+    bill = call("GET", "/tables/2/bill", token=token)
+    check(bill["totals"][0]["total"] == 4050 and len(bill["orders"]) == 2, "bill")
+    call("PUT", "/tables/2", {"status": "occupied"}, token=token)
+    check(call("POST", "/tables/2/settle", {"payment_method": "card"}, token=token)["orders_paid"] == 2, "settled")
+    table2 = call("GET", "/tables", token=token)[1]
+    check(table2["status"] == "cleaning" and table2["open_requests"] == 0 and table2["unpaid_total"] == 0, "table after settle")
+    check(call("GET", f"/public/{slug}/orders/{order['token']}")["status"] == "completed", "served order completed on settle")
+    call("PUT", f"/orders/{staff_order['id']}", {"status": "completed"}, token=token)
+
+    # Reservations with opening hours and capacity
+    call("PUT", "/reservation-settings", {"timezone": "Europe/Berlin", "duration_minutes": 120, "capacity": 6, "auto_confirm": False,
+                                          "hours": [{"weekday": d, "opens": "12:00", "closes": "22:00"} for d in range(1, 8)]}, token=token)
+    call("PUT", "/reservation-settings", {"timezone": "Mars/Base", "duration_minutes": 120, "auto_confirm": False, "hours": []}, token=token, expect=400)
+    day = (dt.date.today() + dt.timedelta(days=3)).isoformat()
+    slots = call("GET", f"/public/{slug}/availability?date={day}&party=2")
+    check(slots["hours_configured"] and slots["slots"][0]["label"] == "12:00" and slots["slots"][-1]["label"] == "20:00", "slots")
+    seven = slots["slots"][14]["starts_at"]  # 19:00
+    check(slots["slots"][14]["label"] == "19:00", "19:00 slot")
+    booking = call("POST", f"/public/{slug}/reservations", {"guest_name": "Ann", "contact": "ann@example.com", "party_size": 4, "starts_at": seven, "note": "Window"})
+    check(booking["status"] == "pending", "pending booking")
+    call("POST", f"/public/{slug}/reservations", {"guest_name": "Bob", "contact": "bob@example.com", "party_size": 3, "starts_at": seven}, expect=409)
+    call("POST", f"/public/{slug}/reservations", {"guest_name": "Big", "contact": "big@example.com", "party_size": 7, "starts_at": seven}, expect=400)
+    night = dt.datetime.fromisoformat(seven.replace("Z", "+00:00")) + dt.timedelta(hours=4)
+    call("POST", f"/public/{slug}/reservations", {"guest_name": "Late", "contact": "late@example.com", "party_size": 2, "starts_at": night.isoformat()}, expect=400)
+    labels = [s["label"] for s in call("GET", f"/public/{slug}/availability?date={day}&party=3")["slots"]]
+    check("19:00" not in labels and "17:30" not in labels and "17:00" in labels and "20:30" not in labels, "capacity hides overlapping slots")
+    guest_view = call("GET", f"/public/{slug}/reservations/{booking['token']}")
+    check(guest_view["party_size"] == 4 and guest_view["status"] == "pending", "guest reservation view")
+    upcoming = call("GET", "/reservations", token=token)
+    check(upcoming[0]["note"] == "Window", "staff sees reservation")
+    call("PUT", f"/reservations/{upcoming[0]['id']}", {"status": "confirmed", "table_number": 3}, token=token)
+    call("PUT", f"/reservations/{upcoming[0]['id']}", {"table_number": 99}, token=token, expect=404)
+    check(call("GET", f"/public/{slug}/reservations/{booking['token']}")["status"] == "confirmed", "guest sees confirmation")
+    call("POST", f"/public/{slug}/reservations/{booking['token']}/cancel")
+    call("POST", f"/public/{slug}/reservations/{booking['token']}/cancel", expect=400)
+    phone = call("POST", "/reservations", {"guest_name": "Phone", "contact": "+49 30 1234", "party_size": 10,
+                                            "starts_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)).isoformat(), "table_number": 1}, token=token)
+    check(phone["status"] == "confirmed", "staff booking confirmed")
+
+    # Team accounts and roles
+    staff_email, manager_email = f"staff-{suffix}@example.com", f"manager-{suffix}@example.com"
+    call("POST", "/staff", {"name": "Sam", "email": owner_email, "password": "staff-pass-1", "role": "staff"}, token=token, expect=409)
+    sam = call("POST", "/staff", {"name": "Sam", "email": staff_email, "password": "staff-pass-1", "role": "staff"}, token=token)["id"]
+    call("POST", "/staff", {"name": "Mia", "email": manager_email, "password": "manager-pass-1", "role": "manager"}, token=token)
+    staff_token = call("POST", "/login", {"email": staff_email, "password": "staff-pass-1"})["token"]
+    manager_token = call("POST", "/login", {"email": manager_email, "password": "manager-pass-1"})["token"]
+    check(call("GET", "/me", token=staff_token)["role"] == "staff", "staff role")
+    call("GET", "/orders", token=staff_token)
+    call("PUT", f"/menu/{cake}/availability", {"available": True}, token=staff_token)
+    call("POST", "/menu", {"name": "Nope", "price": 1}, token=staff_token, expect=403)
+    call("GET", "/reports", token=staff_token, expect=403)
+    call("GET", "/staff", token=manager_token, expect=403)
+    call("DELETE", "/me", {"password": "manager-pass-1"}, token=manager_token, expect=403)
+    call("GET", "/reports", token=manager_token)
+    call("PUT", f"/staff/{sam}", {"name": "Sam", "role": "manager"}, token=token)
+    check(call("GET", "/me", token=staff_token)["role"] == "manager", "role change applies immediately")
+    call("PUT", f"/staff/{sam}/password", {"password": "new-staff-pass"}, token=token)
+    call("GET", "/me", token=staff_token, expect=401)
+    call("DELETE", f"/staff/{sam}", token=token)
+    call("POST", "/login", {"email": staff_email, "password": "new-staff-pass"}, expect=401)
+
+    # Reports and export
+    report = call("GET", "/reports", token=token)
+    eur = report["totals"][0]
+    check(eur["order_count"] == 3 and eur["total"] == 2400 + 3500 + 550 and eur["paid_total"] == eur["total"], "report totals")
+    check(report["top_items"][0]["name"] == "Soup" and report["top_items"][0]["quantity"] == 3, "top items")
+    csv = call("GET", "/reports/orders.csv", token=token, raw=True).decode("utf-8-sig")
+    check(csv.startswith("order_id,") and csv.count("\r\n") == 4 and '"No pepper"' in csv, "csv export")
+    call("GET", "/reports?from=2030-01-02&to=2030-01-01", token=token, expect=400)
+
+    # Passwords
+    call("POST", "/password/forgot", {"email": owner_email})
+    call("POST", "/password/forgot", {"email": f"nobody-{suffix}@example.com"})
+    call("POST", "/password/reset", {"token": "invalid", "password": "whatever-123"}, expect=400)
+    call("PUT", "/password", {"current_password": "wrong", "new_password": "owner-pass-2"}, token=token, expect=401)
+    new_token = call("PUT", "/password", {"current_password": "owner-pass-1", "new_password": "owner-pass-2"}, token=token)["token"]
+    call("GET", "/me", token=token, expect=401)
+    call("GET", "/me", token=new_token)
+
+    # Delete the restaurant
+    call("DELETE", "/me", {"password": "owner-pass-1"}, token=new_token, expect=401)
+    call("DELETE", "/me", {"password": "owner-pass-2"}, token=new_token)
+    call("GET", f"/public/{slug}", expect=404)
+    call("POST", "/login", {"email": manager_email, "password": "manager-pass-1"}, expect=401)
+    print(f"OK: {passed} checks passed against {BASE}")
+
+
+if __name__ == "__main__":
+    started = time.time()
+    try:
+        main()
+    except AssertionError as error:
+        print(f"FAILED after {passed} checks: {error}")
+        sys.exit(1)
+    print(f"Finished in {time.time() - started:.1f}s")
