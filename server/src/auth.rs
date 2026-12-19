@@ -167,7 +167,9 @@ pub async fn confirm_password(st: &St, user: AuthUser, password: &Option<String>
     };
     let stored: Option<String> = {
         let mut c = st.db.acquire().await?;
-        sqlx::query_scalar(&format!("SELECT password FROM {table} WHERE id=$1")).bind(id).fetch_optional(&mut *c).await?
+        let sql = format!("SELECT password FROM {table} WHERE id=$1");
+        let stored = sqlx::query_scalar(&sql).bind(id).fetch_optional(&mut *c).await?;
+        stored
     };
     // Not 401, which would sign the screen out.
     if password.is_empty() || !verify_password(password, stored).await {

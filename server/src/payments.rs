@@ -599,7 +599,7 @@ pub(crate) mod mollie {
         let payment = call(key, reqwest::Method::POST, "/v2/payments", Some(body)).await?;
         match (payment["id"].as_str(), payment["_links"]["checkout"]["href"].as_str()) {
             (Some(id), Some(url)) => Ok((id.to_string(), url.to_string())),
-            _ => Err(ApiError::new(StatusCode::BAD_GATEWAY, "Mollie did not return a payment page.".into())),
+            _ => Err(ApiError::new(StatusCode::BAD_GATEWAY, "Mollie did not return a payment page.")),
         }
     }
 
@@ -775,7 +775,7 @@ pub(crate) mod razorpay {
         let link = send_json("Razorpay", request(&account.client_id, &account.secret, reqwest::Method::POST, "/v1/payment_links").json(&body), explain).await?;
         match (link["id"].as_str(), link["short_url"].as_str()) {
             (Some(id), Some(url)) => Ok((id.to_string(), url.to_string())),
-            _ => Err(ApiError::new(StatusCode::BAD_GATEWAY, "Razorpay did not return a payment page.".into())),
+            _ => Err(ApiError::new(StatusCode::BAD_GATEWAY, "Razorpay did not return a payment page.")),
         }
     }
 
@@ -832,7 +832,7 @@ pub(crate) mod mercadopago {
         preference["init_point"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "Mercado Pago did not return a payment page.".into()))
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "Mercado Pago did not return a payment page."))
     }
 
     /// Paid once one of the page's payments is approved. A declined card can be tried again on
@@ -875,7 +875,7 @@ pub(crate) mod paystack {
         answer["data"]["authorization_url"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "Paystack did not return a payment page.".into()))
+            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "Paystack did not return a payment page."))
     }
 
     pub async fn state(secret: &str, reference: &str) -> Result<PayState, ApiError> {
