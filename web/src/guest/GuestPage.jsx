@@ -45,7 +45,12 @@ export default function GuestPage({slug, initialTable, reservationToken}) {
       backgroundColor: presetFor(style).color,
       backgroundImage: restaurant.hero_image_url ? `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")` : undefined,
     }}>
-      <div><p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p></div>
+      <div><p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p>
+        {(restaurant.address || restaurant.phone) && <p className="guest-contact">
+          {restaurant.address}{restaurant.address && restaurant.phone ? ' · ' : ''}{restaurant.phone && <a href={`tel:${restaurant.phone.replace(/[^+\d]/g, '')}`}>{restaurant.phone}</a>}
+          {restaurant.address && <> · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${restaurant.name}, ${restaurant.address}`)}`} target="_blank" rel="noreferrer">Directions</a></>}
+        </p>}
+      </div>
       <div className="guest-hero-mark" aria-hidden="true">✳</div>
     </div>
     {restaurant.reservations_enabled && <nav className="guest-tabs" aria-label="Guest page">
@@ -118,7 +123,7 @@ function OrderView({slug, restaurant, table}) {
   }
 
   return <>
-    <MyOrders slug={slug} stored={stored} setStored={setStored}/>
+    <MyOrders slug={slug} stored={stored} setStored={setStored} reviewUrl={restaurant.google_review_url}/>
     {ordering && table === null && <section className="fulfillment">
       <p className="eyebrow">YOUR ORDER</p>
       <h2>How would you like your order?</h2>

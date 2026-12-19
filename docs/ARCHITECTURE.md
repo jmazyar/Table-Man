@@ -55,6 +55,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |
 | `migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
 | `migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
+| `migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer. |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -62,8 +63,9 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `menu.rs` | Menu items, photos, availability and display order. |
 | `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
-| `terminals.rs` | Card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API): listing and pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
-| `payments.rs` | Online payments: connecting the owner's Stripe account, Stripe Checkout pages for guest orders, checking payments and cancelling unpaid online orders. |
+| `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash confirmed by staff. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
+| `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders. |
+| `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, leaving the screen with a password, receipts (public by token) and ESC/POS receipt printing over the network. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings and guest bookings with emails. |
@@ -71,9 +73,9 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `backup.rs` | Backup and restore of one restaurant as a JSON file (photos in base64), the same for SQLite and PostgreSQL. Restore replaces the restaurant's rows in one transaction and renumbers menu ids inside orders. |
 | `staff.rs` | Team accounts managed by the owner. |
 | `public.rs` | Everything guests call without signing in, under `/api/public/<slug>`. |
-| `web.rs` | The embedded web app and security headers. |
+| `web.rs` | The embedded web app and security headers. A guest page (`/r/<slug>`) also gets the restaurant's title, description, link preview tags and schema.org `Restaurant` data (address, menu with prices, opening hours, booking and ordering links) in the page itself, for search engines and link previews. |
 
-Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow. `fake_providers.py` stands in for Stripe there (`STRIPE_API_BASE`), so payments are tested without accounts or the internet.
+Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow. `fake_providers.py` stands in for Stripe, SumUp, Mollie, PayPal, Razorpay, Mercado Pago and Paystack there (`STRIPE_API_BASE`, `SUMUP_API_BASE`, `MOLLIE_API_BASE`, `PAYPAL_API_BASE`, `RAZORPAY_API_BASE`, `MERCADOPAGO_API_BASE`, `PAYSTACK_API_BASE`), so payments are tested without accounts or the internet.
 
 ### Web (`web/src`)
 
@@ -117,14 +119,14 @@ Staff can also place orders from the Tables tab. Those orders are marked as ente
 
 ### Paying online
 
-When the owner has connected Stripe (`PUT /api/payments/stripe` with a secret key, checked with Stripe before it is stored), the guest page offers **Pay online now**:
+When the owner has connected Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack (`PUT /api/payments/<provider>` with the key, checked with the provider before it is stored) and turned on online payment for it, the guest page offers **Pay online now**. One provider takes online payments at a time:
 
 1. The order is saved with status `awaiting_payment`, which keeps it out of the kitchen, the open bills and the active order list. The guest's browser sends the guest page's own address as `return_url`; it must be on the host the guest used.
-2. The program creates a Stripe Checkout session for the order total (`POST /v1/checkout/sessions`) and the browser goes to its page. Stripe shows the payment methods the owner turned on, including local ones such as WeChat Pay and Alipay.
-3. Stripe sends the guest back to the guest page. Tracking the order (`GET /api/public/<slug>/orders/<token>`) asks Stripe about the session; once it is paid, the order becomes `new`, paid, with method `online`, and reaches the kitchen.
+2. The program creates a payment page for the order total and the browser goes to it: a Stripe Checkout session (`POST /v1/checkout/sessions`), a Mollie payment (`POST /v2/payments`) or a PayPal order (`POST /v2/checkout/orders`, with a token from the app's client id and secret), a Razorpay payment link (`POST /v1/payment_links`), a Mercado Pago preference (`POST /checkout/preferences`, its payments found by `external_reference`) or a Paystack transaction (`POST /transaction/initialize`, checked with `/transaction/verify`). The page shows the methods the owner turned on with the provider.
+3. The provider sends the guest back to the guest page. Tracking the order (`GET /api/public/<slug>/orders/<token>`) asks the provider about the payment; once it is paid, the order becomes `new`, paid, with method `online`, and reaches the kitchen. An approved PayPal order is captured at this point, with a fixed `PayPal-Request-Id` so it is captured once.
 4. A background task checks open sessions every 20 seconds, in case the guest does not come back, and cancels online orders still unpaid after 35 minutes. `POST /api/public/<slug>/orders/<token>/pay` opens a new payment page for an unpaid order.
 
-Because TableMan asks Stripe rather than waiting for Stripe to call it, payments work without a public address or webhooks. Secret keys are never sent back to the browser and are left out of backup files.
+Because TableMan asks the provider rather than waiting for it to call, payments work without a public address or webhooks. Secret keys are never sent back to the browser and are left out of backup files.
 
 ### Card readers
 
@@ -136,6 +138,22 @@ Staff charge a table's open bill (`POST /api/terminal-payments` with `table_numb
 4. When paid, the recorded orders are marked paid by card. If the table has nothing left to pay, its requests are closed and it is marked for cleaning, as settling does. Orders added during the payment stay unpaid.
 
 A cancelled SumUp payment is still checked for 15 minutes, because the cancel can reach the reader after the guest has paid; a payment that went through is recorded. Payments with no answer for 15 minutes are given up. `SUMUP_API_BASE`, like `STRIPE_API_BASE`, points the calls at the checks' stand-in.
+
+### Search engines
+
+A guest page (`/r/<slug>`) is served with its own title, description, link preview tags, schema.org `Restaurant` data and, when the owner pasted one, Google Search Console's `google-site-verification` tag. `/robots.txt` lets crawlers read guest pages and keeps them out of `/api/` and the app's own pages; `/sitemap.xml` lists every restaurant's guest page at the address the crawler used.
+
+### Checkout screen
+
+`/?checkout=1` is a full-screen page for a tablet at the counter, signed in as a member of staff. `GET /api/checkout` lists the payment methods (`checkout::METHODS`) that fit the restaurant's currency and connected accounts, each shown once (through the online provider when two offer it), minus those the restaurant left off. `GET /api/checkout/bill?table=<n>` or `?order=<id>` gives the bill to review, item by item.
+
+The guest's choice starts a bill payment (`POST /api/terminal-payments`) like a card reader payment, with a `method` instead of a `reader`:
+
+- `stripe:wechat_pay`, `stripe:paynow`: a confirmed PaymentIntent of that type; the code from its `next_action` is shown for the guest's app to scan.
+- Other `stripe:…` methods: a Checkout session limited to that method. `mollie:…`: a Mollie payment with that `method`. `paypal:paypal`, `razorpay:link`, `mercadopago:checkout`, `paystack:checkout`: the provider's payment page. A cancelled Mercado Pago or Paystack payment is still checked for 15 minutes, since its page cannot be closed. The payment page's address is shown as a code; the guest pays on the phone and comes back to the payment's receipt page (`/?receipt=<token>`), at the public address when TableMan is online, otherwise at the network address the screen sends.
+- `cash`: no provider; paid when staff confirm with their password (`POST /api/terminal-payments/<id>/cash`) or when the orders are settled another way.
+
+The result is checked as for card readers; paid orders get the method `card`, `cash` or `online`. `GET /api/receipts/<token>` (no sign-in, the token is random) gives the receipt, checking an open payment first. `POST /api/terminal-payments/<id>/print` sends it as ESC/POS to the restaurant's receipt printer (TCP, port 9100 unless given). `POST /api/checkout/unlock` checks the signed-in person's password to leave the screen; a wrong password answers 400, not 401, so the screen stays signed in.
 
 ## Kitchen and dining room
 
@@ -178,8 +196,8 @@ The Reports tab covers a date range in the restaurant's time zone. Revenue count
 | `reservations` | Guest, contact, party size, start time, status, note, assigned table, guest token. |
 | `opening_hours` | Weekly opening periods per restaurant. |
 | `restaurant_provider_preferences` | Payment and delivery providers the owner works with. |
-| `payment_accounts` | The owner's connected payment providers: secret key, account name, SumUp merchant code and whether guests may pay online (Stripe). |
-| `payments` | Each payment attempt, online (`kind` `online`, a Stripe Checkout session) or on a card reader (`terminal`: the reader, the table or order and the order ids it covers): provider reference, amount, currency, status (`pending`, `paid`, `failed`, `cancelled`, `expired`) and the provider's message. |
+| `payment_accounts` | The owner's connected payment providers: secret key, account name, SumUp merchant code or PayPal client id, whether it is a test account and whether guests pay online with it (Stripe, Mollie or PayPal; one at a time). |
+| `payments` | Each payment attempt, online (`kind` `online`, a Stripe Checkout session) or a bill payment (`terminal`: the method, the reader or the code shown, the table or order and the order ids it covers, and the receipt token): provider reference, amount, currency, status (`pending`, `paid`, `failed`, `cancelled`, `expired`) and the provider's message. |
 
 Deleting a restaurant deletes its rows in every table. Prices are integer hundredths of the restaurant currency. Changing currency does not convert menu prices; past orders keep the currency they were placed in. Photos (JPEG or PNG, under 5 MB and 25 megapixels, decoded to verify them) are stored in the database, so a backup includes them. Image URLs contain a content hash, so browsers cache them for a year.
 
@@ -187,7 +205,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-4.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-5.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 
@@ -204,7 +222,7 @@ The same program runs on a server or container platform; `Dockerfile` and `compo
 
 ## Not included
 
-- Online payment providers other than Stripe, card readers other than Stripe's and SumUp's, and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
+- Online payment providers other than Stripe, Mollie, PayPal, Razorpay, Mercado Pago and Paystack, card readers other than Stripe's and SumUp's, and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
 - Native mobile apps. The web app is responsive and installable to the home screen.
 - Push notifications when the dashboard is closed, and SMS.
 - Accounts for guests. Guests stay anonymous; their browser remembers their own orders and reservations.

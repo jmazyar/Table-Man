@@ -17,6 +17,8 @@ import Staff from './Staff';
 import Account from './Account';
 import Backup from './Backup';
 import Payments from './Payments';
+import GoogleSetup from './GoogleSetup';
+import CheckoutSettings from './CheckoutSettings';
 import Manage, {SetupChecklist} from './Manage';
 
 const rank = {owner: 0, manager: 1, staff: 2};
@@ -29,8 +31,10 @@ const MANAGE = [
   ['tables', 'Links & QR', 'manager', 'Table QR codes, your guest link and connecting tablets.'],
   ['reports', 'Reports', 'manager', 'Sales, best sellers, bookings and spreadsheet export.'],
   ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
+  ['google', 'Google', 'manager', 'Show your menu, bookings and ordering on Google, and collect reviews.'],
   ['settings', 'Settings', 'manager', 'Restaurant details, what guests can do, opening hours.'],
-  ['payments', 'Payments', 'owner', 'Online payment and card readers, with your own Stripe or SumUp account.'],
+  ['checkout', 'Checkout screen', 'manager', 'A touch screen where guests pay by card, WeChat Pay, Alipay, PayNow and more, with a receipt.'],
+  ['payments', 'Payments', 'owner', 'Online payment and card readers, with your own Stripe, Mollie, PayPal or SumUp account.'],
   ['staff', 'Team', 'owner', 'Sign-ins for managers and staff.'],
   ['backup', 'Backup', 'owner', 'Save everything to one file, or restore it on a new computer.'],
   ['account', 'Account', 'staff', 'Your password.'],
@@ -90,6 +94,8 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     staff: <Staff/>,
     backup: <Backup me={me} reload={reloadMe}/>,
     payments: <Payments/>,
+    google: <GoogleSetup me={me}/>,
+    checkout: <CheckoutSettings me={me}/>,
     account: <Account me={me} logout={logout} onTokenChange={onTokenChange}/>,
   };
 

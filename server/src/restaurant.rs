@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification";
 
 const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
 
@@ -35,7 +35,7 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
     let slug = row.text("slug")?;
     let hero = row.text_opt("hero_image_hash")?.map(|hash| format!("/api/public/{slug}/hero?v={hash}"));
     let mut object = Map::new();
-    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "timezone"] {
+    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "timezone", "address", "phone", "cuisine", "google_verification"] {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
@@ -105,6 +105,27 @@ struct Settings {
     #[serde(default, deserialize_with = "de::flag")]
     reservations_enabled: Option<bool>,
     selected_providers: Option<Vec<Option<String>>>,
+    address: Option<String>,
+    phone: Option<String>,
+    cuisine: Option<String>,
+    google_verification: Option<String>,
+}
+
+/// The code of Google Search Console's HTML tag. The whole tag may be pasted; its content is kept.
+fn verification_code(value: &Option<String>) -> Result<Option<Option<String>>, ApiError> {
+    let Some(text) = value else { return Ok(None) };
+    let text = text.trim();
+    let code = match text.find("content=") {
+        Some(start) => {
+            let quote = |c: char| c == '"' || c == '\'';
+            text[start + 8..].trim_start_matches(quote).split(quote).next().unwrap_or("")
+        }
+        None => text,
+    };
+    if code.len() > 100 || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(bad("Paste the HTML tag from Google Search Console, or the code in its content=\"…\"."));
+    }
+    Ok(Some((!code.is_empty()).then(|| code.to_string())))
 }
 
 async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Settings>) -> ApiResult {
@@ -115,6 +136,10 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
         return Err(invalid());
     }
     optional(&s.google_review_url, 2048)?;
+    optional(&s.address, 300)?;
+    optional(&s.phone, 40)?;
+    optional(&s.cuisine, 80)?;
+    let verification = verification_code(&s.google_verification)?;
     let selected: Option<Vec<String>> = match &s.selected_providers {
         None => None,
         Some(list) if list.len() > 20 => return Err(invalid()),
@@ -184,6 +209,15 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     }
     if let Some(value) = s.reservations_enabled {
         sql.push(", reservations_enabled=").arg(value);
+    }
+    // Details for Google: an empty field clears it.
+    for (column, value) in [("address", &s.address), ("phone", &s.phone), ("cuisine", &s.cuisine)] {
+        if value.is_some() {
+            sql.push(&format!(", {column}=")).arg(trim_to_none(value));
+        }
+    }
+    if let Some(code) = verification {
+        sql.push(", google_verification=").arg(code);
     }
     sql.push(" WHERE id=").arg(owner);
     sql.query().execute(&mut *tx).await?;

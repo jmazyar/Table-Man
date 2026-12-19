@@ -362,6 +362,75 @@ const countries = filter => Object.entries(COUNTRY_NAMES).filter(([code]) => fil
 const OK = {ok: true};
 const notInDemo = () => { throw bad('Passwords and accounts are not used in the online demo.'); };
 
+// The checkout screen: payments are simulated and go through a few seconds after they start.
+const DEMO_READER = {id: 'stripe:demo', provider: 'stripe', label: 'Counter reader', online: true, simulated: false, test_mode: true};
+const PAID_AFTER_MS = 6000;
+const CHECKOUT_METHODS = [
+  ['card', 'Card', 'reader', [], 'Tap, insert or swipe your card, phone or watch on the card reader.'],
+  ['stripe:wechat_pay', 'WeChat Pay', 'scan', ['AUD', 'CAD', 'CHF', 'CNY', 'EUR', 'GBP', 'HKD', 'SGD', 'USD'], 'Open WeChat, tap + and Scan, and scan this code.'],
+  ['stripe:alipay', 'Alipay', 'phone', ['AUD', 'CAD', 'CNY', 'EUR', 'GBP', 'HKD', 'SGD', 'USD'], "Scan this code with your phone's camera; the page that opens continues in Alipay."],
+  ['stripe:paynow', 'PayNow · PayLah!', 'scan', ['SGD'], "Scan this code with PayLah!, your bank's app or any PayNow app."],
+  ['stripe:grabpay', 'GrabPay', 'phone', ['SGD'], ''],
+  ['stripe:ideal', 'iDEAL', 'phone', ['EUR'], ''],
+  ['stripe:bancontact', 'Bancontact', 'phone', ['EUR'], ''],
+  ['stripe:twint', 'TWINT', 'phone', ['CHF'], ''],
+  ['stripe:klarna', 'Klarna', 'phone', ['AUD', 'CAD', 'CHF', 'EUR', 'GBP', 'USD'], ''],
+  ['razorpay:link', 'UPI · cards · net banking', 'phone', ['INR'], "Scan this code with your phone's camera and pay with UPI (Google Pay, PhonePe, Paytm), a card or net banking."],
+  ['mercadopago:checkout', 'Mercado Pago', 'phone', ['ARS', 'BRL', 'COP', 'MXN', 'PEN'], ''],
+  ['paystack:checkout', 'Card, bank or mobile money', 'phone', ['GHS', 'KES', 'NGN', 'ZAR'], ''],
+  ['paypal:paypal', 'PayPal', 'phone', ['AUD', 'BRL', 'CAD', 'CHF', 'EUR', 'GBP', 'HKD', 'MXN', 'SGD', 'USD'], ''],
+  ['stripe:card', 'Card on your phone', 'phone', [], "Scan this code with your phone's camera and pay with a card, Apple Pay or Google Pay."],
+  ['cash', 'Cash', 'cash', [], 'Please pay at the counter. A member of staff confirms it here.'],
+];
+const PHONE_HINT = "Scan this code with your phone's camera and pay on the page that opens.";
+
+function checkoutView() {
+  const hidden = db.checkoutHidden || [];
+  const methods = CHECKOUT_METHODS.filter(([, , , currencies]) => !currencies.length || currencies.includes(r().currency))
+    .map(([id, label, kind, , hint]) => ({id, label, kind, hint: hint || PHONE_HINT, hidden: hidden.includes(id)}));
+  return {currency: r().currency, methods, receipt_printer: null};
+}
+
+/** Unpaid orders of a table or one order. */
+function owing(table, order) {
+  return db.orders.filter(o => o.status !== 'cancelled' && o.status !== 'awaiting_payment' && o.payment_status === 'unpaid'
+    && (table != null ? o.table_number === table : o.id === order)).sort((a, b) => a.id - b.id);
+}
+
+function lines(orders) {
+  const list = [];
+  orders.flatMap(o => o.items).forEach(item => {
+    const line = list.find(l => l.name === item.name && l.price === item.price);
+    if (line) line.count += 1; else list.push({name: item.name, price: item.price, count: 1});
+  });
+  return list;
+}
+
+function paymentView(p) {
+  if (p.status === 'pending' && p.method !== 'cash' && Date.now() - p.started > PAID_AFTER_MS) payDemo(p);
+  const {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id} = p;
+  return {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id};
+}
+
+function payDemo(p) {
+  const now = iso(Date.now());
+  const paidWith = p.method === 'card' ? 'card' : p.method === 'cash' ? 'cash' : 'online';
+  db.orders.filter(o => p.order_ids.includes(o.id) && o.payment_status === 'unpaid')
+    .forEach(o => Object.assign(o, {payment_status: 'paid', payment_method: paidWith, paid_at: now, updated_at: now, status: o.status === 'ready' ? 'completed' : o.status}));
+  if (p.table_number != null && !owing(p.table_number, null).length) {
+    db.requests.filter(q => q.table_number === p.table_number && q.status === 'new').forEach(q => Object.assign(q, {status: 'completed', completed_at: now}));
+    db.tables[p.table_number] = 'cleaning';
+  }
+  Object.assign(p, {status: 'paid', paid: Date.now()});
+  save();
+}
+
+function findPayment(id) {
+  const p = (db.payments || []).find(entry => entry.id === id);
+  if (!p) throw missing('Payment not found');
+  return p;
+}
+
 const routes = [
   ['GET', /^\/health$/, () => ({status: 'ok'})],
   ['POST', /^\/(login|register)$/, () => ({token: 'demo'})],
@@ -405,9 +474,62 @@ const routes = [
       user: 'Sam', seen_at: new Date(Date.now() - 180000).toISOString(), this_device: false},
     {address: '192.168.1.31', agent: navigator.userAgent, user: 'Owner', seen_at: new Date().toISOString(), this_device: true},
   ]})],
-  ['GET', /^\/terminals$/, () => ({readers: [], problems: []})],
-  ['GET', /^\/payments$/, () => ({providers: [{provider: 'stripe', connected: false, online_enabled: false}, {provider: 'sumup', connected: false, online_enabled: false}]})],
-  ['PUT', /^\/payments\/(stripe|sumup)$/, () => { throw bad('Online payments work in TableMan on your own computer, not in this demo.'); }],
+  ['GET', /^\/terminals$/, () => ({readers: [DEMO_READER], problems: []})],
+  ['GET', /^\/payments$/, () => ({providers: ['stripe', 'mollie', 'paypal', 'razorpay', 'mercadopago', 'paystack', 'sumup'].map(provider => ({provider, connected: false, online_enabled: false}))})],
+  ['PUT', /^\/payments\/(stripe|mollie|paypal|razorpay|mercadopago|paystack|sumup)$/, () => { throw bad('Online payments work in TableMan on your own computer, not in this demo.'); }],
+  ['GET', /^\/checkout$/, () => checkoutView()],
+  ['PUT', /^\/checkout$/, (m, body) => {
+    if (body.receipt_printer) throw bad('Receipt printers work in TableMan on your own computer, not in this demo.');
+    if (Array.isArray(body.hidden)) db.checkoutHidden = body.hidden.filter(id => CHECKOUT_METHODS.some(([known]) => known === id));
+    return checkoutView();
+  }],
+  ['GET', /^\/checkout\/bill$/, (m, body, query) => {
+    const table = int(query.get('table')), order = int(query.get('order'));
+    if ((table == null) === (order == null) || Number.isNaN(table) || Number.isNaN(order)) throw invalid();
+    const orders = owing(table, order);
+    return {title: table != null ? `Table ${table}` : `Order #${order}`, table_number: table, order_id: order, orders: orders.length,
+      lines: lines(orders), total: orders.reduce((sum, o) => sum + o.total, 0), currency: orders[0]?.currency || r().currency};
+  }],
+  ['POST', /^\/checkout\/unlock$/, (m, body) => { if (!trimmed(body.password)) throw bad('Wrong password.'); return OK; }],
+  ['POST', /^\/terminal-payments$/, (m, body) => {
+    const table = int(body.table_number), order = int(body.order_id);
+    const orders = owing(table, order);
+    if (!orders.length) throw bad('Nothing to pay: there are no unpaid orders.');
+    const method = body.reader ? 'card' : body.method;
+    const known = CHECKOUT_METHODS.find(([id]) => id === method);
+    if (!known) throw bad('Unknown payment method');
+    db.payments ||= [];
+    const p = {id: nextId(), status: 'pending', message: null, amount: orders.reduce((sum, o) => sum + o.total, 0), currency: orders[0].currency,
+      provider: method === 'cash' ? 'cash' : method.split(':')[0], reader: body.reader || null, method, receipt_token: token(), started: Date.now(),
+      qr: ['scan', 'phone'].includes(known[2]) ? `https://example.com/tableman-demo-payment/${method}` : null,
+      table_number: table, order_id: order, order_ids: orders.map(o => o.id)};
+    db.payments.push(p);
+    return paymentView(p);
+  }],
+  ['GET', /^\/terminal-payments\/(\d+)$/, m => paymentView(findPayment(Number(m[1])))],
+  ['POST', /^\/terminal-payments\/(\d+)\/cancel$/, m => {
+    const p = findPayment(Number(m[1]));
+    if (p.status === 'pending') Object.assign(p, {status: 'cancelled', message: 'Cancelled.'});
+    return paymentView(p);
+  }],
+  ['POST', /^\/terminal-payments\/(\d+)\/cash$/, (m, body) => {
+    const p = findPayment(Number(m[1]));
+    if (!trimmed(body.password)) throw bad('Wrong password.');
+    if (p.status === 'pending') payDemo(p);
+    return paymentView(p);
+  }],
+  ['POST', /^\/terminal-payments\/(\d+)\/simulate$/, m => { const p = findPayment(Number(m[1])); if (p.status === 'pending') payDemo(p); return paymentView(p); }],
+  ['POST', /^\/terminal-payments\/(\d+)\/print$/, () => { throw bad('Receipt printers work in TableMan on your own computer, not in this demo.'); }],
+  ['GET', /^\/receipts\/([^/]+)$/, m => {
+    const p = (db.payments || []).find(entry => entry.receipt_token === m[1]);
+    if (!p) throw missing('Receipt not found');
+    paymentView(p);
+    const paidAt = p.paid || p.started;
+    return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null},
+      table_number: p.table_number, order_id: p.order_id, lines: lines(db.orders.filter(o => p.order_ids.includes(o.id))),
+      amount: p.amount, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
+      paid_at: iso(paidAt), local_time: new Date(paidAt).toLocaleString()};
+  }],
   ['GET', /^\/backup$/, () => ({tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db})],
   ['POST', /^\/backup$/, (m, body) => {
     const backup = body.backup || {};

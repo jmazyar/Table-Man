@@ -1,10 +1,14 @@
 //! Serves the web app built into the program, with security headers on every response.
 
 use axum::{
-    http::{header, HeaderValue, StatusCode, Uri},
+    extract::State,
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
 use rust_embed::RustEmbed;
+use serde_json::{json, Map, Value};
+
+use crate::{db::RowExt, error::ApiError, menu, reservations, St};
 
 /// The built web app (web/dist). Release builds contain the files; debug builds read the folder.
 #[derive(RustEmbed)]
@@ -16,9 +20,13 @@ const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsa
     frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 /// A file of the web app, or the app itself for any other address (such as /r/<slug>), so the
-/// browser can handle the route.
-pub async fn static_files(uri: Uri) -> Response {
+/// browser can handle the route. A restaurant's guest page also gets its name, description and
+/// structured data in the page itself, for Google, other search engines and link previews.
+pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
+    if path == "robots.txt" || path == "sitemap.xml" {
+        return crawler_file(&st, &headers, path).await;
+    }
     let (name, file) = match Assets::get(path).filter(|_| !path.is_empty()) {
         Some(file) => (path, file),
         None => match Assets::get("index.html") {
@@ -27,9 +35,44 @@ pub async fn static_files(uri: Uri) -> Response {
         },
     };
     let content_type = mime_guess::from_path(name).first_or_octet_stream().to_string();
+    if name == "index.html" {
+        if let Some(slug) = guest_slug(path) {
+            match guest_head(&st, &headers, slug).await {
+                Ok(Some(head)) => {
+                    // The guest page's own description replaces TableMan's.
+                    let page = String::from_utf8_lossy(&file.data)
+                        .replacen(r#"<meta name="description" content="TableMan: menus, table orders, reservations and team tools for restaurants.">"#, "", 1)
+                        .replacen("<title>TableMan</title>", &head, 1);
+                    return ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache".to_string())], page).into_response();
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!("Guest page details for {slug}: {}", error.detail),
+            }
+        }
+    }
     // Built assets have a content hash in their name and never change.
     let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache.to_string())], file.data).into_response()
+}
+
+/// robots.txt and sitemap.xml, so search engines find every restaurant's guest page and leave the
+/// rest of the app alone.
+async fn crawler_file(st: &St, headers: &HeaderMap, path: &str) -> Response {
+    let base = origin(headers).unwrap_or_default();
+    if path == "robots.txt" {
+        let text = format!("User-agent: *\nAllow: /r/\nDisallow: /api/\nDisallow: /?\nSitemap: {base}/sitemap.xml\n");
+        return ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response();
+    }
+    let slugs: Vec<String> = match st.db.acquire().await {
+        Ok(mut c) => sqlx::query_scalar("SELECT slug FROM owners ORDER BY id").fetch_all(&mut *c).await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+    for slug in slugs.iter().filter(|s| guest_slug(&format!("r/{s}")).is_some()) {
+        xml.push_str(&format!("  <url><loc>{}</loc></url>\n", escape(&format!("{base}/r/{slug}"))));
+    }
+    xml.push_str("</urlset>\n");
+    ([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], xml).into_response()
 }
 
 pub async fn security_headers(mut response: Response) -> Response {
@@ -44,4 +87,164 @@ pub async fn security_headers(mut response: Response) -> Response {
         headers.insert(name, HeaderValue::from_static(value));
     }
     response
+}
+
+/// The restaurant link name in a guest page address, `r/<slug>`.
+fn guest_slug(path: &str) -> Option<&str> {
+    let slug = path.strip_prefix("r/")?.trim_end_matches('/');
+    (!slug.is_empty() && slug.len() <= 80 && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then_some(slug)
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+/// The address the visitor used, such as https://order.your-restaurant.com, so links in the
+/// page work for search engines and link previews.
+pub(crate) fn origin(headers: &HeaderMap) -> Option<String> {
+    let host = headers.get(header::HOST)?.to_str().ok()?;
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c)) {
+        return None;
+    }
+    let scheme = match headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) {
+        Some("https") => "https",
+        _ => "http",
+    };
+    Some(format!("{scheme}://{host}"))
+}
+
+fn price(cents: i64) -> String {
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
+const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/// Drops empty values, which structured data checkers report as errors.
+fn compact(object: Value) -> Value {
+    match object {
+        Value::Object(map) => Value::Object(
+            map.into_iter().filter(|(_, v)| !(v.is_null() || v.as_str() == Some("") || v.as_array().is_some_and(Vec::is_empty))).map(|(k, v)| (k, compact(v))).collect(),
+        ),
+        Value::Array(list) => Value::Array(list.into_iter().map(compact).collect()),
+        other => other,
+    }
+}
+
+/// Title, description, link preview tags and schema.org Restaurant data for a guest page.
+async fn guest_head(st: &St, headers: &HeaderMap, slug: &str) -> Result<Option<String>, ApiError> {
+    let Some(base) = origin(headers) else { return Ok(None) };
+    let mut c = st.db.acquire().await?;
+    let row = sqlx::query(
+        "SELECT id,name,hero_message,address,phone,cuisine,country_code,currency,ordering_enabled,reservations_enabled,hero_image_hash,google_verification \
+         FROM owners WHERE slug=$1",
+    )
+    .bind(slug)
+    .fetch_optional(&mut *c)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let id = row.int("id")?;
+    let name = row.text("name")?;
+    let description = row.text("hero_message")?;
+    let currency = row.text("currency")?;
+    let page = format!("{base}/r/{slug}");
+    let image = row.text_opt("hero_image_hash")?.map(|hash| format!("{base}/api/public/{slug}/hero?v={hash}"));
+
+    let mut sections: Vec<(String, Vec<Value>)> = Vec::new();
+    for item in menu::items(&mut c, id, slug).await?.into_iter().filter(|i| i["available"] == true) {
+        let category = item["category"].as_str().filter(|c| !c.is_empty()).unwrap_or("Menu").to_string();
+        let entry = json!({
+            "@type": "MenuItem",
+            "name": item["name"],
+            "description": item["description"],
+            "image": item["photo_url"].as_str().map(|url| format!("{base}{url}")),
+            "offers": {"@type": "Offer", "price": price(item["price"].as_i64().unwrap_or(0)), "priceCurrency": currency},
+        });
+        match sections.iter_mut().find(|(name, _)| *name == category) {
+            Some((_, items)) => items.push(entry),
+            None => sections.push((category, vec![entry])),
+        }
+    }
+    let hours: Vec<Value> = reservations::opening_hours(&mut c, id)
+        .await?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|h| {
+            let day = DAYS.get(usize::try_from(h["weekday"].as_i64()? - 1).ok()?)?;
+            Some(json!({"@type": "OpeningHoursSpecification", "dayOfWeek": format!("https://schema.org/{day}"), "opens": h["opens"], "closes": h["closes"]}))
+        })
+        .collect();
+    drop(c);
+
+    let booking = row.flag("reservations_enabled")?;
+    let ordering = row.flag("ordering_enabled")?;
+    let mut actions = Vec::new();
+    if booking {
+        actions.push(json!({"@type": "ReserveAction", "target": {"@type": "EntryPoint", "urlTemplate": format!("{page}#book")}}));
+    }
+    if ordering {
+        actions.push(json!({"@type": "OrderAction", "target": {"@type": "EntryPoint", "urlTemplate": page}}));
+    }
+    let mut data = Map::new();
+    data.insert("@context".into(), json!("https://schema.org"));
+    data.insert("@type".into(), json!("Restaurant"));
+    data.insert("name".into(), json!(name));
+    data.insert("url".into(), json!(page));
+    data.insert("description".into(), json!(description));
+    data.insert("image".into(), json!(image));
+    data.insert("telephone".into(), json!(row.text_opt("phone")?));
+    data.insert("servesCuisine".into(), json!(row.text_opt("cuisine")?));
+    if let Some(address) = row.text_opt("address")? {
+        data.insert("address".into(), json!({"@type": "PostalAddress", "streetAddress": address, "addressCountry": row.text_opt("country_code")?}));
+    }
+    data.insert("acceptsReservations".into(), if booking { json!(format!("{page}#book")) } else { json!(false) });
+    data.insert("currenciesAccepted".into(), json!(currency));
+    data.insert(
+        "hasMenu".into(),
+        json!({
+            "@type": "Menu",
+            "url": page,
+            "hasMenuSection": sections.into_iter().map(|(name, items)| json!({"@type": "MenuSection", "name": name, "hasMenuItem": items})).collect::<Vec<_>>(),
+        }),
+    );
+    data.insert("openingHoursSpecification".into(), json!(hours));
+    data.insert("potentialAction".into(), json!(actions));
+    // "<" is escaped so the data cannot end the script element early.
+    let structured = serde_json::to_string(&compact(Value::Object(data))).unwrap_or_default().replace('<', "\\u003c");
+
+    let title = escape(&format!("{name} · Menu{}{}", if ordering { ", order" } else { "" }, if booking { ", book a table" } else { "" }));
+    let summary = escape(&description);
+    let mut head = format!(
+        "<title>{title}</title>\n    <meta name=\"description\" content=\"{summary}\">\n    <link rel=\"canonical\" href=\"{url}\">\n    \
+         <meta property=\"og:type\" content=\"restaurant\">\n    <meta property=\"og:title\" content=\"{title}\">\n    \
+         <meta property=\"og:description\" content=\"{summary}\">\n    <meta property=\"og:url\" content=\"{url}\">\n",
+        url = escape(&page),
+    );
+    if let Some(image) = image {
+        head.push_str(&format!("    <meta property=\"og:image\" content=\"{}\">\n", escape(&image)));
+    }
+    // Google Search Console checks that this page belongs to the owner.
+    if let Some(code) = row.text_opt("google_verification")? {
+        head.push_str(&format!("    <meta name=\"google-site-verification\" content=\"{}\">\n", escape(&code)));
+    }
+    head.push_str(&format!("    <script type=\"application/ld+json\">{structured}</script>"));
+    Ok(Some(head))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guest_pages_and_values() {
+        assert_eq!(guest_slug("r/la-piazza"), Some("la-piazza"));
+        assert_eq!(guest_slug("r/la-piazza/"), Some("la-piazza"));
+        assert_eq!(guest_slug("r/../secret"), None);
+        assert_eq!(guest_slug("assets/app.js"), None);
+        assert_eq!(price(1250), "12.50");
+        assert_eq!(price(5), "0.05");
+        assert_eq!(escape("Tom & Jerry's <b>\""), "Tom &amp; Jerry&#39;s &lt;b&gt;&quot;");
+        let compacted = compact(json!({"a": null, "b": "", "c": [], "d": {"e": null, "f": 1}}));
+        assert_eq!(compacted, json!({"d": {"f": 1}}));
+    }
 }

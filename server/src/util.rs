@@ -55,7 +55,10 @@ pub fn sha256_hex(value: &[u8]) -> String {
 // ---------------------------------------------------------------------------------------------
 // Input rules
 
-pub const CURRENCIES: [&str; 10] = ["EUR", "USD", "GBP", "CHF", "CNY", "CAD", "AUD", "INR", "HKD", "SGD"];
+/// The currencies a restaurant can use. All have two decimals (hundredths), as amounts are stored.
+pub const CURRENCIES: [&str; 19] = [
+    "EUR", "USD", "GBP", "CHF", "CNY", "CAD", "AUD", "INR", "HKD", "SGD", "BRL", "MXN", "ARS", "COP", "PEN", "NGN", "GHS", "ZAR", "KES",
+];
 
 /// Text length as browsers and the previous server counted it (UTF-16 code units).
 pub fn len16(value: &str) -> usize {

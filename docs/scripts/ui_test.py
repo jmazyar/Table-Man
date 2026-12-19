@@ -86,7 +86,7 @@ with sync_playwright() as p:
     guest.screenshot(path=f"{OUT}/guest-booking-mobile.png", full_page=True)
 
     # Owner: kitchen, floor, reservations, reports, every tab
-    for tab in ["floor", "kitchen", "orders", "reservations", "manage", "service", "menu", "tables", "reports", "design", "settings", "staff", "backup", "account"]:
+    for tab in ["floor", "kitchen", "orders", "reservations", "manage", "service", "menu", "tables", "reports", "design", "settings", "staff", "backup", "account", "checkout", "google", "payments"]:
         page.goto(f"{BASE}/?owner=1#{tab}"); page.reload(); page.wait_for_timeout(900)
         if tab in ("floor", "kitchen", "reservations", "manage", "reports", "staff"):
             page.screenshot(path=f"{OUT}/tab-{tab}.png", full_page=True)
@@ -137,6 +137,26 @@ with sync_playwright() as p:
     ks = ctx.new_page(); watch(ks, "kitchen-screen")
     ks.goto(f"{BASE}/?kitchen=1"); ks.wait_for_timeout(1200)
     ks.screenshot(path=f"{OUT}/kitchen-screen.png")
+
+    # Checkout screen: a guest pays table 3 in cash, staff confirm, the receipt shows; staff leave with their password
+    co = ctx.new_page(); watch(co, "checkout")
+    co.goto(f"{BASE}/?checkout=1")
+    expect(co.get_by_role("heading", name="Find your bill")).to_be_visible()
+    co.get_by_role("button", name=re.compile("^Table 3")).click()
+    expect(co.get_by_role("heading", name="Table 3")).to_be_visible()
+    co.screenshot(path=f"{OUT}/checkout-review.png")
+    co.get_by_role("button", name="Choose how to pay").click()
+    co.get_by_role("button", name=re.compile("^Cash")).click()
+    co.get_by_role("button", name="Staff: cash received").click()
+    co.get_by_label("Password").fill("ui-password-1")
+    co.get_by_role("button", name="Confirm").click()
+    expect(co.get_by_role("heading", name="Paid. Thank you!")).to_be_visible()
+    expect(co.get_by_label("Receipt", exact=True)).to_be_visible()
+    co.screenshot(path=f"{OUT}/checkout-paid.png")
+    co.get_by_role("button", name="Staff", exact=True).click()
+    co.get_by_label("Password").fill("ui-password-1")
+    co.get_by_role("button", name="Leave").click()
+    expect(co.get_by_role("heading", name="Garden Table")).to_be_visible()
 
     page.goto(f"{BASE}/"); page.wait_for_timeout(500); page.screenshot(path=f"{OUT}/landing.png")
     print("staff tabs:", [re.sub(r"\d+$", "", t).strip() for t in tabs])

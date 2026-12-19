@@ -8,6 +8,7 @@
 mod auth;
 mod autobackup;
 mod backup;
+mod checkout;
 mod config;
 mod countries;
 mod db;
@@ -233,6 +234,7 @@ fn api() -> Router<St> {
         .merge(backup::routes())
         .merge(payments::routes())
         .merge(terminals::routes())
+        .merge(checkout::routes())
         .merge(public::routes())
         .fallback(|| async { error::not_found("Not found") })
 }

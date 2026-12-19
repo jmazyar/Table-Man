@@ -5,32 +5,69 @@ import {useAction, useResource} from '../lib/hooks';
 
 const link = (href, text) => <a href={href} target="_blank" rel="noreferrer">{text}</a>;
 
-/** The restaurant's own Stripe and SumUp accounts: online payment, and card readers at the table. */
+const NAMES = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};
+
+/** Regional providers that only need their keys: how to get them, and the fields to fill in. */
+const REGIONAL = {
+  razorpay: {
+    about: 'Online payment in India: UPI (Google Pay, PhonePe, Paytm), cards, net banking and wallets, in rupees.',
+    steps: [<>Create a Razorpay account at {link('https://dashboard.razorpay.com/signup', 'razorpay.com')}, or sign in.</>,
+      <>Under <strong>Account &amp; Settings → API Keys</strong>, generate a key. Start in <strong>Test mode</strong> (rzp_test_…).</>,
+      <>Copy the <strong>key ID</strong> and the <strong>key secret</strong>.</>],
+    fields: [['client_id', 'Key ID', 'rzp_live_… or rzp_test_…', false], ['secret_key', 'Key secret', '', true]],
+  },
+  mercadopago: {
+    about: 'Online payment in Latin America (Brazil, Mexico, Argentina, Colombia, Peru): cards, Pix, Mercado Pago accounts and local methods.',
+    steps: [<>Sign in at {link('https://www.mercadopago.com/developers/panel/app', 'Mercado Pago Developers')} and create an application for <strong>Checkout Pro</strong>.</>,
+      <>Under <strong>Credentials</strong>, copy the <strong>access token</strong>. Test credentials start with TEST-, production ones with APP_USR-.</>],
+    fields: [['secret_key', 'Access token', 'APP_USR-… or TEST-…', true]],
+  },
+  paystack: {
+    about: 'Online payment in Nigeria, Ghana, South Africa and Kenya: cards, bank transfers, USSD and mobile money.',
+    steps: [<>Create a Paystack account at {link('https://dashboard.paystack.com/#/signup', 'paystack.com')}, or sign in.</>,
+      <>Under <strong>Settings → API Keys &amp; Webhooks</strong>, copy the <strong>secret key</strong>. Start with the test key (sk_test_…).</>,
+      <>Paystack emails its receipts for these payments to the restaurant's email address.</>],
+    fields: [['secret_key', 'Secret key', 'sk_live_… or sk_test_…', true]],
+  },
+};
+
+/** The restaurant's own payment accounts: online payment (Stripe, Mollie or PayPal), and card readers (Stripe, SumUp). */
 export default function Payments() {
   const {data, error, setData} = useResource('/payments');
   const readers = useResource('/terminals');
   const stripe = data?.providers.find(p => p.provider === 'stripe');
   const sumup = data?.providers.find(p => p.provider === 'sumup');
-  const connected = data?.providers.filter(p => p.connected) || [];
+  const mollie = data?.providers.find(p => p.provider === 'mollie');
+  const paypal = data?.providers.find(p => p.provider === 'paypal');
+  const withReaders = data?.providers.filter(p => p.connected && ['stripe', 'sumup'].includes(p.provider)) || [];
+  const online = data?.providers.find(p => p.online_enabled);
 
   return <section>
     <p className="eyebrow">PAYMENTS</p><h2>Payments</h2>
-    <p>Connect your own payment account. The money goes straight to it; TableMan never sees card details.</p>
+    <p>Connect your own payment account. The money goes straight to it; TableMan never sees card details.
+      Guests pay online with one account at a time{online ? <>: now <strong>{NAMES[online.provider]}</strong></> : ''}. The checkout screen (More → Checkout screen) uses all of them.</p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading…</p>}
     {stripe && <Stripe account={stripe} setData={setData} reloadReaders={readers.reload}/>}
+    {mollie && <Mollie account={mollie} setData={setData}/>}
+    {paypal && <PayPal account={paypal} setData={setData}/>}
+    {Object.keys(REGIONAL).map(id => {
+      const account = data?.providers.find(p => p.provider === id);
+      return account && <Regional key={id} account={account} setData={setData}/>;
+    })}
     {sumup && <SumUp account={sumup} setData={setData} reloadReaders={readers.reload}/>}
-    {connected.length > 0 && <Readers readers={readers} connected={connected}/>}
+    {withReaders.length > 0 && <Readers readers={readers} connected={withReaders}/>}
   </section>;
 }
 
 function Disconnect({provider, name, setData, reloadReaders, action}) {
   async function disconnect() {
-    if (!await ask(`Disconnect ${name}? Its card readers${provider === 'stripe' ? ' and online payment' : ''} stop working in TableMan. Payments already made stay in your ${name} account.`, {action: 'Disconnect', danger: true})) return;
+    const what = {stripe: 'Online payment and its card readers stop', sumup: 'Its card readers stop'}[provider] || 'Online payment with it stops';
+    if (!await ask(`Disconnect ${name}? ${what} working in TableMan. Payments already made stay in your ${name} account.`, {action: 'Disconnect', danger: true})) return;
     action.run(async () => {
       await api(`/payments/${provider}`, send('DELETE'));
       setData(await api('/payments'));
-      reloadReaders();
+      reloadReaders?.();
     }, `${name} is disconnected.`);
   }
   return <button type="button" className="delete-button" onClick={disconnect} disabled={action.busy}>Disconnect</button>;
@@ -48,17 +85,12 @@ function Stripe({account, setData, reloadReaders}) {
       reloadReaders();
     }, 'Stripe is connected. Guests can now choose "Pay online now" when they order.');
   }
-  function setOnline(online_enabled) {
-    action.run(async () => setData(await api('/payments/stripe', send('PUT', {online_enabled}))),
-      online_enabled ? 'Guests can pay online again.' : 'Online payment is off. Guests pay in person.');
-  }
   return <div className="card settings">
     <h3>Stripe</h3>
     <p>Online payment when guests order: card, Apple Pay, Google Pay, and local methods such as WeChat Pay, Alipay, iDEAL, Bancontact, BLIK or Klarna. Also Stripe's card readers (Stripe Reader S700, BBPOS WisePOS E) at the table.</p>
     {account.connected ? <>
-      <p><strong>Connected{account.account_name ? ` to ${account.account_name}` : ''}</strong> · key {account.key_hint}{account.test_mode ? ' · test mode (no real money)' : ''}</p>
-      <label className="delivery-toggle"><input type="checkbox" checked={account.online_enabled} disabled={action.busy}
-        onChange={event => setOnline(event.target.checked)}/> Guests can pay online when they order</label>
+      <Connected account={account}/>
+      <OnlineSwitch account={account} setData={setData} action={action}/>
       <p role="status">{action.message}</p>
       <Disconnect provider="stripe" name="Stripe" setData={setData} reloadReaders={reloadReaders} action={action}/>
     </> : <form onSubmit={connect}>
@@ -70,6 +102,118 @@ function Stripe({account, setData, reloadReaders}) {
       <label>Secret key<input name="secret_key" type="password" required autoComplete="off" placeholder="sk_live_… or sk_test_…"/></label>
       <p role="alert">{action.message}</p>
       <button disabled={action.busy}>{action.busy ? 'Checking…' : 'Connect Stripe'}</button>
+    </form>}
+  </div>;
+}
+
+/** The switch for online payment with one provider; turning it on turns the others off. */
+function OnlineSwitch({account, setData, action}) {
+  const name = NAMES[account.provider];
+  function setOnline(online_enabled) {
+    action.run(async () => setData(await api(`/payments/${account.provider}`, send('PUT', {online_enabled}))),
+      online_enabled ? `Guests now pay online with ${name}.` : 'Online payment is off. Guests pay in person.');
+  }
+  return <label className="delivery-toggle"><input type="checkbox" checked={account.online_enabled} disabled={action.busy}
+    onChange={event => setOnline(event.target.checked)}/> Guests pay online with {name} when they order</label>;
+}
+
+function Connected({account, children}) {
+  return <p><strong>Connected{account.account_name ? ` to ${account.account_name}` : ''}</strong>
+    {children} · key {account.key_hint}{account.test_mode ? ' · test mode (no real money)' : ''}</p>;
+}
+
+function Mollie({account, setData}) {
+  const action = useAction();
+  function connect(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const {secret_key} = Object.fromEntries(new FormData(form));
+    action.run(async () => {
+      setData(await api('/payments/mollie', send('PUT', {secret_key, online_enabled: true})));
+      form.reset();
+    }, 'Mollie is connected. Guests can now choose "Pay online now" when they order.');
+  }
+  return <div className="card settings">
+    <h3>Mollie</h3>
+    <p>Online payment, popular in Europe: cards, Apple Pay, iDEAL, Bancontact, TWINT, Klarna, EPS, PayPal and more, as turned on in your Mollie dashboard.</p>
+    {account.connected ? <>
+      <Connected account={account}/>
+      <OnlineSwitch account={account} setData={setData} action={action}/>
+      <p role="status">{action.message}</p>
+      <Disconnect provider="mollie" name="Mollie" setData={setData} action={action}/>
+    </> : <form onSubmit={connect}>
+      <ol>
+        <li>Create a Mollie account at {link('https://my.mollie.com/dashboard/signup', 'mollie.com')}, or sign in.</li>
+        <li>Under <strong>Settings → Payment methods</strong>, turn on the methods your guests use.</li>
+        <li>Under <strong>Developers → API keys</strong>, copy the API key. Start with the test key (test_…).</li>
+      </ol>
+      <label>API key<input name="secret_key" type="password" required autoComplete="off" placeholder="live_… or test_…"/></label>
+      <p role="alert">{action.message}</p>
+      <button disabled={action.busy}>{action.busy ? 'Checking…' : 'Connect Mollie'}</button>
+    </form>}
+  </div>;
+}
+
+function PayPal({account, setData}) {
+  const action = useAction();
+  function connect(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const {client_id, secret_key} = Object.fromEntries(new FormData(form));
+    action.run(async () => {
+      setData(await api('/payments/paypal', send('PUT', {client_id, secret_key, online_enabled: true})));
+      form.reset();
+    }, 'PayPal is connected. Guests can now choose "Pay online now" when they order.');
+  }
+  return <div className="card settings">
+    <h3>PayPal</h3>
+    <p>Online payment with a PayPal account, or a card on PayPal's page, in most countries.</p>
+    {account.connected ? <>
+      <Connected account={account}> · app {account.merchant_code}</Connected>
+      <OnlineSwitch account={account} setData={setData} action={action}/>
+      <p role="status">{action.message}</p>
+      <Disconnect provider="paypal" name="PayPal" setData={setData} action={action}/>
+    </> : <form onSubmit={connect}>
+      <ol>
+        <li>Sign in with your PayPal business account at {link('https://developer.paypal.com/dashboard/applications', 'developer.paypal.com')}.</li>
+        <li>Under <strong>Apps &amp; Credentials</strong>, create an app (choose <strong>Sandbox</strong> to test, <strong>Live</strong> for real payments).</li>
+        <li>Copy its <strong>client ID</strong> and <strong>secret</strong>. TableMan finds out whether they are for the sandbox.</li>
+      </ol>
+      <label>Client ID<input name="client_id" required autoComplete="off"/></label>
+      <label>Secret<input name="secret_key" type="password" required autoComplete="off"/></label>
+      <p role="alert">{action.message}</p>
+      <button disabled={action.busy}>{action.busy ? 'Checking…' : 'Connect PayPal'}</button>
+    </form>}
+  </div>;
+}
+
+function Regional({account, setData}) {
+  const action = useAction();
+  const name = NAMES[account.provider];
+  const {about, steps, fields} = REGIONAL[account.provider];
+  function connect(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    action.run(async () => {
+      setData(await api(`/payments/${account.provider}`, send('PUT', {...values, online_enabled: true})));
+      form.reset();
+    }, `${name} is connected. Guests can now choose "Pay online now" when they order.`);
+  }
+  return <div className="card settings">
+    <h3>{name}</h3>
+    <p>{about}</p>
+    {account.connected ? <>
+      <Connected account={account}>{account.merchant_code ? ` · key ID ${account.merchant_code}` : ''}</Connected>
+      <OnlineSwitch account={account} setData={setData} action={action}/>
+      <p role="status">{action.message}</p>
+      <Disconnect provider={account.provider} name={name} setData={setData} action={action}/>
+    </> : <form onSubmit={connect}>
+      <ol>{steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
+      {fields.map(([field, label, placeholder, secret]) => <label key={field}>{label}
+        <input name={field} type={secret ? 'password' : 'text'} required autoComplete="off" placeholder={placeholder}/></label>)}
+      <p role="alert">{action.message}</p>
+      <button disabled={action.busy}>{action.busy ? 'Checking…' : `Connect ${name}`}</button>
     </form>}
   </div>;
 }
@@ -132,7 +276,7 @@ function Readers({readers, connected}) {
       <h3>Pair a reader</h3>
       <p><strong>SumUp Solo:</strong> on the reader, open Connections → API → Connect and enter the code it shows. <strong>Stripe:</strong> enter the registration code the reader shows (Stripe needs a location under Terminal → Locations first); in test mode, <code>simulated-wpe</code> adds a simulated reader.</p>
       <label>Account<select name="provider" defaultValue={connected[0].provider}>
-        {connected.map(p => <option key={p.provider} value={p.provider}>{p.provider === 'stripe' ? 'Stripe' : 'SumUp'}</option>)}
+        {connected.map(p => <option key={p.provider} value={p.provider}>{NAMES[p.provider]}</option>)}
       </select></label>
       <label>Code<input name="code" required autoComplete="off"/></label>
       <label>Name<input name="label" placeholder="Counter" maxLength={60}/></label>

@@ -1,3 +1,6 @@
+//! Bill payments: a table's bill or one order, paid on a card reader, with a code the guest scans
+//! (WeChat Pay, PayNow, or a payment page on the phone; checkout.rs lists the methods), or in cash.
+//!
 //! Card terminals: Stripe Terminal smart readers and SumUp Solo, driven from the server. Staff
 //! charge a table's bill or one order on a reader; the guest taps, inserts or swipes the card on
 //! the reader; TableMan asks the provider for the result and marks the orders paid by card.
@@ -11,6 +14,7 @@ use std::time::Duration;
 
 use axum::{
     extract::State,
+    http::HeaderMap,
     routing::{get, post},
     Json, Router,
 };
@@ -22,7 +26,8 @@ use crate::{
     auth::{AuthUser, Role},
     db::*,
     error::*,
-    payments::{stripe, sumup},
+    checkout::{self, Kind},
+    payments::{self, mollie, paypal, razorpay, stripe, sumup, Account, PayState},
     util::*,
     St,
 };
@@ -40,28 +45,13 @@ pub fn routes() -> Router<St> {
         .route("/terminal-payments/{id}", get(status))
         .route("/terminal-payments/{id}/cancel", post(cancel))
         .route("/terminal-payments/{id}/simulate", post(simulate))
-}
-
-struct Account {
-    provider: String,
-    secret: String,
-    merchant: String,
-}
-
-impl Account {
-    fn test_mode(&self) -> bool {
-        self.secret.contains("_test_")
-    }
+        .route("/terminal-payments/{id}/cash", post(confirm_cash))
 }
 
 async fn accounts(st: &St, owner: i64) -> Result<Vec<Account>, ApiError> {
     let mut c = st.db.acquire().await?;
-    let rows = sqlx::query("SELECT provider,secret,merchant_code FROM payment_accounts WHERE owner_id=$1 ORDER BY provider").bind(owner).fetch_all(&mut *c).await?;
-    rows.iter()
-        .map(|row| -> Result<Account, ApiError> {
-            Ok(Account { provider: row.text("provider")?, secret: row.text("secret")?, merchant: row.text_opt("merchant_code")?.unwrap_or_default() })
-        })
-        .collect()
+    let rows = sqlx::query("SELECT provider,secret,merchant_code,test_mode FROM payment_accounts WHERE owner_id=$1 ORDER BY provider").bind(owner).fetch_all(&mut *c).await?;
+    rows.iter().map(Account::from_row).collect()
 }
 
 async fn account(st: &St, owner: i64, provider: &str) -> Result<Account, ApiError> {
@@ -91,7 +81,7 @@ async fn readers(State(st): State<St>, user: AuthUser) -> ApiResult {
 }
 
 async fn account_readers(account: &Account) -> Result<Vec<Value>, ApiError> {
-    let test_mode = account.test_mode();
+    let test_mode = account.test_mode;
     let mut list = Vec::new();
     match account.provider.as_str() {
         "stripe" => {
@@ -109,7 +99,7 @@ async fn account_readers(account: &Account) -> Result<Vec<Value>, ApiError> {
             }
         }
         "sumup" => {
-            let body = sumup::call(&account.secret, Method::GET, &format!("/v0.1/merchants/{}/readers", account.merchant), None).await?.unwrap_or(Value::Null);
+            let body = sumup::call(&account.secret, Method::GET, &format!("/v0.1/merchants/{}/readers", account.client_id), None).await?.unwrap_or(Value::Null);
             // A list, or a list under "items".
             let items = body.as_array().or_else(|| body["items"].as_array()).cloned().unwrap_or_default();
             for reader in items.iter().filter(|r| r["status"] == "paired") {
@@ -153,7 +143,7 @@ async fn pair(State(st): State<St>, user: AuthUser, Body(body): Body<Pairing>) -
             stripe::call(&account.secret, "/v1/terminal/readers", Some(&form[..])).await.map_err(|e| bad(e.detail))?;
         }
         "sumup" => {
-            let path = format!("/v0.1/merchants/{}/readers", account.merchant);
+            let path = format!("/v0.1/merchants/{}/readers", account.client_id);
             let paired = sumup::call(&account.secret, Method::POST, &path, Some(json!({"pairing_code": code.to_ascii_uppercase(), "name": label}))).await.map_err(|e| bad(e.detail))?;
             if paired.is_none() {
                 return Err(bad("SumUp found no reader waiting with this code. Codes expire after five minutes: show a new one on the reader."));
@@ -166,26 +156,77 @@ async fn pair(State(st): State<St>, user: AuthUser, Body(body): Body<Pairing>) -
 
 #[derive(Deserialize)]
 struct Charge {
+    /// A card reader, "<provider>:<reader id>".
     reader: Option<String>,
+    /// Or a method of checkout.rs other than "card": "cash" or one with a code to scan.
+    method: Option<String>,
+    /// For a payment page on the guest's phone: this server's address as other devices reach it,
+    /// such as http://192.168.1.20:8080, for the receipt page the guest comes back to.
+    receipt_base: Option<String>,
     #[serde(default, deserialize_with = "de::int")]
     table_number: Option<i64>,
     #[serde(default, deserialize_with = "de::int")]
     order_id: Option<i64>,
 }
 
-/// Starts a payment on a reader for a table's open bill or for one unpaid order.
-async fn charge(State(st): State<St>, user: AuthUser, Body(body): Body<Charge>) -> ApiResult {
+/// How a bill payment is made.
+enum Way {
+    Reader { reader: String, reader_id: String },
+    Code(&'static checkout::Method),
+    Cash,
+}
+
+/// Where a guest who paid on the phone comes back to: the payment's receipt page, at the public
+/// address when the restaurant is online, so it also works on mobile data.
+fn receipt_url(headers: &HeaderMap, base: &Option<String>, token: &str) -> Result<String, ApiError> {
+    let given = trim_to_none(base).filter(|b| (b.starts_with("http://") || b.starts_with("https://")) && b.len() < 300 && url::Url::parse(b).is_ok());
+    let origin = crate::tunnel::address().or(given).or_else(|| crate::web::origin(headers)).ok_or_else(invalid)?;
+    Ok(format!("{}/?receipt={token}", origin.trim_end_matches('/')))
+}
+
+/// Starts paying a table's open bill or one unpaid order: on a card reader, with a code the
+/// guest scans, or in cash.
+async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(body): Body<Charge>) -> ApiResult {
     let owner = user.restaurant_id;
-    let reader = required(&body.reader, 120)?;
-    let (provider, reader_id) = reader.split_once(':').ok_or_else(invalid)?;
-    let reader_id = safe_id(reader_id)?.to_string();
-    let account = account(&st, owner, provider).await?;
+    let way = match (trim_to_none(&body.reader), trim_to_none(&body.method)) {
+        (Some(reader), _) => {
+            let (_, reader_id) = reader.split_once(':').ok_or_else(invalid)?;
+            let reader_id = safe_id(reader_id)?.to_string();
+            Way::Reader { reader, reader_id }
+        }
+        (None, Some(method)) if method == "cash" => Way::Cash,
+        (None, Some(method)) => match checkout::method(&method) {
+            Some(m) if matches!(m.kind, Kind::Scan | Kind::Phone) => Way::Code(m),
+            Some(_) => return Err(bad("Choose a card reader.")),
+            None => return Err(bad("Unknown payment method")),
+        },
+        _ => return Err(invalid()),
+    };
+    let provider = match &way {
+        Way::Reader { reader, .. } => reader.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_default(),
+        Way::Code(m) => m.id.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_default(),
+        Way::Cash => "cash".to_string(),
+    };
+    let account = match &way {
+        Way::Cash => None,
+        _ => Some(account(&st, owner, &provider).await?),
+    };
+    let (method_id, reader_column) = match &way {
+        Way::Reader { reader, .. } => ("card", Some(reader.clone())),
+        Way::Code(m) => (m.id, None),
+        Way::Cash => ("cash", None),
+    };
+    let token = random_token(18);
+    let back = match &way {
+        Way::Code(_) => receipt_url(&headers, &body.receipt_base, &token)?,
+        _ => String::new(),
+    };
 
     // What is owed now: these orders are the ones the payment covers.
-    let (ids, amount, currency, title, payment) = {
+    let (ids, amount, currency, title, email, payment) = {
         let _guard = st.lock.lock().await;
         let mut c = st.db.acquire().await?;
-        let mut sql = Sql::new("SELECT o.id,o.total,o.currency,r.name FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
+        let mut sql = Sql::new("SELECT o.id,o.total,o.currency,r.name,r.email FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
         sql.arg(owner).push(" AND o.payment_status='unpaid' AND o.status NOT IN ('cancelled','awaiting_payment')");
         let title = match (body.table_number, body.order_id) {
             (Some(table), None) => {
@@ -212,42 +253,100 @@ async fn charge(State(st): State<St>, user: AuthUser, Body(body): Body<Charge>) 
             amount += row.int("total")?;
             ids.push(row.int("id")?);
         }
-        let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM payments WHERE owner_id=$1 AND kind='terminal' AND reader=$2 AND status='pending' AND created_at > $3")
-            .bind(owner)
-            .bind(reader.as_str())
-            .bind(now_ms() - 2 * 60 * 1000)
-            .fetch_one(&mut *c)
-            .await?;
-        if open > 0 {
-            return Err(conflict("This reader is already taking a payment. Finish or cancel it first."));
+        if let Some(reader) = &reader_column {
+            let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM payments WHERE owner_id=$1 AND kind='terminal' AND reader=$2 AND status='pending' AND created_at > $3")
+                .bind(owner)
+                .bind(reader.as_str())
+                .bind(now_ms() - 2 * 60 * 1000)
+                .fetch_one(&mut *c)
+                .await?;
+            if open > 0 {
+                return Err(conflict("This reader is already taking a payment. Finish or cancel it first."));
+            }
         }
         let now = now_ms();
-        let mut sql = Sql::new("INSERT INTO payments (owner_id,order_id,table_number,order_ids,kind,provider,reference,reader,amount,currency,created_at,updated_at) VALUES (");
+        let reference = if matches!(way, Way::Cash) { "cash" } else { "" };
+        let mut sql = Sql::new("INSERT INTO payments (owner_id,order_id,table_number,order_ids,kind,provider,reference,reader,method,receipt_token,amount,currency,created_at,updated_at) VALUES (");
         sql.arg(owner).push(",").arg(body.order_id).push(",").arg(body.table_number).push(",").arg(json!(ids).to_string());
-        sql.push(",'terminal',").arg(provider).push(",'',").arg(reader.as_str()).push(",").arg(amount).push(",").arg(currency.as_str());
+        sql.push(",'terminal',").arg(provider.as_str()).push(",").arg(reference).push(",").arg(reader_column.clone()).push(",").arg(method_id);
+        sql.push(",").arg(token.as_str()).push(",").arg(amount).push(",").arg(currency.as_str());
         sql.push(",").arg(now).push(",").arg(now).push(") RETURNING id");
         let payment = sql.query().fetch_one(&mut *c).await?.int("id")?;
         let title = format!("{title} · {}", rows[0].text("name")?);
-        (ids, amount, currency, title, payment)
+        (ids, amount, currency, title, rows[0].text("email")?, payment)
     };
 
     // The provider is called without holding the database or the lock.
-    let started = match provider {
-        "stripe" => start_stripe(&account, &reader_id, amount, &currency, &title, payment).await,
-        "sumup" => start_sumup(&account, &reader_id, amount, &currency, &title).await,
-        _ => Err(not_found("Unknown payment provider")),
+    let started: Result<(String, Option<String>), ApiError> = match (&way, &account) {
+        (Way::Cash, _) => {
+            tracing::info!("Cash payment {payment} waits for staff to confirm it");
+            return payment_view(&st, owner, payment).await;
+        }
+        (Way::Reader { reader_id, .. }, Some(account)) => match provider.as_str() {
+            "stripe" => start_stripe(account, reader_id, amount, &currency, &title, payment).await.map(|r| (r, None)),
+            "sumup" => start_sumup(account, reader_id, amount, &currency, &title).await.map(|r| (r, None)),
+            _ => Err(not_found("Unknown payment provider")),
+        },
+        (Way::Code(m), Some(account)) => start_code(account, m, amount, &currency, &title, &back, &email, payment).await.map(|(r, qr)| (r, Some(qr))),
+        _ => Err(internal("payment without account")),
     };
     let mut c = st.db.acquire().await?;
     match started {
-        Ok(reference) => {
-            sqlx::query("UPDATE payments SET reference=$1, updated_at=$2 WHERE id=$3").bind(reference).bind(now_ms()).bind(payment).execute(&mut *c).await?;
-            tracing::info!("Card reader payment {payment} started for {} orders", ids.len());
-            Ok(Json(json!({"id": payment, "status": "pending", "amount": amount, "currency": currency})))
+        Ok((reference, qr)) => {
+            let mut sql = Sql::new("UPDATE payments SET reference=");
+            sql.arg(reference).push(", qr=").arg(qr).push(", updated_at=").arg(now_ms()).push(" WHERE id=").arg(payment);
+            sql.query().execute(&mut *c).await?;
+            tracing::info!("Payment {payment} ({method_id}) started for {} orders", ids.len());
+            drop(c);
+            payment_view(&st, owner, payment).await
         }
         Err(error) => {
             sqlx::query("UPDATE payments SET status='failed', message=$1, updated_at=$2 WHERE id=$3").bind(error.detail.as_str()).bind(now_ms()).bind(payment).execute(&mut *c).await?;
             Err(error)
         }
+    }
+}
+
+/// Starts a payment with a code: WeChat Pay and PayNow codes come from Stripe for the guest's app
+/// to scan; the others are payment pages for the guest's phone. Returns (reference, code content).
+#[allow(clippy::too_many_arguments)]
+async fn start_code(account: &Account, method: &checkout::Method, amount: i64, currency: &str, title: &str, back: &str, email: &str, payment: i64) -> Result<(String, String), ApiError> {
+    let (provider, name) = method.id.split_once(':').ok_or_else(invalid)?;
+    match (provider, method.kind) {
+        ("stripe", Kind::Scan) => {
+            let mut form = vec![
+                ("amount", amount.to_string()),
+                ("currency", currency.to_lowercase()),
+                ("payment_method_types[0]", name.to_string()),
+                ("payment_method_data[type]", name.to_string()),
+                ("confirm", "true".to_string()),
+                ("description", title.to_string()),
+                ("metadata[tableman_payment]", payment.to_string()),
+            ];
+            if name == "wechat_pay" {
+                form.push(("payment_method_options[wechat_pay][client]", "web".to_string()));
+            }
+            let intent = stripe::call(&account.secret, "/v1/payment_intents", Some(&form[..])).await?;
+            let id = intent["id"].as_str().ok_or_else(|| internal("Stripe returned no payment id"))?.to_string();
+            let code = intent["next_action"][format!("{name}_display_qr_code")]["data"].as_str().map(str::to_string);
+            match code {
+                Some(code) => Ok((id, code)),
+                None => {
+                    let _ = stripe::call(&account.secret, &format!("/v1/payment_intents/{id}/cancel"), Some(NO_FORM)).await;
+                    Err(bad(format!("Stripe did not return a {} code. Check that {} is turned on in your Stripe dashboard.", method.label, method.label)))
+                }
+            }
+        }
+        ("stripe", _) => {
+            let page = stripe::page(&account.secret, amount, currency, title, back, Some(name), ("metadata[tableman_payment]", payment.to_string()))
+                .await
+                .map_err(|e| bad(format!("{} Check that {} is turned on in your Stripe dashboard.", e.detail, method.label)))?;
+            Ok((page.id, page.url))
+        }
+        ("mollie", _) => mollie::create_payment(&account.secret, amount, currency, title, back, Some(name), &format!("bill {payment}")).await,
+        ("paypal", _) => paypal::create_order(account, amount, currency, title, back, &format!("bill-{payment}")).await,
+        ("razorpay" | "mercadopago" | "paystack", _) => payments::page(account, amount, currency, title, back, email).await,
+        _ => Err(bad("Unknown payment method")),
     }
 }
 
@@ -273,7 +372,7 @@ async fn start_stripe(account: &Account, reader: &str, amount: i64, currency: &s
 
 /// A checkout on the SumUp reader. Returns the transaction id to look the result up by.
 async fn start_sumup(account: &Account, reader: &str, amount: i64, currency: &str, title: &str) -> Result<String, ApiError> {
-    let path = format!("/v0.1/merchants/{}/readers/{reader}/checkout", account.merchant);
+    let path = format!("/v0.1/merchants/{}/readers/{reader}/checkout", account.client_id);
     let body = json!({"total_amount": {"currency": currency, "value": amount}, "description": title});
     let answer = sumup::call(&account.secret, Method::POST, &path, Some(body)).await?.ok_or_else(|| bad("SumUp does not know this reader. Pair it again."))?;
     answer["data"]["client_transaction_id"].as_str().map(str::to_string).ok_or_else(|| internal("SumUp returned no transaction id"))
@@ -286,12 +385,12 @@ enum Outcome {
 }
 
 /// Asks the provider about a payment that is still open; a finished one is recorded.
-async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
+pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
     let row = {
         let mut c = st.db.acquire().await?;
         sqlx::query(
-            "SELECT p.owner_id,p.provider,p.reference,p.reader,p.status,p.created_at,a.secret,a.merchant_code FROM payments p \
-             JOIN payment_accounts a ON a.owner_id=p.owner_id AND a.provider=p.provider WHERE p.id=$1 AND p.kind='terminal'",
+            "SELECT p.owner_id,p.provider,p.reference,p.reader,p.method,p.order_ids,p.status,p.created_at,a.secret,a.merchant_code,a.test_mode FROM payments p \
+             LEFT JOIN payment_accounts a ON a.owner_id=p.owner_id AND a.provider=p.provider WHERE p.id=$1 AND p.kind='terminal'",
         )
         .bind(payment)
         .fetch_optional(&mut *c)
@@ -300,23 +399,50 @@ async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
     let Some(row) = row else { return Ok(()) };
     let status = row.text("status")?;
     let reference = row.text("reference")?;
-    // A cancelled SumUp payment is still checked for a while: cancelling reaches the reader late.
-    if !(status == "pending" || (status == "cancelled" && row.text("provider")? == "sumup")) || reference.is_empty() {
+    // Some cancelled payments are still checked for a while: cancelling reaches a SumUp reader late,
+    // and Mercado Pago and Paystack pages cannot be closed, so a guest could still pay there.
+    let late = ["sumup", "mercadopago", "paystack"].contains(&row.text("provider")?.as_str());
+    if !(status == "pending" || (status == "cancelled" && late)) || reference.is_empty() {
         return Ok(());
     }
-    let account = Account { provider: row.text("provider")?, secret: row.text("secret")?, merchant: row.text_opt("merchant_code")?.unwrap_or_default() };
-    let reader = row.text("reader")?;
-    let reader_id = reader.split_once(':').map(|(_, id)| id).unwrap_or("");
-    let outcome = match account.provider.as_str() {
-        "stripe" => stripe_outcome(&account, &reference, reader_id).await?,
-        "sumup" => sumup_outcome(&account, &reference).await?,
-        _ => Outcome::Waiting,
+    let method = row.text_opt("method")?.unwrap_or_else(|| "card".into());
+    let outcome = if method == "cash" {
+        // Paid once staff confirm it, here or by settling the table.
+        let ids: Vec<i64> = serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
+        let mut c = st.db.acquire().await?;
+        let mut open = 0;
+        for id in ids {
+            let unpaid: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE id=$1 AND payment_status='unpaid' AND status<>'cancelled'").bind(id).fetch_one(&mut *c).await?;
+            open += unpaid;
+        }
+        if open == 0 { Outcome::Paid } else { Outcome::Waiting }
+    } else {
+        if row.text_opt("secret")?.is_none() {
+            return Ok(()); // the account was disconnected
+        }
+        let account = Account::from_row(&row)?;
+        if method == "card" {
+            let reader = row.text_opt("reader")?.unwrap_or_default();
+            let reader_id = reader.split_once(':').map(|(_, id)| id).unwrap_or("");
+            match account.provider.as_str() {
+                "stripe" => stripe_outcome(&account, &reference, reader_id).await?,
+                "sumup" => sumup_outcome(&account, &reference).await?,
+                _ => Outcome::Waiting,
+            }
+        } else {
+            code_outcome(&account, &method, &reference).await?
+        }
     };
     match outcome {
         Outcome::Paid => record_paid(st, payment).await,
         Outcome::Failed(message) if status == "pending" => finish(st, payment, "failed", &message).await,
         _ if status == "pending" && now_ms() - row.int("created_at")? > GIVE_UP_MS => {
-            finish(st, payment, "failed", "No answer from the card reader. Check the reader, then charge again.").await
+            let message = match method.as_str() {
+                "card" => "No answer from the card reader. Check the reader, then charge again.",
+                "cash" => "Nobody confirmed the cash payment.",
+                _ => "The code was not paid in time.",
+            };
+            finish(st, payment, "failed", message).await
         }
         _ => Ok(()),
     }
@@ -339,8 +465,40 @@ async fn stripe_outcome(account: &Account, intent: &str, reader: &str) -> Result
     Ok(Outcome::Waiting)
 }
 
+/// The state of a payment made with a code.
+async fn code_outcome(account: &Account, method: &str, reference: &str) -> Result<Outcome, ApiError> {
+    let kind = checkout::method(method).map(|m| m.kind);
+    Ok(match account.provider.as_str() {
+        "stripe" if kind == Some(Kind::Scan) => {
+            let body = stripe::call(&account.secret, &format!("/v1/payment_intents/{}", safe_id(reference)?), None).await?;
+            match body["status"].as_str().unwrap_or("") {
+                "succeeded" => Outcome::Paid,
+                "canceled" => Outcome::Failed("Cancelled.".into()),
+                "requires_payment_method" => {
+                    let message = body["last_payment_error"]["message"].as_str().unwrap_or("The payment did not go through.");
+                    Outcome::Failed(message.to_string())
+                }
+                _ => Outcome::Waiting,
+            }
+        }
+        provider => {
+            let state = match provider {
+                "stripe" => stripe::state(&account.secret, reference).await?,
+                "mollie" => mollie::state(&account.secret, reference).await?,
+                "paypal" => paypal::state(account, reference).await?,
+                _ => payments::page_state(account, reference).await?,
+            };
+            match state {
+                PayState::Paid => Outcome::Paid,
+                PayState::Expired => Outcome::Failed("The payment page was closed or expired.".into()),
+                PayState::Open => Outcome::Waiting,
+            }
+        }
+    })
+}
+
 async fn sumup_outcome(account: &Account, transaction: &str) -> Result<Outcome, ApiError> {
-    let path = format!("/v2.1/merchants/{}/transactions?client_transaction_id={}", account.merchant, safe_id(transaction)?);
+    let path = format!("/v2.1/merchants/{}/transactions?client_transaction_id={}", account.client_id, safe_id(transaction)?);
     // SumUp knows the transaction once the reader has started it.
     let Some(body) = sumup::call(&account.secret, Method::GET, &path, None).await? else { return Ok(Outcome::Waiting) };
     Ok(match body["status"].as_str().unwrap_or("") {
@@ -378,12 +536,17 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
     if changed == 0 {
         return Ok(());
     }
-    let row = sqlx::query("SELECT owner_id,table_number,order_ids FROM payments WHERE id=$1").bind(payment).fetch_one(&mut *tx).await?;
+    let row = sqlx::query("SELECT owner_id,table_number,order_ids,method FROM payments WHERE id=$1").bind(payment).fetch_one(&mut *tx).await?;
     let owner = row.int("owner_id")?;
     let ids: Vec<i64> = serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
+    let paid_with = match row.text_opt("method")?.as_deref() {
+        None | Some("card") => "card",
+        Some("cash") => "cash",
+        Some(_) => "online",
+    };
     if !ids.is_empty() {
-        let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method='card', paid_at=");
-        sql.arg(now).push(", updated_at=").arg(now).push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END WHERE owner_id=").arg(owner);
+        let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method=");
+        sql.arg(paid_with).push(", paid_at=").arg(now).push(", updated_at=").arg(now).push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END WHERE owner_id=").arg(owner);
         sql.push(" AND payment_status='unpaid' AND id IN (");
         for (i, id) in ids.iter().enumerate() {
             if i > 0 {
@@ -420,13 +583,15 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
         }
     }
     tx.commit().await?;
-    tracing::info!("Card reader payment {payment} paid");
+    tracing::info!("Bill payment {payment} paid");
     Ok(())
 }
 
 async fn payment_view(st: &St, owner: i64, payment: i64) -> ApiResult {
     let mut c = st.db.acquire().await?;
-    let row = sqlx::query("SELECT id,status,message,amount,currency,provider,reader,table_number,order_id FROM payments WHERE id=$1 AND owner_id=$2 AND kind='terminal'")
+    let row = sqlx::query(
+        "SELECT id,status,message,amount,currency,provider,reader,method,qr,receipt_token,table_number,order_id FROM payments WHERE id=$1 AND owner_id=$2 AND kind='terminal'",
+    )
         .bind(payment)
         .bind(owner)
         .fetch_optional(&mut *c)
@@ -451,6 +616,14 @@ async fn cancel(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResul
         return Ok(Json(view));
     }
     let provider = view["provider"].as_str().unwrap_or("").to_string();
+    let method = view["method"].as_str().unwrap_or("card").to_string();
+    if method != "card" {
+        if method != "cash" {
+            cancel_code(&st, user.restaurant_id, id, &provider, &method).await?;
+        }
+        finish(&st, id, "cancelled", "Cancelled.").await?;
+        return payment_view(&st, user.restaurant_id, id).await;
+    }
     let account = account(&st, user.restaurant_id, &provider).await?;
     let reader = view["reader"].as_str().unwrap_or("").split_once(':').map(|(_, id)| id.to_string()).unwrap_or_default();
     let reader = safe_id(&reader)?.to_string();
@@ -471,7 +644,7 @@ async fn cancel(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResul
         }
         "sumup" => {
             // Cancelling reaches the reader late; a payment made meanwhile is still recorded (refresh).
-            let _ = sumup::call(&account.secret, Method::POST, &format!("/v0.1/merchants/{}/readers/{reader}/terminate", account.merchant), None).await;
+            let _ = sumup::call(&account.secret, Method::POST, &format!("/v0.1/merchants/{}/readers/{reader}/terminate", account.client_id), None).await;
         }
         _ => {}
     }
@@ -479,11 +652,55 @@ async fn cancel(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResul
     payment_view(&st, user.restaurant_id, id).await
 }
 
+/// Stops a payment with a code so it can no longer be paid; one paid in the meantime is recorded.
+async fn cancel_code(st: &St, owner: i64, id: i64, provider: &str, method: &str) -> Result<(), ApiError> {
+    let account = account(st, owner, provider).await?;
+    let reference: String = {
+        let mut c = st.db.acquire().await?;
+        sqlx::query_scalar("SELECT reference FROM payments WHERE id=$1").bind(id).fetch_one(&mut *c).await?
+    };
+    let Ok(reference) = safe_id(&reference) else { return Ok(()) };
+    match provider {
+        "stripe" if reference.starts_with("pi_") => {
+            let _ = stripe::call(&account.secret, &format!("/v1/payment_intents/{reference}/cancel"), Some(NO_FORM)).await;
+        }
+        "stripe" => {
+            let _ = stripe::call(&account.secret, &format!("/v1/checkout/sessions/{reference}/expire"), Some(NO_FORM)).await;
+        }
+        "mollie" => mollie::cancel(&account.secret, reference).await,
+        "razorpay" => razorpay::cancel(&account, reference).await,
+        // A PayPal payment that is not captured takes no money.
+        _ => {}
+    }
+    if let Ok(Outcome::Paid) = code_outcome(&account, method, reference).await {
+        record_paid(st, id).await?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct CashBody {
+    password: Option<String>,
+}
+
+/// A member of staff confirms with their password that the guest paid in cash.
+async fn confirm_cash(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body): Body<CashBody>) -> ApiResult {
+    let Json(view) = payment_view(&st, user.restaurant_id, id).await?;
+    if view["method"] != "cash" {
+        return Err(bad("This is not a cash payment."));
+    }
+    crate::auth::confirm_password(&st, user, &body.password).await?;
+    if view["status"] == "pending" {
+        record_paid(&st, id).await?;
+    }
+    payment_view(&st, user.restaurant_id, id).await
+}
+
 /// Test mode only: taps a test card on a simulated Stripe reader.
 async fn simulate(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResult {
     let Json(view) = payment_view(&st, user.restaurant_id, id).await?;
     let account = account(&st, user.restaurant_id, view["provider"].as_str().unwrap_or("")).await?;
-    if account.provider != "stripe" || !account.test_mode() {
+    if account.provider != "stripe" || !account.test_mode {
         return Err(bad("Only simulated Stripe readers in test mode can be tapped from here. For a SumUp Virtual Solo, use its own page."));
     }
     let reader = view["reader"].as_str().unwrap_or("").split_once(':').map(|(_, id)| id.to_string()).unwrap_or_default();

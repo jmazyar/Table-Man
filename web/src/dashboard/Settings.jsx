@@ -95,8 +95,17 @@ function RestaurantSettings({me, reload}) {
       <small>Provider eligibility and local delivery coverage depend on the provider and your location.</small>
     </fieldset>
     </details>
-    <label>Google review link <span className="optional">(optional)</span><input name="google_review_url" type="url" maxLength="2048" defaultValue={me.google_review_url || ''} placeholder="https://g.page/..."/></label>
-    <p>Add your Google review link to show a review button on your guest page.</p>
+    <fieldset className="payment-settings">
+      <legend>Details for Google</legend>
+      <p>Shown on your guest page and read by Google and other search engines. <a href="#google">More → Google</a> shows how to connect your Google profile.</p>
+      <label>Address <span className="optional">(optional)</span><input name="address" maxLength="300" defaultValue={me.address || ''} placeholder="12 Market Street, 10115 Berlin" autoComplete="street-address"/></label>
+      <label>Phone <span className="optional">(optional)</span><input name="phone" type="tel" maxLength="40" defaultValue={me.phone || ''} autoComplete="tel"/></label>
+      <label>Kind of food <span className="optional">(optional)</span><input name="cuisine" maxLength="80" defaultValue={me.cuisine || ''} placeholder="Italian, pizza"/></label>
+      <label>Google review link <span className="optional">(optional)</span><input name="google_review_url" type="url" maxLength="2048" defaultValue={me.google_review_url || ''} placeholder="https://g.page/..."/></label>
+      <small>With a review link, guests see a review button on your guest page and are asked for a review after paying.</small>
+      <label>Google Search Console tag <span className="optional">(optional)</span><input name="google_verification" maxLength="300" defaultValue={me.google_verification || ''} placeholder='<meta name="google-site-verification" content="…">' autoComplete="off"/></label>
+      <small>Paste the HTML tag Google Search Console gives you; TableMan puts it on your guest page so Google can confirm the page is yours.</small>
+    </fieldset>
     <p role="status">{message}</p>
     <button disabled={busy || providers === null}>Save settings</button>
   </form>;

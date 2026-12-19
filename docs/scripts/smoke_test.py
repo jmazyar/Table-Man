@@ -10,8 +10,10 @@ one in use: it leaves rows in the database if it fails part-way.
 import datetime as dt
 import json
 import os
+import socket
 import struct
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -248,10 +250,13 @@ def main():
     check(call("GET", "/me", token=other)["name"] == "Other", "failed restore changes nothing")
     call("DELETE", "/me", {"password": "other-pass-1"}, token=other)
 
+    google_details(token, slug)
+
     # Online payments, against the stand-in Stripe of fake_providers.py (STRIPE_STAND_IN is its address)
     if os.environ.get("STRIPE_STAND_IN"):
         online_payments(token, manager_token, slug, menu[0]["id"])
         card_readers(token, manager_token, menu[0]["id"])
+        checkout(token, manager_token, menu[0]["id"])
 
     # Passwords
     call("POST", "/password/forgot", {"email": owner_email})
@@ -317,6 +322,114 @@ def online_payments(token, manager_token, slug, dish):
     call("POST", f"/public/{slug}/orders", {**order, "return_url": back}, expect=400)
     call("DELETE", "/payments/stripe", token=token)
     check(not call("GET", "/payments", token=token)["providers"][0]["connected"], "Stripe disconnected")
+
+    # Mollie, then PayPal, take online payments instead: one provider at a time
+    call("PUT", "/payments/stripe", {"secret_key": "sk_test_tableman"}, token=token)
+    call("PUT", "/payments/mollie", {"secret_key": "sk_test_tableman"}, token=token, expect=400)
+    call("PUT", "/payments/mollie", {"secret_key": "test_wrong_key"}, token=token, expect=400)
+    providers = call("PUT", "/payments/mollie", {"secret_key": MOLLIE_KEY}, token=token)["providers"]
+    mollie = provider(providers, "mollie")
+    check(mollie["connected"] and mollie["test_mode"] and mollie["online_enabled"] and mollie["account_name"] == "Stand-in Mollie"
+          and mollie["key_hint"] == "test_…0000" and not provider(providers, "stripe")["online_enabled"], "Mollie takes over online payment")
+    placed = call("POST", f"/public/{slug}/orders", {**order, "return_url": back})
+    check(placed["status"] == "awaiting_payment" and "/mollie/" in placed["payment_url"], "online order paid with Mollie")
+    check(follow(placed["payment_url"]) == back, "back from Mollie's page")
+    check(call("GET", f"/public/{slug}/orders/{placed['token']}")["payment_status"] == "paid", "Mollie payment recorded")
+
+    call("PUT", "/payments/paypal", {"secret_key": "tableman-secret"}, token=token, expect=400)  # no client id
+    call("PUT", "/payments/paypal", {"client_id": "tableman-client", "secret_key": "wrong"}, token=token, expect=400)
+    providers = call("PUT", "/payments/paypal", {"client_id": "tableman-client", "secret_key": "tableman-secret"}, token=token)["providers"]
+    paypal = provider(providers, "paypal")
+    check(paypal["online_enabled"] and not provider(providers, "mollie")["online_enabled"] and "tableman-secret" not in json.dumps(providers)
+          and paypal["merchant_code"] == "…ient", "PayPal takes over online payment, secret never shown")
+    placed = call("POST", f"/public/{slug}/orders", {**order, "return_url": back})
+    check("/paypal/" in placed["payment_url"], "online order paid with PayPal")
+    check(call("GET", f"/public/{slug}/orders/{placed['token']}")["payment_status"] == "unpaid", "not paid before approval")
+    check(follow(placed["payment_url"]) == back, "back from PayPal's page")
+    check(call("GET", f"/public/{slug}/orders/{placed['token']}")["payment_status"] == "paid", "approved PayPal payment captured")
+    providers = call("PUT", "/payments/mollie", {"online_enabled": True}, token=token)["providers"]
+    check([p["provider"] for p in providers if p["online_enabled"]] == ["mollie"], "switching back to Mollie")
+
+    # Razorpay, Mercado Pago and Paystack: payment pages, each found by its own reference
+    for name, keys, wrong in REGIONAL:
+        call("PUT", f"/payments/{name}", {**keys, "secret_key": "nonsense"}, token=token, expect=400)
+        call("PUT", f"/payments/{name}", {**keys, **wrong}, token=token, expect=400)
+        providers = call("PUT", f"/payments/{name}", keys, token=token)["providers"]
+        connected = provider(providers, name)
+        check(connected["online_enabled"] and connected["test_mode"] and keys["secret_key"] not in json.dumps(providers)
+              and [p["provider"] for p in providers if p["online_enabled"]] == [name], f"{name} connected for online payment")
+        placed = call("POST", f"/public/{slug}/orders", {**order, "return_url": back})
+        check(f"/{name}-page/" in placed["payment_url"], f"online order paid with {name}")
+        check(call("GET", f"/public/{slug}/orders/{placed['token']}")["payment_status"] == "unpaid", f"{name}: not paid yet")
+        check(follow(placed["payment_url"]) == back, f"back from {name}'s page")
+        tracked = call("GET", f"/public/{slug}/orders/{placed['token']}")
+        check(tracked["payment_status"] == "paid" and tracked["status"] == "new", f"{name} payment recorded")
+    for name in ("mollie", "paypal", "stripe", "razorpay", "mercadopago", "paystack"):
+        call("DELETE", f"/payments/{name}", token=token)
+    check(call("GET", f"/public/{slug}")["online_payment"] is False, "no online payment without accounts")
+
+
+MOLLIE_KEY = "test_tableman_mollie_key_0000000000"
+# Provider, keys the stand-in accepts, and keys of the right form that it refuses.
+REGIONAL = [
+    ("razorpay", {"client_id": "rzp_test_tableman", "secret_key": "razorpay-secret"}, {"secret_key": "wrong-secret"}),
+    ("mercadopago", {"secret_key": "TEST-tableman-token"}, {"secret_key": "TEST-wrong-token"}),
+    ("paystack", {"secret_key": "sk_test_paystack_tableman"}, {"secret_key": "sk_test_wrong"}),
+]
+
+
+def provider(providers, name):
+    return next(p for p in providers if p["provider"] == name)
+
+
+def follow(url):
+    """Opens a stand-in payment page, as the guest would, and returns where it sends them back to."""
+    try:
+        urllib.request.build_opener(NoRedirect).open(url)
+    except urllib.error.HTTPError as error:
+        if error.code == 303:
+            return error.headers["Location"]
+        raise
+    raise AssertionError(f"{url} did not send the guest back")
+
+
+def google_details(token, slug):
+    """Details for Google in the guest page itself: title, description and schema.org data."""
+    me = call("GET", "/me", token=token)
+    settings = {"name": me["name"], "tables_count": me["tables_count"], "address": " 1 Test Street, Berlin ", "phone": "+49 30 1234",
+                "cuisine": "Soup </script><b>"}
+    call("PUT", "/me", {**settings, "address": "x" * 301}, token=token, expect=400)
+    call("PUT", "/me", settings, token=token)
+    me = call("GET", "/me", token=token)
+    check(me["address"] == "1 Test Street, Berlin" and me["phone"] == "+49 30 1234", "details for Google saved")
+    check(call("GET", f"/public/{slug}")["address"] == "1 Test Street, Berlin", "guests see the address")
+    html = urllib.request.urlopen(f"{BASE}/r/{slug}").read().decode()
+    check(f"<title>{me['name']} · Menu" in html and 'property="og:title"' in html and "team tools for restaurants" not in html, "guest page title and preview")
+    check("</script><b>" not in html and "<b>" not in html, "details cannot break out of the page")
+    start = html.index('<script type="application/ld+json">') + len('<script type="application/ld+json">')
+    data = json.loads(html[start:html.index("</script>", start)])
+    sections = data["hasMenu"]["hasMenuSection"]
+    check(data["@type"] == "Restaurant" and data["name"] == me["name"] and data["url"].endswith(f"/r/{slug}")
+          and data["address"]["streetAddress"] == "1 Test Street, Berlin" and data["telephone"] == "+49 30 1234"
+          and data["servesCuisine"] == "Soup </script><b>", "structured data describes the restaurant")
+    items = [i for section in sections for i in section["hasMenuItem"]]
+    check(items and all(i["offers"]["priceCurrency"] == me["currency"] and "." in i["offers"]["price"] for i in items), "menu with prices")
+    check(len(data["openingHoursSpecification"]) == 7 and "schema.org/" in data["openingHoursSpecification"][0]["dayOfWeek"], "opening hours")
+    other = urllib.request.urlopen(f"{BASE}/r/no-such-restaurant-here").read().decode()
+    check("<title>TableMan</title>" in other and "ld+json" not in other, "unknown restaurant gets the plain app")
+    # Search Console's tag, robots.txt and the sitemap
+    call("PUT", "/me", {**settings, "google_verification": "<script>"}, token=token, expect=400)
+    call("PUT", "/me", {**settings, "google_verification": '<meta name="google-site-verification" content="abc-DEF_123" />'}, token=token)
+    check(call("GET", "/me", token=token)["google_verification"] == "abc-DEF_123", "Search Console code kept from the pasted tag")
+    html = urllib.request.urlopen(f"{BASE}/r/{slug}").read().decode()
+    check('<meta name="google-site-verification" content="abc-DEF_123">' in html, "Search Console tag on the guest page")
+    robots = urllib.request.urlopen(f"{BASE}/robots.txt").read().decode()
+    check("Disallow: /api/" in robots and "Sitemap: " in robots and robots.rstrip().endswith("/sitemap.xml"), "robots.txt")
+    sitemap = urllib.request.urlopen(f"{BASE}/sitemap.xml").read().decode()
+    check(sitemap.startswith("<?xml") and f"/r/{slug}</loc>" in sitemap, "sitemap lists the guest page")
+    call("PUT", "/me", {**settings, "address": "", "phone": "", "cuisine": "", "google_verification": ""}, token=token)
+    me = call("GET", "/me", token=token)
+    check(me["address"] is None and me["phone"] is None and me["cuisine"] is None and me["google_verification"] is None, "details for Google cleared")
 
 
 def stand_in(path, form=b"", key="sk_test_tableman"):
@@ -392,6 +505,104 @@ def card_readers(token, manager_token, dish):
     call("DELETE", "/payments/sumup", token=token)
     call("DELETE", "/payments/stripe", token=token)
     check(call("GET", "/terminals", token=token)["readers"] == [], "readers gone with their accounts")
+
+
+def checkout(token, manager_token, dish):
+    """The checkout screen: bills, ways to pay by currency, codes, cash, receipts and a receipt printer."""
+    methods = call("GET", "/checkout", token=manager_token)["methods"]
+    check([m["id"] for m in methods] == ["cash"], "without accounts, only cash")
+    call("PUT", "/payments/stripe", {"secret_key": "sk_test_tableman"}, token=token)
+    call("PUT", "/payments/mollie", {"secret_key": MOLLIE_KEY, "online_enabled": False}, token=token)
+    settings = call("GET", "/checkout", token=manager_token)
+    ids = [m["id"] for m in settings["methods"]]
+    check(settings["currency"] == "EUR" and ids[:3] == ["card", "stripe:wechat_pay", "stripe:alipay"] and "stripe:ideal" in ids
+          and "mollie:ideal" not in ids and "stripe:paynow" not in ids and "stripe:twint" not in ids and ids[-1] == "cash", "methods for euros, each once")
+    call("PUT", "/checkout", {"hidden": ["stripe:alipay"]}, token=token)
+    check(next(m for m in call("GET", "/checkout", token=token)["methods"] if m["id"] == "stripe:alipay")["hidden"], "a method left off the screen")
+    call("PUT", "/checkout", {"hidden": []}, token=manager_token)
+    call("PUT", "/checkout", {"receipt_printer": "printer/../x"}, token=token, expect=400)
+
+    # WeChat Pay: the code shown on the screen, paid in the app
+    call("GET", "/checkout/bill?table=4", token=manager_token)
+    first = call("POST", "/orders", {"table_number": 4, "items": [dish, dish, dish]}, token=manager_token)
+    bill = call("GET", "/checkout/bill?table=4", token=manager_token)
+    check(bill["lines"][0]["count"] == 3 and bill["total"] == first["total"] and bill["title"] == "Table 4", "the bill to review")
+    call("GET", "/checkout/bill", token=manager_token, expect=400)
+    call("POST", "/terminal-payments", {"method": "stripe:nothing", "table_number": 4}, token=manager_token, expect=400)
+    call("POST", "/terminal-payments", {"method": "card", "table_number": 4}, token=manager_token, expect=400)  # card needs a reader
+    started = call("POST", "/terminal-payments", {"method": "stripe:wechat_pay", "table_number": 4, "receipt_base": BASE}, token=manager_token)
+    check(started["status"] == "pending" and started["qr"].startswith("weixin://") and started["amount"] == first["total"], "WeChat Pay code shown")
+    check(call("GET", f"/terminal-payments/{started['id']}", token=manager_token)["status"] == "pending", "waiting for the scan")
+    stand_in(f"/_test/stripe/intents/{started['qr'].split('pr=')[1]}/succeed")
+    paid = call("GET", f"/terminal-payments/{started['id']}", token=manager_token)
+    check(paid["status"] == "paid" and call("GET", "/checkout/bill?table=4", token=token)["lines"] == [], "WeChat Pay payment recorded")
+    check(next(o for o in call("GET", "/orders", token=token) if o["id"] == first["id"])["payment_method"] == "online", "order paid online")
+    receipt = call("GET", f"/receipts/{paid['receipt_token']}")
+    check(receipt["status"] == "paid" and receipt["method"] == "WeChat Pay" and receipt["lines"][0]["count"] == 3
+          and receipt["amount"] == first["total"] and receipt["restaurant"]["name"], "receipt for the guest's phone")
+    call("GET", "/receipts/not-a-real-receipt-token", expect=404)
+
+    # Alipay: a code that opens a payment page on the phone, which comes back to the receipt
+    order = call("POST", "/orders", {"items": [dish], "fulfillment": "takeaway"}, token=manager_token)
+    started = call("POST", "/terminal-payments", {"method": "stripe:alipay", "order_id": order["id"], "receipt_base": BASE}, token=manager_token)
+    check(started["qr"].startswith(os.environ["STRIPE_STAND_IN"]), "Alipay opens a payment page")
+    check(follow(started["qr"]) == f"{BASE}/?receipt={started['receipt_token']}", "back to the receipt after paying")
+    check(call("GET", f"/receipts/{started['receipt_token']}")["status"] == "paid", "the receipt page checks the payment")
+
+    # iDEAL through Mollie, cancelled on the screen
+    order = call("POST", "/orders", {"items": [dish], "fulfillment": "takeaway"}, token=manager_token)
+    started = call("POST", "/terminal-payments", {"method": "mollie:ideal", "order_id": order["id"], "receipt_base": BASE}, token=manager_token)
+    check("/mollie/" in started["qr"], "Mollie payment page")
+    check(call("POST", f"/terminal-payments/{started['id']}/cancel", token=manager_token)["status"] == "cancelled", "code cancelled")
+    check(call("GET", f"/checkout/bill?order={order['id']}", token=manager_token)["total"] == order["total"], "cancelled order still owed")
+
+    # Cash, confirmed by staff with their password
+    started = call("POST", "/terminal-payments", {"method": "cash", "order_id": order["id"]}, token=manager_token)
+    check(started["status"] == "pending" and not started["qr"], "cash waits for staff")
+    call("POST", f"/terminal-payments/{started['id']}/cash", {"password": "wrong"}, token=manager_token, expect=400)
+    paid = call("POST", f"/terminal-payments/{started['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+    check(paid["status"] == "paid" and next(o for o in call("GET", "/orders", token=token) if o["id"] == order["id"])["payment_method"] == "cash", "cash confirmed")
+    call("POST", "/checkout/unlock", {"password": "wrong"}, token=manager_token, expect=400)
+    call("POST", "/checkout/unlock", {"password": "manager-pass-1"}, token=manager_token)
+
+    # The receipt on a network receipt printer
+    printer = socket.socket()
+    printer.bind(("127.0.0.1", 0))
+    printer.listen(1)
+    printed = []
+    def receive():
+        connection, _ = printer.accept()
+        with connection:
+            data = b""
+            while chunk := connection.recv(4096):
+                data += chunk
+            printed.append(data)
+    listener = threading.Thread(target=receive, daemon=True)
+    listener.start()
+    call("POST", f"/terminal-payments/{paid['id']}/print", token=manager_token, expect=400)  # no printer yet
+    settings = call("PUT", "/checkout", {"receipt_printer": f"127.0.0.1:{printer.getsockname()[1]}"}, token=manager_token)
+    check(settings["receipt_printer"].startswith("127.0.0.1:"), "receipt printer saved")
+    call("POST", f"/terminal-payments/{paid['id']}/print", token=manager_token)
+    listener.join(10)
+    printer.close()
+    check(printed and b"Smoke Test Bistro" in printed[0] and b"TOTAL EUR" in printed[0] and printed[0].endswith(b"\x1dVB\x00"), "receipt printed")
+    call("PUT", "/checkout", {"receipt_printer": ""}, token=token)
+
+    # In rupees: UPI and more through Razorpay; WeChat Pay and iDEAL are not offered
+    me = call("GET", "/me", token=token)
+    call("PUT", "/payments/razorpay", REGIONAL[0][1], token=token)
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "currency": "INR"}, token=token)
+    ids = [m["id"] for m in call("GET", "/checkout", token=manager_token)["methods"]]
+    check("razorpay:link" in ids and "stripe:card" in ids and "stripe:wechat_pay" not in ids and "stripe:ideal" not in ids, "methods for rupees")
+    order = call("POST", "/orders", {"items": [dish], "fulfillment": "takeaway"}, token=manager_token)
+    started = call("POST", "/terminal-payments", {"method": "razorpay:link", "order_id": order["id"], "receipt_base": BASE}, token=manager_token)
+    check(started["currency"] == "INR" and "/razorpay-page/" in started["qr"], "UPI payment page through Razorpay")
+    check(follow(started["qr"]) == f"{BASE}/?receipt={started['receipt_token']}", "back to the receipt from Razorpay")
+    receipt = call("GET", f"/receipts/{started['receipt_token']}")
+    check(receipt["status"] == "paid" and receipt["method"] == "UPI · cards · net banking", "Razorpay payment on the receipt")
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "currency": "EUR"}, token=token)
+    for name in ("mollie", "stripe", "razorpay"):
+        call("DELETE", f"/payments/{name}", token=token)
 
 
 if __name__ == "__main__":

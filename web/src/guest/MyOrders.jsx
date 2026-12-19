@@ -11,7 +11,7 @@ export function returnUrl() {
 }
 
 /** Live status of the orders this browser placed in the last 12 hours. */
-export default function MyOrders({slug, stored, setStored}) {
+export default function MyOrders({slug, stored, setStored, reviewUrl}) {
   const [orders, setOrders] = useState({});
   const [offline, setOffline] = useState(false);
   const [payError, setPayError] = useState('');
@@ -61,6 +61,9 @@ export default function MyOrders({slug, stored, setStored}) {
             : 'The restaurant could not accept this order. Please ask a member of staff.'}</p>
           : <ol className="progress">{steps.slice(0, 4).map((s, i) => <li key={s} className={i <= step ? 'done' : ''}>{orderStatusLabel[s]}</li>)}</ol>}
         <p>{summarizeItems(order.items).map(i => `${i.count} × ${i.name}`).join(', ')} · {money(order.total, order.currency)}{order.payment_status === 'paid' ? (order.payment_method === 'online' ? ' · Paid online' : ' · Paid') : ''}</p>
+        {reviewUrl && order.payment_status === 'paid' && order.status !== 'cancelled' && <p className="review-prompt">
+          Thank you! Enjoyed it? <a className="button-link review-link" href={reviewUrl} target="_blank" rel="noopener noreferrer">Review us on Google</a>
+        </p>}
       </div>;
     })}
   </section>;

@@ -1,4 +1,4 @@
-export const currencies = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'CAD', 'AUD', 'INR', 'HKD', 'SGD'];
+export const currencies = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'CAD', 'AUD', 'INR', 'HKD', 'SGD', 'BRL', 'MXN', 'ARS', 'COP', 'PEN', 'NGN', 'GHS', 'ZAR', 'KES'];
 
 export const money = (value, currency) =>
   new Intl.NumberFormat(undefined, {style: 'currency', currency: currency || 'EUR'}).format((Number(value) || 0) / 100);
@@ -26,6 +26,9 @@ export const isLocalAddress = () => ['localhost', '127.0.0.1', '::1', '[::1]'].i
 // when it was opened as localhost, so printed codes work on guests' phones.
 let shareOrigin = null;
 export const setShareOrigin = origin => { shareOrigin = origin; };
+
+/** This server's address as other devices on the network reach it, such as http://192.168.1.20:8080. */
+export const shareBase = () => shareOrigin || location.origin;
 
 /** The dashboard address for staff devices. */
 export const dashboardUrl = () => `${shareOrigin || location.origin}${base}?owner=1`;

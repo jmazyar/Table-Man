@@ -75,19 +75,30 @@ When a dish runs out, open **Menu** and click **Mark sold out**. Guests can no l
 
 From your restaurant link (without a table), guests choose **eat in**, **takeaway** or, if enabled, **delivery** with their contact details.
 
-Guests normally pay at the table or counter, and staff record the payment. If the owner has connected Stripe (below), guests can also choose **Pay online now**.
+Guests normally pay at the table or counter, and staff record the payment. If the owner has connected Stripe, Mollie or PayPal (below), guests can also choose **Pay online now**. At the counter, guests can also pay by themselves on the [checkout screen](#checkout-screen).
 
 ## Online payments
 
-Under **More → Payments**, the owner connects the restaurant's own [Stripe](https://stripe.com) account, so guests can pay when they order. The money goes straight to your Stripe account; TableMan never sees card details.
+Under **More → Payments**, the owner connects the restaurant's own payment account, so guests can pay when they order. The money goes straight to that account; TableMan never sees card details. Guests pay online with one account at a time; turning one on turns the others off.
+
+| Account | Good for | What you enter |
+|---|---|---|
+| [Stripe](https://stripe.com) | Most countries: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, PayNow, iDEAL, Klarna and more | The secret key (`sk_…`) |
+| [Mollie](https://www.mollie.com) | Europe: cards, iDEAL, Bancontact, TWINT, Klarna, EPS, PayPal | The API key (`live_…` or `test_…`) |
+| [PayPal](https://developer.paypal.com) | PayPal accounts, and cards on PayPal's page | The client ID and secret of an app under **Apps & Credentials**; sandbox apps are recognised as test mode |
+| [Razorpay](https://razorpay.com) | India: UPI (Google Pay, PhonePe, Paytm), cards, net banking, wallets | The key ID (`rzp_…`) and key secret, under **Account & Settings → API Keys** |
+| [Mercado Pago](https://www.mercadopago.com/developers) | Latin America: cards, Pix, Mercado Pago accounts and local methods | The access token of a Checkout Pro application (`APP_USR-…`, or `TEST-…` to test) |
+| [Paystack](https://paystack.com) | Nigeria, Ghana, South Africa, Kenya: cards, bank transfer, USSD, mobile money | The secret key (`sk_live_…` or `sk_test_…`); Paystack emails its receipts for these payments to the restaurant's email address |
+
+For Stripe:
 
 1. Create a Stripe account, or sign in.
 2. In Stripe's **Payment methods** settings, turn on what your guests use: cards, Apple Pay and Google Pay, and local methods such as WeChat Pay, Alipay, iDEAL, Bancontact, BLIK or Klarna. Guests see the ones that fit their country and currency.
 3. Copy the secret key from **Developers → API keys** and paste it into **Connect Stripe**. Try it first with a test key (`sk_test_…`) and the test card 4242 4242 4242 4242, then connect your live key.
 
-A guest who chooses **Pay online now** goes to Stripe's payment page and then back to your guest page. The kitchen gets the order once it is paid, marked **Paid · online**. Until then it is shown as **Waiting for online payment** under **Orders**, and the guest can press **Pay now** to try again. Orders not paid within 35 minutes are cancelled. Refunds are made in your Stripe dashboard.
+A guest who chooses **Pay online now** goes to the provider's payment page and then back to your guest page. The kitchen gets the order once it is paid, marked **Paid · online**. Until then it is shown as **Waiting for online payment** under **Orders**, and the guest can press **Pay now** to try again. Orders not paid within 35 minutes are cancelled. Refunds are made in the provider's dashboard.
 
-The secret key stays on the TableMan computer and is not part of backup files, so connect Stripe again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address (see [Guests outside the restaurant](online.md)).
+Keys stay on the TableMan computer and are not part of backup files, so connect the account again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address (see [Guests outside the restaurant](online.md)).
 
 ## Card readers
 
@@ -103,6 +114,25 @@ Staff can charge a bill on a card reader from TableMan, so nobody types the amou
 TableMan asks Stripe or SumUp for the result every few seconds, and keeps checking in the background if the screen is closed, so the reader and TableMan only need the internet, no other setup.
 
 **Trying it without a reader:** with a Stripe test key (`sk_test_…`), pair the code `simulated-wpe` to add a simulated reader. Charging it shows **Simulate card tap**. For SumUp, the [Virtual Solo](https://virtual-solo.sumup.com) gives a code to pair and takes the payment in your browser.
+
+## Checkout screen
+
+A touch screen at the counter where guests pay by themselves, like a supermarket self-checkout. Set it up under **More → Checkout screen**, then tap **Open the checkout screen** on a tablet facing the guests, and **Full screen**.
+
+1. The guest taps their table, or types their order number.
+2. They check the items and the total, and tap **Choose how to pay**.
+3. They choose a way to pay, and pay:
+   - **Card**: the amount goes to the card reader (see [Card readers](#card-readers)); they tap, insert or swipe the card, phone or watch.
+   - **WeChat Pay**, **PayNow · PayLah!**: a code on the screen, which they scan with WeChat, PayLah! or their bank's app.
+   - **Alipay**, **GrabPay**, **iDEAL**, **Bancontact**, **TWINT**, **Klarna**, **PayPal**, **UPI** (Razorpay), **Mercado Pago**, **card, bank or mobile money** (Paystack), **Card on your phone**: a code that opens the payment page on their phone. After paying, the phone shows their receipt.
+   - **Cash**: they pay at the counter, and a member of staff taps **Staff: cash received** and enters their password. Settling the table on another tablet works too.
+4. The screen shows **Paid. Thank you!** with the receipt: **Print receipt**, or scan the code for the receipt on the phone.
+
+The ways to pay depend on the restaurant's currency and the accounts connected under **Payments**; for example PayNow and GrabPay need Singapore dollars and a Singapore Stripe account, TWINT Swiss francs, iDEAL and Bancontact euros, Razorpay rupees, Mercado Pago Latin American currencies, Paystack naira, cedis, rand or shillings. Methods from Stripe must also be turned on in the Stripe dashboard (**Settings → Payment methods**). Untick the ones you do not want on the screen.
+
+**Receipts:** **Print receipt** uses the tablet's print dialog, with a layout for narrow receipt paper. A network receipt printer (most thermal printers with a network port, ESC/POS) can print straight from TableMan: enter its address, such as `192.168.1.50`, under **Receipt printer**. Such printers print letters A–Z best; use the print dialog for names in other scripts.
+
+The screen goes back to the start after two minutes without a touch. To leave it, tap **Staff** and enter your password.
 
 ## Bookings
 
@@ -125,6 +155,21 @@ If the guest gave an email address and email is set up, they receive an email wh
 - Reservations, guests and no-shows, and how many table requests there were.
 
 Click **Export orders (CSV)** to download every order in the range as a spreadsheet for your accountant.
+
+## Google
+
+Guests often find a restaurant on Google Search and Maps first. With a free [Google Business Profile](https://www.google.com/business/), the **Menu**, **Reserve a table** and **Order online** buttons there can open your TableMan pages: no commission, and the orders and bookings arrive in TableMan. **More → Google** walks through it and ticks off what is done:
+
+1. **A public address.** Google needs a link that works from anywhere and doesn't change: your own domain through the TableMan window (see [Guests outside the restaurant](online.md#your-own-address)). The free quick link changes on every start, so it isn't suitable for Google.
+2. **Your details.** Under **Settings → Details for Google**, enter your address, phone and kind of food. TableMan puts them, with your menu, prices and opening hours, into your guest page in the format Google reads ([schema.org](https://schema.org/Restaurant)). Shared links in messaging apps then also show your restaurant's name, welcome message and title photo.
+3. **Your links in Google.** In your Business Profile, choose **Edit profile**, then **Add link** for the menu, bookings and food ordering, and paste the links from **More → Google**. ([Google's help](https://support.google.com/business/answer/6218037); the names vary a little by country.)
+4. **Your menu on Google.** Google can also show dishes and prices in the profile's **Menu** tab. Enter them in Google's menu editor; **Copy menu as text** gives you the current menu to work from.
+5. **Reviews.** In your Business Profile, choose **Ask for reviews**, copy the link and paste it as the **Google review link** in Settings. Guests then see **Review us on Google** on your guest page, are asked for a review once they have paid, and get a review code on their receipt and on the checkout screen. **Print a review card** prints the code for tables or the counter.
+6. **Google Search Console** (free). Add your guest page as a **URL prefix** property at [search.google.com/search-console](https://search.google.com/search-console), choose the **HTML tag** check and paste the tag under **Settings → Details for Google**, then press **Verify**. Under **Sitemaps**, submit `sitemap.xml` at your public address. Search Console then shows how guests find you and lets you ask Google to read the page again after a change.
+
+With an address filled in, the guest page also has a **Directions** link that opens Google Maps.
+
+All of this is free and needs no approval. Booking and ordering *inside* Google, without leaving Google, and changing the profile from TableMan, need approval from Google as a partner; TableMan does not use them.
 
 ## Your account
 

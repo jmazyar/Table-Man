@@ -21,8 +21,10 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Menu with categories, photos, allergens, search and sold-out dishes.
 - Order at a table, or as eat in, takeaway or restaurant delivery, with a note for the kitchen and a payment preference.
 - Go online with one button: a free public link through Cloudflare, or your own domain, so guests can order from anywhere.
+- Found on Google, for free: menu, prices, opening hours and booking and ordering links in a format Google reads, a sitemap, Search Console verification, step-by-step linking of the Google Business Profile, directions, and review prompts after paying and on receipts.
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
-- Online payment with the restaurant's own Stripe account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay and other local methods. Orders reach the kitchen once paid.
+- Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
+- Checkout screen at the counter: guests find their bill, check the items and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
 - Live order status: received, accepted, being prepared, ready.
 - Call for assistance, water or the bill from the table.
 - Book a table from the available times, see the booking's status and cancel it online.
@@ -119,4 +121,4 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 
 ## Scope
 
-Online payments go through Stripe, and card readers through Stripe or SumUp. Other payment providers are not connected yet, and provider choices in settings are only a list. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.
+Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack, and card readers through Stripe or SumUp. Other payment providers are not connected yet, and provider choices in settings are only a list. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.

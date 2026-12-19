@@ -577,3 +577,68 @@ dialog.ask input { width: 100%; margin-bottom: 16px; }
   #print-area figcaption { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
   #print-area img { width: 220px; height: 220px; }
 }
+
+/* Address and phone under the restaurant name; review prompt after paying */
+.guest-hero .guest-contact { font-size: .95rem; opacity: .9; }
+.guest-hero .guest-contact a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.review-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .6rem; }
+
+/* More → Google: numbered steps, done ones ticked */
+.google-steps { display: grid; gap: 1rem; padding-left: 1.4rem; }
+.google-steps > li { background: var(--card, #fff); border-radius: 18px; padding: 1rem 1.2rem; }
+.google-steps > li.done h3 { color: var(--accent, #245b45); }
+.google-steps ol { padding-left: 1.2rem; }
+
+/* Checkout screen at the counter (dashboard/CheckoutScreen.jsx): big touch targets, guest-facing */
+.checkout-main { min-height: 100vh; background: var(--page); }
+.checkout-screen { max-width: 1100px; margin: 0 auto; padding: 18px 24px 40px; user-select: none; }
+.checkout-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 1.3rem; }
+.checkout-bar div { display: flex; gap: 8px; }
+.checkout-bar button { min-height: 44px; padding: 8px 16px; font-size: .95rem; }
+.checkout-step h2 { margin-bottom: 22px; }
+.checkout-message { font-size: 1.15rem; padding: 12px 16px; border-radius: 12px; background: #fbe9e7; }
+.checkout-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin-bottom: 26px; }
+.checkout-tiles button { min-height: 120px; display: flex; flex-direction: column; justify-content: center; gap: 6px; border-radius: 20px; font-size: 1.5rem; font-weight: 600; }
+.checkout-tiles button small { font-size: .95rem; font-weight: 400; opacity: .85; }
+.checkout-methods button.method-scan { background: #1f6f4a; }
+.checkout-methods button.method-phone { background: #2b4f7a; }
+.checkout-methods button.method-cash { background: #7a5a2b; }
+.checkout-order { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; font-size: 1.2rem; }
+.checkout-order label { display: grid; gap: 6px; }
+.checkout-order input { min-height: 64px; width: 240px; font-size: 1.8rem; text-align: center; letter-spacing: .1em; }
+.checkout-order button { min-height: 64px; padding: 0 32px; font-size: 1.2rem; }
+.checkout-lines { width: 100%; border-collapse: collapse; font-size: 1.3rem; margin-bottom: 24px; }
+.checkout-lines td, .checkout-lines th { padding: 12px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.checkout-lines td:last-child, .checkout-lines th:last-child { text-align: right; white-space: nowrap; }
+.checkout-lines tfoot th { font-size: 1.6rem; border-bottom: 0; }
+.checkout-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.checkout-actions button { min-height: 72px; padding: 0 34px; font-size: 1.25rem; flex: 1 1 200px; }
+.checkout-paying { text-align: center; }
+.checkout-code { width: min(420px, 80vw); aspect-ratio: 1; display: block; margin: 0 auto 12px; border-radius: 16px; background: #fff; }
+.checkout-hint { font-size: 1.35rem; max-width: 640px; margin: 0 auto 10px; }
+.checkout-paying [role=status] { font-size: 1.1rem; color: var(--muted); margin-bottom: 20px; }
+.checkout-receipt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 24px; align-items: start; }
+.checkout-receipt-actions { display: grid; gap: 12px; }
+.checkout-receipt-actions button { min-height: 64px; font-size: 1.15rem; }
+.checkout-receipt-actions figure { margin: 0; text-align: center; }
+.checkout-receipt-actions .checkout-code { width: 220px; }
+@media (max-width: 760px) { .checkout-receipt { grid-template-columns: 1fr; } }
+
+/* Receipts (guest/Receipt.jsx) */
+.receipt-page { max-width: 520px; margin: 24px auto; padding: 0 16px; }
+.receipt-waiting { font-size: 1.15rem; }
+.receipt { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; font-size: 1rem; margin-bottom: 16px; }
+.receipt .receipt-head { text-align: center; margin-bottom: 14px; }
+.receipt .receipt-head h2 { font-size: 1.6rem; margin-bottom: 6px; }
+.receipt .receipt-head p { margin: 2px 0; color: var(--muted); }
+.receipt table { width: 100%; border-collapse: collapse; }
+.receipt td, .receipt th { padding: 6px 0; text-align: left; vertical-align: top; }
+.receipt td:last-child, .receipt th:last-child { text-align: right; white-space: nowrap; padding-left: 12px; }
+.receipt tfoot tr:first-child th { border-top: 1px dashed #999; padding-top: 10px; font-size: 1.15rem; }
+.receipt-thanks { text-align: center; margin: 14px 0 0; }
+@media print {
+  body.printing-receipt * { visibility: hidden; }
+  body.printing-receipt .receipt, body.printing-receipt .receipt * { visibility: visible; }
+  body.printing-receipt .receipt { position: absolute; left: 0; top: 0; width: 72mm; border: 0; border-radius: 0; padding: 0; font-family: sans-serif; font-size: 11pt; color: #000; }
+  body.printing-receipt .receipt .receipt-head p { color: #000; }
+}

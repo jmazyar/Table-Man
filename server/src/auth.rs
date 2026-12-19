@@ -157,6 +157,25 @@ pub async fn verify_password(password: String, hash: Option<String>) -> bool {
     tokio::task::spawn_blocking(move || bcrypt::verify(password, &hash).unwrap_or(false)).await.unwrap_or(false)
 }
 
+/// Checks the signed-in person's own password, for actions a guest at a shared screen must not
+/// take, such as leaving the checkout screen.
+pub async fn confirm_password(st: &St, user: AuthUser, password: &Option<String>) -> Result<(), ApiError> {
+    let password = password.clone().unwrap_or_default();
+    let (table, id) = match user.staff_id {
+        None => ("owners", user.restaurant_id),
+        Some(staff_id) => ("staff", staff_id),
+    };
+    let stored: Option<String> = {
+        let mut c = st.db.acquire().await?;
+        sqlx::query_scalar(&format!("SELECT password FROM {table} WHERE id=$1")).bind(id).fetch_optional(&mut *c).await?
+    };
+    // Not 401, which would sign the screen out.
+    if password.is_empty() || !verify_password(password, stored).await {
+        return Err(bad("Wrong password."));
+    }
+    Ok(())
+}
+
 /// True when no owner or staff account uses this email.
 pub async fn email_available(c: &mut Conn, email: &str) -> Result<bool, ApiError> {
     let owners: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM owners WHERE email=$1").bind(email).fetch_one(&mut *c).await?;
