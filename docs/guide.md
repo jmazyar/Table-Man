@@ -87,7 +87,7 @@ Under **More → Payments**, the owner connects the restaurant's own [Stripe](ht
 
 A guest who chooses **Pay online now** goes to Stripe's payment page and then back to your guest page. The kitchen gets the order once it is paid, marked **Paid · online**. Until then it is shown as **Waiting for online payment** under **Orders**, and the guest can press **Pay now** to try again. Orders not paid within 35 minutes are cancelled. Refunds are made in your Stripe dashboard.
 
-The secret key stays on the TableMan computer and is not part of backup files, so connect Stripe again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address.
+The secret key stays on the TableMan computer and is not part of backup files, so connect Stripe again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address (see [Guests outside the restaurant](online.md)).
 
 ## Bookings
 

@@ -23,7 +23,13 @@ use fltk::{
     window::Window,
 };
 
-use crate::{autobackup, db::RowExt, util::now_ms, Ready, St};
+use crate::{
+    autobackup,
+    db::RowExt,
+    tunnel::{self, Phase},
+    util::now_ms,
+    Ready, St,
+};
 
 /// False when started with WINDOW=off or --no-window, for example as a background service.
 pub fn wanted() -> bool {
@@ -35,6 +41,8 @@ pub fn wanted() -> bool {
 #[derive(Default)]
 struct Snapshot {
     restaurant: String,
+    /// The guest page of the only restaurant, such as "/r/bistro", for the online link.
+    guest_path: String,
     devices: Vec<(String, String)>,
     backup_note: String,
     /// The result of "Back up now", shown for a minute instead of the note.
@@ -52,7 +60,7 @@ const ACCENT_DARK: u32 = 0x1b4535;
 const ACCENT_SOFT: u32 = 0xe4eee1;
 const DANGER: u32 = 0xa33c37;
 const DANGER_SOFT: u32 = 0xf8e3e1;
-const QR_SIZE: i32 = 184;
+const QR_SIZE: i32 = 170;
 
 /// The app icon (drawn by docs/scripts/make_icons.py from the web app's icon).
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
@@ -116,12 +124,12 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     app::background(0xf7, 0xf8, 0xf3);
     app::set_visible_focus(false);
 
-    let mut window = Window::default().with_size(900, 680).with_label("TableMan").center_screen();
+    let mut window = Window::default().with_size(1000, 760).with_label("TableMan").center_screen();
     window.set_color(hex(PAGE));
     if let Ok(icon) = PngImage::from_data(ICON_PNG) {
         window.set_icon(Some(icon));
     }
-    window.size_range(660, 580, 0, 0);
+    window.size_range(860, 724, 0, 0);
     window.make_resizable(true);
 
     let mut page = Flex::default_fill().column();
@@ -201,7 +209,9 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     middle.fixed(&devices_card, 300);
     middle.end();
 
-    // Data, backups and starting with the computer
+    // Data, backups and starting with the computer; guests outside the restaurant
+    let mut bottom = Flex::default().row();
+    bottom.set_pad(18);
     let mut data = card();
     let heading = text("YOUR DATA", 12, MUTED, true);
     let mut folder = text("", 14, INK, false);
@@ -209,12 +219,12 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     let mut buttons = Flex::default().row();
     buttons.set_pad(10);
     let mut backup = action("Back up now", false);
-    let mut open_folder = action("Open data folder", false);
-    let mut open_log = action("Open log", false);
+    let mut open_folder = action("Data folder", false);
+    let mut open_log = action("Log", false);
     Frame::default();
-    buttons.fixed(&backup, 150);
-    buttons.fixed(&open_folder, 170);
-    buttons.fixed(&open_log, 120);
+    buttons.fixed(&backup, 140);
+    buttons.fixed(&open_folder, 130);
+    buttons.fixed(&open_log, 80);
     buttons.end();
     let mut startup = button::CheckButton::default().with_label("Start TableMan when this computer starts");
     startup.set_label_size(15);
@@ -222,12 +232,36 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     startup.set_selection_color(hex(ACCENT));
     startup.set_checked(autostart::enabled());
     data.fixed(&heading, 18);
-    data.fixed(&folder, 22);
+    data.fixed(&folder, 40);
     data.fixed(&note, 40);
     data.fixed(&buttons, 44);
     data.fixed(&startup, 28);
     data.end();
-    page.fixed(&data, 220);
+
+    let mut online = card();
+    let heading = text("GUESTS OUTSIDE THE RESTAURANT", 12, MUTED, true);
+    let mut online_status = text("", 14, INK, false);
+    let mut online_address = text("", 16, ACCENT, true);
+    let mut online_buttons = Flex::default().row();
+    online_buttons.set_pad(10);
+    let mut online_switch = action("Go online", true);
+    let mut copy_link = action("Copy link", false);
+    let mut own_domain = action("Own domain…", false);
+    Frame::default();
+    online_buttons.fixed(&online_switch, 130);
+    online_buttons.fixed(&copy_link, 110);
+    online_buttons.fixed(&own_domain, 130);
+    online_buttons.end();
+    let free = text("Free, through Cloudflare. Nothing to install or set up.", 12, MUTED, false);
+    online.fixed(&heading, 18);
+    online.fixed(&online_status, 44);
+    online.fixed(&online_address, 24);
+    online.fixed(&online_buttons, 44);
+    online.fixed(&free, 20);
+    online.end();
+    bottom.fixed(&online, 440);
+    bottom.end();
+    page.fixed(&bottom, 250);
 
     let mut footer = Flex::default().row();
     let mut dashboard = action("Open dashboard", true);
@@ -244,6 +278,9 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     window.show();
     backup.deactivate();
     dashboard.deactivate();
+    online_switch.deactivate();
+    copy_link.deactivate();
+    own_domain.deactivate();
 
     let ready: Rc<RefCell<Option<Ready>>> = Rc::new(RefCell::new(None));
     let snapshot = Arc::new(Mutex::new(Snapshot::default()));
@@ -285,6 +322,23 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
             say(s.as_ref(), text);
         });
     });
+    online_switch.set_callback(|_| {
+        if tunnel::view().phase == Phase::Off {
+            tunnel::go_online();
+        } else {
+            tunnel::go_offline();
+        }
+    });
+    let s = snapshot.clone();
+    copy_link.set_callback(move |b| {
+        let Some(address) = tunnel::address() else { return };
+        let path = s.lock().unwrap_or_else(|e| e.into_inner()).guest_path.clone();
+        app::copy(&format!("{address}{path}"));
+        b.set_label("Copied");
+        let mut b = b.clone();
+        app::add_timeout3(2.0, move |_| b.set_label("Copy link"));
+    });
+    own_domain.set_callback(|_| ask_own_domain());
     startup.set_callback(|b| {
         if let Err(error) = autostart::set(b.is_checked()) {
             tracing::warn!("Could not change starting with the computer: {error}");
@@ -320,6 +374,8 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                     status.redraw();
                     backup.activate();
                     dashboard.activate();
+                    online_switch.activate();
+                    own_domain.activate();
                     set_text(&mut folder, &format!("Data folder: {}", st.cfg.data_dir.display()));
                     *data_dir.borrow_mut() = Some(st.cfg.data_dir.clone());
                     match st.cfg.network_url() {
@@ -374,6 +430,28 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                 snapshot.devices.iter().map(|(name, detail)| format!("{name}\n{detail}")).collect::<Vec<_>>().join("\n\n")
             };
             set_text(&mut devices, &list);
+
+            let view = tunnel::view();
+            let (state, shown) = match view.phase {
+                Phase::Off => (
+                    match &view.own_domain {
+                        Some(_) => "Off. Go online to take orders at your own address from anywhere.".to_string(),
+                        None => "Off. Guests on your Wi-Fi can already scan the table codes, order and pay. Go online to take orders from anywhere too.".to_string(),
+                    },
+                    view.own_domain.clone().unwrap_or_default(),
+                ),
+                Phase::Online => (view.message.clone(), view.address.as_ref().map(|a| format!("{a}{}", snapshot.guest_path)).unwrap_or_default()),
+                Phase::Working | Phase::Problem => (view.message.clone(), String::new()),
+            };
+            set_text(&mut online_status, &state);
+            online_status.set_label_color(hex(if view.phase == Phase::Problem { DANGER } else { INK }));
+            set_text(&mut online_address, &shown);
+            let label = if view.phase == Phase::Off { "Go online" } else { "Go offline" };
+            if online_switch.label() != label {
+                online_switch.set_label(label);
+                online_switch.redraw();
+            }
+            if view.phase == Phase::Online { copy_link.activate() } else { copy_link.deactivate() }
         }
         app::repeat_timeout3(0.5, handle);
     });
@@ -404,6 +482,26 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     }
     let _ = (&ready_for_tray, app);
     Ok(())
+}
+
+/// Sets or removes the owner's own domain for the tunnel (see "Going online" in the guide).
+fn ask_own_domain() {
+    let current = tunnel::view().own_domain;
+    let intro = match &current {
+        Some(address) => format!("Your own address is {address}.\n\nTo change it, paste a new tunnel token from Cloudflare. Leave it empty to use a free quick link instead."),
+        None => "Use your own address, such as order.your-restaurant.com, with a free Cloudflare account. The guide \"Going online\" on the TableMan website shows how.\n\nPaste the tunnel token from Cloudflare:".to_string(),
+    };
+    let Some(token) = dialog::password_default(&intro, "") else { return };
+    if token.trim().is_empty() {
+        if current.is_some() {
+            let _ = tunnel::set_own_domain(None);
+        }
+        return;
+    }
+    let Some(address) = dialog::input_default("The address you gave the tunnel in Cloudflare, such as order.your-restaurant.com:", current.as_deref().unwrap_or("")) else { return };
+    if let Err(error) = tunnel::set_own_domain(Some((token, address))) {
+        dialog::alert_default(&error);
+    }
 }
 
 fn confirm_close() -> bool {
@@ -501,11 +599,14 @@ async fn watch(st: St, out: Arc<Mutex<Snapshot>>) {
 async fn collect(st: &St) -> Result<Snapshot, sqlx::Error> {
     let mut c = st.db.acquire().await?;
     let mut restaurants = HashMap::new();
-    for row in sqlx::query("SELECT id,name FROM owners ORDER BY id").fetch_all(&mut *c).await? {
+    let mut slugs = Vec::new();
+    for row in sqlx::query("SELECT id,name,slug FROM owners ORDER BY id").fetch_all(&mut *c).await? {
         if let (Ok(id), Ok(name)) = (row.int("id"), row.text("name")) {
             restaurants.insert(id, name);
         }
+        slugs.push(row.text("slug").unwrap_or_default());
     }
+    let guest_path = if slugs.len() == 1 { format!("/r/{}", slugs[0]) } else { String::new() };
     let mut staff = HashMap::new();
     for row in sqlx::query("SELECT id,name FROM staff").fetch_all(&mut *c).await? {
         if let (Ok(id), Ok(name)) = (row.int("id"), row.text("name")) {
@@ -535,7 +636,7 @@ async fn collect(st: &St) -> Result<Snapshot, sqlx::Error> {
             (device_name(&seen.agent), detail.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
         })
         .collect();
-    Ok(Snapshot { restaurant, devices, backup_note: autobackup::note(st), ..Snapshot::default() })
+    Ok(Snapshot { restaurant, guest_path, devices, backup_note: autobackup::note(st), ..Snapshot::default() })
 }
 
 /// A short name for a device from its browser's description, such as "iPad · Safari".

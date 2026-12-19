@@ -348,6 +348,8 @@ async fn network(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr
     Ok(Json(json!({
         "address": st.cfg.network_url(),
         "local_address": st.local_url,
+        // The public address while the Cloudflare tunnel is on (switched in the TableMan window).
+        "online_address": crate::tunnel::address(),
         "loopback_only": st.cfg.host.is_loopback(),
         "devices": devices,
     })))

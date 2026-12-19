@@ -77,6 +77,19 @@ function StaffDevices({reachable, localAddress, loopbackOnly}) {
   </div>;
 }
 
+/** The public link while the TableMan window has "Go online" on, or how to get one. */
+function OnlineLink({restaurant, onMessage}) {
+  const network = useResource('/network', {poll: 10000});
+  const online = network.data?.online_address;
+  if (!network.data) return null;
+  if (!online) return <p className="online-note">Guests on your Wi-Fi can already order and pay. To take orders from guests anywhere, press <strong>Go online</strong> in the TableMan window on the computer running TableMan. It is free, and the <a href="https://jmazyar.github.io/Table-Man/online.html" target="_blank" rel="noreferrer">guide</a> explains the options.</p>;
+  return <>
+    <h3>Online link</h3>
+    <p>Works from anywhere while TableMan is online. Share it on your website, social media or Google profile.</p>
+    <ShareLink label="Online link" url={`${online}/r/${restaurant.slug}`} copyLabel="Copy online link" viewLabel="Open" onMessage={onMessage}/>
+  </>;
+}
+
 export default function Links({restaurant, network}) {
   const [message, setMessage] = useState('');
   // Opened as localhost without a network address: links would point to this computer only.
@@ -96,6 +109,7 @@ export default function Links({restaurant, network}) {
     {message && <p role="status">{message}</p>}
     <ShareLink label="Reservation link" url={`${restaurantUrl(restaurant.slug)}#book`} copyLabel="Copy booking link" viewLabel="View booking page" onMessage={setMessage}/>
     <ShareLink label="Restaurant link" url={restaurantUrl(restaurant.slug)} copyLabel="Copy link" viewLabel="View menu" onMessage={setMessage}/>
+    {restaurant.role !== 'staff' && <OnlineLink restaurant={restaurant} onMessage={setMessage}/>}
     <div className="sectionhead table-heading"><h2>Table QR codes</h2><button className="secondary" onClick={printAll}>Print all codes</button></div>
     <p>Each code opens the menu and assigns orders to its table. Print a code and place it on that table.</p>
     {local && <p className="qr-notice" role="status">These codes use {location.host}, which a guest's phone cannot reach. Connect this computer to your network and restart TableMan, or open this dashboard using your public domain, then print the codes.</p>}

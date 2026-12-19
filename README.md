@@ -20,6 +20,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
 - Order at a table, or as eat in, takeaway or restaurant delivery, with a note for the kitchen and a payment preference.
+- Go online with one button: a free public link through Cloudflare, or your own domain, so guests can order from anywhere.
 - Online payment with the restaurant's own Stripe account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay and other local methods. Orders reach the kitchen once paid.
 - Live order status: received, accepted, being prepared, ready.
 - Call for assistance, water or the bill from the table.
@@ -101,6 +102,7 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | SMTP server for email. Without `MAIL_HOST`, emails are written to the program's log, which is where password reset links appear on a local installation. |
 | `RATE_LIMIT_PER_MINUTE` | Sign-in, registration and reset requests per client address per minute (default 30; guest submissions get four times this). |
 | `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Real-IP`. |
+| `TUNNEL` | `quick` goes online with a free Cloudflare quick link at start; `off` keeps it off. Otherwise the window's **Go online** switch decides. |
 
 ## Project structure
 

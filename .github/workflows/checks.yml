@@ -100,6 +100,18 @@ jobs:
           for _ in $(seq 1 60); do curl -sf http://localhost:8081/api/health >/dev/null && break; sleep 1; done
           STRIPE_STAND_IN=http://127.0.0.1:8091 python docs/scripts/smoke_test.py http://localhost:8081 2>&1 | tee "$RUNNER_TEMP/tests-postgres.log"
 
+      # "Go online" against the real Cloudflare. Quick links come without any guarantee from
+      # Cloudflare, so a problem here is reported as a warning and does not fail the run.
+      - name: Online link through Cloudflare
+        continue-on-error: true
+        run: |
+          DATA_DIR="$RUNNER_TEMP/tunnel" PORT=8082 TUNNEL=quick server/target/release/tableman > "$RUNNER_TEMP/tunnel.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://localhost:8082/api/health >/dev/null && break; sleep 1; done
+          python docs/scripts/tunnel_test.py http://localhost:8082 "$RUNNER_TEMP/tunnel" 2>&1 | tee "$RUNNER_TEMP/tests-tunnel.log" || {
+            echo "::warning title=Online link::$(tail -n 30 "$RUNNER_TEMP/tests-tunnel.log" "$RUNNER_TEMP/tunnel.log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+            exit 1
+          }
+
       # The end of each test and server log, also as annotations, which are readable without signing in.
       - name: Server logs
         if: failure()
@@ -204,14 +216,21 @@ jobs:
           $before = $folders | ForEach-Object { Get-ChildItem -Force -Name $_ }
           $copy = New-Item -ItemType Directory "$env:RUNNER_TEMP\portable"
           Copy-Item server\target\release\tableman.exe $copy
+          # "Go online" too, so cloudflared is checked for traces as well.
+          $env:TUNNEL = "quick"
           $app = Start-Process -FilePath "$copy\tableman.exe" -PassThru -WorkingDirectory $copy `
             -RedirectStandardOutput "$env:RUNNER_TEMP\windows-portable.log" -RedirectStandardError "$env:RUNNER_TEMP\windows-portable-errors.log"
           $ready = $false
           foreach ($i in 1..60) {
             try { Invoke-RestMethod http://localhost:8080/api/health | Out-Null; $ready = $true; break } catch { Start-Sleep -Seconds 1 }
           }
-          Start-Sleep -Seconds 5
+          $tunnel = "$copy\tableman-data\tools\cloudflared.exe"
+          foreach ($i in 1..90) { if (Test-Path $tunnel) { break }; Start-Sleep -Seconds 1 }
+          Start-Sleep -Seconds 15
           Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
+          # Ending TableMan this abruptly leaves cloudflared running; TableMan ends it on its next start.
+          Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (Test-Path $tunnel) { Write-Output "cloudflared ran from $tunnel" } else { Write-Output "::warning title=Online link::cloudflared was not downloaded, so it was not checked for traces" }
           if (-not $ready) { Write-Error "TableMan with its window did not start"; exit 1 }
           $after = $folders | ForEach-Object { Get-ChildItem -Force -Name $_ }
           $new = $after | Where-Object { $before -notcontains $_ }

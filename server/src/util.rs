@@ -179,9 +179,12 @@ impl RateLimiter {
 
 /// The address of the device making a request: its own, or the one a trusted proxy reports.
 pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
-    let forwarded = headers.get("x-real-ip").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<IpAddr>().ok());
-    match forwarded {
-        Some(real) if cfg.trust_proxy => real,
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<IpAddr>().ok());
+    match (header("x-real-ip"), header("cf-connecting-ip")) {
+        (Some(real), _) if cfg.trust_proxy => real,
+        // Guests coming through the Cloudflare tunnel (tunnel.rs) arrive from this computer;
+        // Cloudflare names the guest's own address, so each guest gets their own rate limit.
+        (_, Some(guest)) if peer.to_canonical().is_loopback() => guest,
         _ => peer,
     }
     .to_canonical()

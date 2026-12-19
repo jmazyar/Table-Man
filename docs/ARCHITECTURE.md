@@ -45,7 +45,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | File | Responsibility |
 | --- | --- |
 | `main.rs` | Startup, shared state, routing, middleware and the log (console and `tableman.log` in the data folder). With the control panel, the server runs on a background thread. |
-| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build and Docker leave the feature out. |
+| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups, going online and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build and Docker leave the feature out. |
 | `../assets/` | The app icon as PNG and ICO (made by `docs/scripts/make_icons.py` from the web app's `icon.svg`): window and tray icon, the Windows program icon (`build.rs`) and the Mac app icon (Publish). |
 | `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". |
 | `config.rs` | Environment settings, data folder, the stored secret and the computer's network address. |
@@ -60,6 +60,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the provider catalog (`countries.rs`). |
 | `menu.rs` | Menu items, photos, availability and display order. |
 | `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
+| `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
 | `payments.rs` | Online payments: connecting the owner's Stripe account, Stripe Checkout pages for guest orders, checking payments and cancelling unpaid online orders. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
@@ -182,6 +183,7 @@ Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql
 - Every query is parameterised. Every owner query is scoped to the signed-in restaurant. Guests reach orders and reservations only through unguessable tokens.
 - Uploaded images are decoded before they are stored. Google review links must be HTTPS on a Google host.
 - Unexpected errors are logged on the server and return a generic message.
+- Behind the Cloudflare tunnel, guests' requests arrive from this computer, so rate limits use the guest address Cloudflare reports (`CF-Connecting-IP`), trusted only on requests from this computer itself. The tunnel token is kept in `tunnel.json` in the data folder, readable only by the user running TableMan, and passed to `cloudflared` in its environment rather than on the command line.
 
 ## Deploying beyond one machine
 

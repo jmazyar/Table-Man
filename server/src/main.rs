@@ -25,6 +25,7 @@ mod restaurant;
 mod service;
 mod staff;
 mod tables;
+mod tunnel;
 mod util;
 mod web;
 
@@ -114,6 +115,7 @@ fn main() {
             tracing::warn!("The control panel could not open ({error}). TableMan keeps running without it; press Ctrl+C to stop.");
             let _ = server.join();
         }
+        tunnel::stop();
         std::process::exit(0);
     }
     if let Err(error) = runtime().block_on(run(None)) {
@@ -201,11 +203,19 @@ async fn run(ready: Option<mpsc::Sender<Result<Ready, String>>>) -> Result<(), B
     }
     tokio::spawn(autobackup::daily(state.clone()));
     tokio::spawn(payments::watch(state.clone()));
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await?;
+    // cloudflared reaches the program on this computer, at the address it listens on.
+    let origin = match state.cfg.host {
+        std::net::IpAddr::V4(ip) if ip.is_unspecified() || ip.is_loopback() => format!("http://127.0.0.1:{}", state.cfg.port),
+        std::net::IpAddr::V6(ip) if ip.is_unspecified() || ip.is_loopback() => format!("http://[::1]:{}", state.cfg.port),
+        ip => format!("http://{}", SocketAddr::new(ip, state.cfg.port)),
+    };
+    tunnel::init(&state.cfg.data_dir, origin, tokio::runtime::Handle::current());
+    let served = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await;
+    tunnel::stop();
     if let Some(announcement) = announcement {
         announcement.stop();
     }
-    Ok(())
+    Ok(served?)
 }
 
 fn api() -> Router<St> {

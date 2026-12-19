@@ -53,7 +53,7 @@ Mark the file as a program once (right-click → Properties → Permissions → 
 
 ### The TableMan window
 
-The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. Keep it open while you use TableMan: closing it stops TableMan for every tablet and phone, so it asks first. **Hide to tray** puts it out of the way as a small TableMan icon in the Windows notification area or the Mac menu bar; click the icon to bring the window back, or right-click it for more. Tick **Start TableMan when this computer starts** to have it ready every morning.
+The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. **Go online** under **Guests outside the restaurant** gives a free public link, so guests can order from anywhere (see [Guests outside the restaurant](online.md)). Keep it open while you use TableMan: closing it stops TableMan for every tablet and phone, so it asks first. **Hide to tray** puts it out of the way as a small TableMan icon in the Windows notification area or the Mac menu bar; click the icon to bring the window back, or right-click it for more. Tick **Start TableMan when this computer starts** to have it ready every morning.
 
 Click **Open dashboard** to run your restaurant. The dashboard opens in your browser, on this computer or any other device.
 
@@ -87,7 +87,7 @@ Go to **More → Links & QR** and click **Print all codes**. The codes contain t
 
 ### Guest Wi-Fi
 
-Guests' phones must reach the TableMan computer to order. Many routers keep guest Wi-Fi separate from your own network ("client isolation" or "guest network"). Either put the TableMan computer on the network your guests use, or allow guest devices to reach it in your router's settings. Guests on mobile data cannot reach TableMan unless you put it on the internet (see [Online access](#online-access)).
+Guests' phones must reach the TableMan computer to order. Many routers keep guest Wi-Fi separate from your own network ("client isolation" or "guest network"). Either put the TableMan computer on the network your guests use, or allow guest devices to reach it in your router's settings. Guests on mobile data cannot reach TableMan unless you put it on the internet (see [Guests outside the restaurant](online.md)).
 
 ## Every day
 
@@ -152,6 +152,7 @@ export PUBLIC_URL=http://192.168.1.20:8080
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your email provider's SMTP settings, for password resets and reservation emails. |
 | `RATE_LIMIT_PER_MINUTE` | How often sign-in and guest forms can be sent from one device per minute (default 30). |
 | `TRUST_PROXY` | Set to `true` only when TableMan runs behind a web server such as Caddy or nginx. |
+| `TUNNEL` | `quick` goes online with a free Cloudflare quick link at start, also without the window; `off` keeps it off. Without it, TableMan does what the window's **Go online** switch was last set to. |
 
 ### Email
 
@@ -194,7 +195,7 @@ TableMan creates its tables the first time. Back up with `pg_dump` instead of co
 
 ### Online access
 
-To let guests order and book from anywhere, TableMan must be reachable on the internet over HTTPS. A common setup is a small rented server with a domain name, running TableMan behind [Caddy](https://caddyserver.com/), which handles HTTPS certificates automatically:
+To let guests order and book from anywhere, TableMan must be reachable on the internet over HTTPS. [Guests outside the restaurant](online.md) compares the options, starting with the free **Go online** button in the TableMan window. On a rented server, a common setup is a small rented server with a domain name, running TableMan behind [Caddy](https://caddyserver.com/), which handles HTTPS certificates automatically:
 
 ```text
 bookings.your-restaurant.com {
