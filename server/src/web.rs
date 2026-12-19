@@ -90,9 +90,10 @@ pub async fn security_headers(mut response: Response) -> Response {
 }
 
 /// The restaurant link name in a guest page address, `r/<slug>`.
+/// Slugs are URL-safe base64 (letters, digits, - and _) or a name the owner chose.
 fn guest_slug(path: &str) -> Option<&str> {
     let slug = path.strip_prefix("r/")?.trim_end_matches('/');
-    (!slug.is_empty() && slug.len() <= 80 && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then_some(slug)
+    (!slug.is_empty() && slug.len() <= 80 && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(slug)
 }
 
 fn escape(text: &str) -> String {
@@ -239,6 +240,7 @@ mod tests {
     fn guest_pages_and_values() {
         assert_eq!(guest_slug("r/la-piazza"), Some("la-piazza"));
         assert_eq!(guest_slug("r/la-piazza/"), Some("la-piazza"));
+        assert_eq!(guest_slug("r/wIqWS-Jhqjq1Q_B6"), Some("wIqWS-Jhqjq1Q_B6"));
         assert_eq!(guest_slug("r/../secret"), None);
         assert_eq!(guest_slug("assets/app.js"), None);
         assert_eq!(price(1250), "12.50");
