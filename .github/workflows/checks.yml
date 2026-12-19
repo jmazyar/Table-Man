@@ -40,6 +40,10 @@ jobs:
       CARGO_TERM_COLOR: never
       RATE_LIMIT_PER_MINUTE: "500"
       JWT_SECRET: checks-only-secret-that-is-long-enough-1234567890
+    # Bash with pipefail: a test piped into tee still fails the step when the test fails.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
 

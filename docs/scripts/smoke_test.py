@@ -290,7 +290,7 @@ def online_payments(token, manager_token, slug, dish):
     call("PUT", "/payments/nowhere", {"secret_key": "sk_test_tableman"}, token=token, expect=404)
     stripe = call("PUT", "/payments/stripe", {"secret_key": "sk_test_tableman"}, token=token)["providers"][0]
     check(stripe["connected"] and stripe["test_mode"] and stripe["online_enabled"] and stripe["account_name"] == "Stand-in Stripe"
-          and stripe["key_hint"] == "sk_test_…tman" and "secret" not in json.dumps(stripe), "Stripe connected, key never shown")
+          and stripe["key_hint"] == "sk_test_…tman" and "secret" not in json.dumps(stripe), f"Stripe connected, key never shown: {stripe}")
     check(call("GET", f"/public/{slug}")["online_payment"] is True, "guests are offered online payment")
 
     back = f"{BASE}/r/{slug}?table=1"
@@ -404,7 +404,8 @@ def google_details(token, slug):
     check(me["address"] == "1 Test Street, Berlin" and me["phone"] == "+49 30 1234", "details for Google saved")
     check(call("GET", f"/public/{slug}")["address"] == "1 Test Street, Berlin", "guests see the address")
     html = urllib.request.urlopen(f"{BASE}/r/{slug}").read().decode()
-    check(f"<title>{me['name']} · Menu" in html and 'property="og:title"' in html and "team tools for restaurants" not in html, "guest page title and preview")
+    check(f"<title>{me['name']} · Menu" in html and 'property="og:title"' in html and "team tools for restaurants" not in html,
+          f"guest page title and preview: {html[html.find('<title>'):html.find('</title>') + 8]!r}")
     check("</script><b>" not in html and "<b>" not in html, "details cannot break out of the page")
     start = html.index('<script type="application/ld+json">') + len('<script type="application/ld+json">')
     data = json.loads(html[start:html.index("</script>", start)])
