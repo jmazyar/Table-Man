@@ -87,7 +87,7 @@ jobs:
       - name: End-to-end and browser tests with SQLite
         run: |
           python docs/scripts/fake_providers.py 8090 > "$RUNNER_TEMP/providers-sqlite.log" 2>&1 &
-          STRIPE_API_BASE=http://127.0.0.1:8090 DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
+          STRIPE_API_BASE=http://127.0.0.1:8090 SUMUP_API_BASE=http://127.0.0.1:8090 DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/health >/dev/null && break; sleep 1; done
           STRIPE_STAND_IN=http://127.0.0.1:8090 python docs/scripts/smoke_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-sqlite.log"
           SCREENSHOTS=.cache/ui-screenshots python docs/scripts/ui_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-ui.log"
@@ -95,7 +95,7 @@ jobs:
       - name: End-to-end tests with PostgreSQL
         run: |
           python docs/scripts/fake_providers.py 8091 > "$RUNNER_TEMP/providers-postgres.log" 2>&1 &
-          STRIPE_API_BASE=http://127.0.0.1:8091 DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
+          STRIPE_API_BASE=http://127.0.0.1:8091 SUMUP_API_BASE=http://127.0.0.1:8091 DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
             server/target/release/tableman > "$RUNNER_TEMP/postgres.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://localhost:8081/api/health >/dev/null && break; sleep 1; done
           STRIPE_STAND_IN=http://127.0.0.1:8091 python docs/scripts/smoke_test.py http://localhost:8081 2>&1 | tee "$RUNNER_TEMP/tests-postgres.log"

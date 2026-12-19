@@ -25,6 +25,7 @@ mod restaurant;
 mod service;
 mod staff;
 mod tables;
+mod terminals;
 mod tunnel;
 mod util;
 mod web;
@@ -231,6 +232,7 @@ fn api() -> Router<St> {
         .merge(reports::routes())
         .merge(backup::routes())
         .merge(payments::routes())
+        .merge(terminals::routes())
         .merge(public::routes())
         .fallback(|| async { error::not_found("Not found") })
 }

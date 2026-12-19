@@ -30,7 +30,7 @@ const MANAGE = [
   ['reports', 'Reports', 'manager', 'Sales, best sellers, bookings and spreadsheet export.'],
   ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
   ['settings', 'Settings', 'manager', 'Restaurant details, what guests can do, opening hours.'],
-  ['payments', 'Payments', 'owner', 'Let guests pay online when they order, with your own Stripe account.'],
+  ['payments', 'Payments', 'owner', 'Online payment and card readers, with your own Stripe or SumUp account.'],
   ['staff', 'Team', 'owner', 'Sign-ins for managers and staff.'],
   ['backup', 'Backup', 'owner', 'Save everything to one file, or restore it on a new computer.'],
   ['account', 'Account', 'staff', 'Your password.'],

@@ -54,6 +54,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `schema.sql` | The database schema, written once for both SQLite and PostgreSQL. |
 | `migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |
 | `migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
+| `migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer. |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -61,6 +62,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `menu.rs` | Menu items, photos, availability and display order. |
 | `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
+| `terminals.rs` | Card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API): listing and pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
 | `payments.rs` | Online payments: connecting the owner's Stripe account, Stripe Checkout pages for guest orders, checking payments and cancelling unpaid online orders. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
@@ -124,6 +126,17 @@ When the owner has connected Stripe (`PUT /api/payments/stripe` with a secret ke
 
 Because TableMan asks Stripe rather than waiting for Stripe to call it, payments work without a public address or webhooks. Secret keys are never sent back to the browser and are left out of backup files.
 
+### Card readers
+
+Staff charge a table's open bill (`POST /api/terminal-payments` with `table_number`) or one order (`order_id`) on a reader of the restaurant's Stripe or SumUp account:
+
+1. TableMan records which orders are unpaid now, their total and currency, in a `payments` row of kind `terminal`. One reader takes one payment at a time.
+2. Stripe: a PaymentIntent for `card_present` is created and handed to the reader (`process_payment_intent`). SumUp: a checkout is sent to the reader (`/v0.1/merchants/<code>/readers/<id>/checkout`).
+3. The staff screen asks for the result every two seconds (`GET /api/terminal-payments/<id>`), and a background task checks open payments every 20 seconds. TableMan asks the provider: the PaymentIntent and the reader's action at Stripe, the transaction by its `client_transaction_id` at SumUp.
+4. When paid, the recorded orders are marked paid by card. If the table has nothing left to pay, its requests are closed and it is marked for cleaning, as settling does. Orders added during the payment stay unpaid.
+
+A cancelled SumUp payment is still checked for 15 minutes, because the cancel can reach the reader after the guest has paid; a payment that went through is recorded. Payments with no answer for 15 minutes are given up. `SUMUP_API_BASE`, like `STRIPE_API_BASE`, points the calls at the checks' stand-in.
+
 ## Kitchen and dining room
 
 The dashboard polls active orders and open requests every 10 seconds. New ones raise a badge, a title counter and, when sound alerts are on, a chime and a browser notification. The kitchen board groups tickets by stage and highlights tickets older than 20 minutes. `/?kitchen=1` opens the board full screen for a kitchen display.
@@ -165,8 +178,8 @@ The Reports tab covers a date range in the restaurant's time zone. Revenue count
 | `reservations` | Guest, contact, party size, start time, status, note, assigned table, guest token. |
 | `opening_hours` | Weekly opening periods per restaurant. |
 | `restaurant_provider_preferences` | Payment and delivery providers the owner works with. |
-| `payment_accounts` | The owner's connected payment provider: secret key, account name and whether guests may pay online. |
-| `payments` | Each online payment attempt: provider reference (Stripe Checkout session), amount, currency and status (`pending`, `paid`, `expired`). |
+| `payment_accounts` | The owner's connected payment providers: secret key, account name, SumUp merchant code and whether guests may pay online (Stripe). |
+| `payments` | Each payment attempt, online (`kind` `online`, a Stripe Checkout session) or on a card reader (`terminal`: the reader, the table or order and the order ids it covers): provider reference, amount, currency, status (`pending`, `paid`, `failed`, `cancelled`, `expired`) and the provider's message. |
 
 Deleting a restaurant deletes its rows in every table. Prices are integer hundredths of the restaurant currency. Changing currency does not convert menu prices; past orders keep the currency they were placed in. Photos (JPEG or PNG, under 5 MB and 25 megapixels, decoded to verify them) are stored in the database, so a backup includes them. Image URLs contain a content hash, so browsers cache them for a year.
 
@@ -174,7 +187,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` and `migration-3.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-4.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 
@@ -191,7 +204,7 @@ The same program runs on a server or container platform; `Dockerfile` and `compo
 
 ## Not included
 
-- Card terminals, payment providers other than Stripe, and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
+- Online payment providers other than Stripe, card readers other than Stripe's and SumUp's, and sending orders to delivery platforms. Provider choices in settings are recorded preferences only.
 - Native mobile apps. The web app is responsive and installable to the home screen.
 - Push notifications when the dashboard is closed, and SMS.
 - Accounts for guests. Guests stay anonymous; their browser remembers their own orders and reservations.

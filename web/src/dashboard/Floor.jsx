@@ -5,6 +5,7 @@ import {countItems, money, summarizeItems, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import {useLive} from './live';
 import Service from './Service';
+import CardReader from '../components/CardReader';
 
 const statuses = ['available', 'occupied', 'reserved', 'cleaning'];
 
@@ -120,8 +121,9 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
             {restaurant.accept_card && <button disabled={busy} onClick={() => settle('card')}>Paid by card</button>}
             <button className="secondary" disabled={busy} onClick={() => settle('other')}>Paid (other)</button>
           </div>
-          <small>Settling records payment, completes served orders and closes the table's requests. It does not process a payment.</small>
+          <small>Settling records payment, completes served orders and closes the table's requests. It does not process a payment; a card reader below does.</small>
         </>}
+        {bill.data && <CardReader target={{table_number: number}} nothingDue={bill.data.orders.length === 0} onPaid={() => Promise.all([onChange(), bill.reload()])}/>}
       </div>
     </div>
   </div>;

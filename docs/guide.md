@@ -89,6 +89,21 @@ A guest who chooses **Pay online now** goes to Stripe's payment page and then ba
 
 The secret key stays on the TableMan computer and is not part of backup files, so connect Stripe again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address (see [Guests outside the restaurant](online.md)).
 
+## Card readers
+
+Staff can charge a bill on a card reader from TableMan, so nobody types the amount on the reader. TableMan works with the restaurant's own readers from **Stripe** (Stripe Reader S700, BBPOS WisePOS E) and **SumUp** (SumUp Solo).
+
+**Set up once (owner), under More → Payments:**
+
+1. Connect the account the reader belongs to. Stripe uses the same secret key as online payments. For SumUp, create an API key at [me.sumup.com](https://me.sumup.com) under **Settings → For developers → API keys**, and copy your merchant code from your SumUp profile.
+2. Under **Card readers → Pair a reader**, choose the account and enter the code the reader shows. On a SumUp Solo, open **Connections → API → Connect** to see it; the code works for five minutes. A Stripe reader needs a location in your Stripe dashboard (**Terminal → Locations**) first. Give each reader a name, such as "Counter".
+
+**During service:** open a table and, under its open bill, press **Charge on Counter** (or choose another reader). The amount appears on the reader, and the guest taps, inserts or swipes the card. When the payment goes through, TableMan marks the orders paid by card and, once the whole bill is paid, marks the table for cleaning, as **Paid by card** does. Orders added while the guest pays stay on the bill. A declined card is shown on the screen; charge again or settle another way. **Cancel** stops the payment on the reader. Single orders, such as takeaways, have a **Card reader** button under **Orders**.
+
+TableMan asks Stripe or SumUp for the result every few seconds, and keeps checking in the background if the screen is closed, so the reader and TableMan only need the internet, no other setup.
+
+**Trying it without a reader:** with a Stripe test key (`sk_test_…`), pair the code `simulated-wpe` to add a simulated reader. Charging it shows **Simulate card tap**. For SumUp, the [Virtual Solo](https://virtual-solo.sumup.com) gives a code to pair and takes the payment in your browser.
+
 ## Bookings
 
 ![A guest booking a table](screenshots/guest-booking.png)

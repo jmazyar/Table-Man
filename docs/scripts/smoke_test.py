@@ -251,6 +251,7 @@ def main():
     # Online payments, against the stand-in Stripe of fake_providers.py (STRIPE_STAND_IN is its address)
     if os.environ.get("STRIPE_STAND_IN"):
         online_payments(token, manager_token, slug, menu[0]["id"])
+        card_readers(token, manager_token, menu[0]["id"])
 
     # Passwords
     call("POST", "/password/forgot", {"email": owner_email})
@@ -316,6 +317,81 @@ def online_payments(token, manager_token, slug, dish):
     call("POST", f"/public/{slug}/orders", {**order, "return_url": back}, expect=400)
     call("DELETE", "/payments/stripe", token=token)
     check(not call("GET", "/payments", token=token)["providers"][0]["connected"], "Stripe disconnected")
+
+
+def stand_in(path, form=b"", key="sk_test_tableman"):
+    """Calls the stand-in provider directly, as a guest's card or a reader would."""
+    request = urllib.request.Request(os.environ["STRIPE_STAND_IN"] + path, data=form, method="POST",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(request) as response:
+        return json.loads(response.read())
+
+
+def card_readers(token, manager_token, dish):
+    check(call("GET", "/terminals", token=token) == {"readers": [], "problems": []}, "no readers without an account")
+    call("PUT", "/payments/stripe", {"secret_key": "sk_test_tableman"}, token=token)
+    call("PUT", "/payments/sumup", {"secret_key": "sk_test_tableman", "merchant_code": "MTEST1"}, token=token, expect=400)
+    call("PUT", "/payments/sumup", {"secret_key": "sup_sk_wrong", "merchant_code": "MTEST1"}, token=token, expect=400)
+    call("PUT", "/payments/sumup", {"secret_key": "sup_sk_test_tableman", "merchant_code": "NOPE1"}, token=token, expect=400)
+    call("PUT", "/payments/sumup", {"secret_key": "sup_sk_test_tableman", "merchant_code": ""}, token=token, expect=400)
+    sumup = next(p for p in call("PUT", "/payments/sumup", {"secret_key": "sup_sk_test_tableman", "merchant_code": "mtest1"}, token=token)["providers"]
+                 if p["provider"] == "sumup")
+    check(sumup["connected"] and sumup["merchant_code"] == "MTEST1" and not sumup["online_enabled"], "SumUp connected for card readers only")
+
+    call("POST", "/terminals/pair", {"provider": "stripe", "code": "simulated-wpe", "label": "Counter"}, token=manager_token, expect=403)
+    call("POST", "/terminals/pair", {"provider": "stripe", "code": "wrong-code", "label": "Counter"}, token=token, expect=400)
+    call("POST", "/terminals/pair", {"provider": "sumup", "code": "WRONG123", "label": "Bar"}, token=token, expect=400)
+    call("POST", "/terminals/pair", {"provider": "stripe", "code": "simulated-wpe", "label": "Counter"}, token=token)
+    readers = call("POST", "/terminals/pair", {"provider": "sumup", "code": "vsolo123", "label": "Bar"}, token=token)["readers"]
+    stripe_reader = next(r for r in readers if r["provider"] == "stripe")
+    solo = next(r for r in readers if r["provider"] == "sumup")
+    check(len(readers) == 2 and stripe_reader["label"] == "Counter" and stripe_reader["online"] and stripe_reader["simulated"]
+          and solo["label"] == "Bar" and solo["simulated"], "readers paired and listed")
+    check(len(call("GET", "/terminals", token=manager_token)["readers"]) == 2, "staff see the readers")
+
+    # A table's bill on the Stripe reader; an order added while the guest pays stays on the bill
+    check(call("GET", "/tables/4/bill", token=token)["orders"] == [], "table 4 starts without a bill")
+    call("POST", "/terminal-payments", {"reader": stripe_reader["id"], "table_number": 4}, token=token, expect=400)  # nothing to pay
+    first = call("POST", "/orders", {"table_number": 4, "items": [dish, dish]}, token=manager_token)
+    started = call("POST", "/terminal-payments", {"reader": stripe_reader["id"], "table_number": 4}, token=manager_token)
+    bill = call("GET", "/tables/4/bill", token=token)
+    check(started["status"] == "pending" and started["amount"] == bill["totals"][0]["total"], "charging the bill on the reader")
+    call("POST", "/terminal-payments", {"reader": stripe_reader["id"], "table_number": 4}, token=token, expect=409)  # reader busy
+    check(call("GET", f"/terminal-payments/{started['id']}", token=token)["status"] == "pending", "waiting for the card")
+    late = call("POST", "/orders", {"table_number": 4, "items": [dish]}, token=manager_token)
+    paid = call("POST", f"/terminal-payments/{started['id']}/simulate", token=token)
+    check(paid["status"] == "paid", "simulated tap pays")
+    bill = call("GET", "/tables/4/bill", token=token)
+    check([o["id"] for o in bill["orders"]] == [late["id"]], "only the orders on the bill when charging are paid")
+    check(next(o for o in call("GET", "/orders", token=token) if o["id"] == first["id"])["payment_method"] == "card", "paid by card")
+
+    # The rest on the SumUp reader: paying the whole bill settles the table
+    started = call("POST", "/terminal-payments", {"reader": solo["id"], "table_number": 4}, token=token)
+    check(call("GET", f"/terminal-payments/{started['id']}", token=token)["status"] == "pending", "SumUp waits for the reader")
+    call("POST", f"/terminal-payments/{started['id']}/simulate", token=token, expect=400)  # only Stripe from here
+    stand_in(f"/_test/sumup/{solo['id'].split(':')[1]}/SUCCESSFUL")
+    check(call("GET", f"/terminal-payments/{started['id']}", token=token)["status"] == "paid", "SumUp payment recorded")
+    check(call("GET", "/tables/4/bill", token=token)["orders"] == [], "bill fully paid")
+    check(next(t for t in call("GET", "/tables", token=token) if t["table_number"] == 4)["status"] == "cleaning", "paid table marked for cleaning")
+
+    # One order: a declined card, then a cancelled payment, leave it unpaid
+    order = call("POST", "/orders", {"items": [dish], "fulfillment": "takeaway"}, token=manager_token)
+    started = call("POST", "/terminal-payments", {"reader": stripe_reader["id"], "order_id": order["id"]}, token=token)
+    stand_in(f"/v1/test_helpers/terminal/readers/{stripe_reader['id'].split(':')[1]}/present_payment_method", b"card_present%5Bnumber%5D=4000000000000002")
+    failed = call("GET", f"/terminal-payments/{started['id']}", token=token)
+    check(failed["status"] == "failed" and "declined" in failed["message"], "declined card reported")
+    started = call("POST", "/terminal-payments", {"reader": stripe_reader["id"], "order_id": order["id"]}, token=token)
+    check(call("POST", f"/terminal-payments/{started['id']}/cancel", token=token)["status"] == "cancelled", "payment cancelled")
+    check(next(o for o in call("GET", "/orders", token=token) if o["id"] == order["id"])["payment_status"] == "unpaid", "order still unpaid")
+    started = call("POST", "/terminal-payments", {"reader": solo["id"], "order_id": order["id"]}, token=token)
+    stand_in(f"/_test/sumup/{solo['id'].split(':')[1]}/FAILED")
+    check(call("GET", f"/terminal-payments/{started['id']}", token=token)["status"] == "failed", "SumUp decline reported")
+
+    call("GET", "/terminal-payments/999999", token=token, expect=404)
+    call("POST", "/terminal-payments", {"reader": "stripe:../v1/account", "order_id": order["id"]}, token=token, expect=400)
+    call("DELETE", "/payments/sumup", token=token)
+    call("DELETE", "/payments/stripe", token=token)
+    check(call("GET", "/terminals", token=token)["readers"] == [], "readers gone with their accounts")
 
 
 if __name__ == "__main__":
