@@ -41,9 +41,9 @@ jobs:
       RATE_LIMIT_PER_MINUTE: "500"
       JWT_SECRET: checks-only-secret-that-is-long-enough-1234567890
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -75,7 +75,7 @@ jobs:
           mkdir -p ../.cache
           cargo build --release 2>&1 | tee ../.cache/cargo.log || { python3 ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -123,7 +123,7 @@ jobs:
 
       - name: Keep screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: screenshots
           path: .cache/ui-screenshots
@@ -160,9 +160,9 @@ jobs:
       CARGO_TERM_COLOR: never
       RATE_LIMIT_PER_MINUTE: "500"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -185,7 +185,7 @@ jobs:
           mkdir -p ../.cache
           cargo build --release --features desktop 2>&1 | tee ../.cache/cargo.log || { python ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
