@@ -609,7 +609,12 @@ if __name__ == "__main__":
     started = time.time()
     try:
         main()
-    except AssertionError as error:
-        print(f"FAILED after {passed} checks: {error}")
+    except Exception as error:
+        message = f"FAILED after {passed} checks: {error}" if isinstance(error, AssertionError) \
+            else f"FAILED after {passed} checks: {type(error).__name__}: {error}"
+        print(message)
+        if os.environ.get("GITHUB_ACTIONS"):
+            # Also as an annotation, which shows on the run's page without opening the log.
+            print(f"::error title=Smoke test::{message.replace('%', '%25').replace(chr(10), ' ')[:900]}")
         sys.exit(1)
     print(f"Finished in {time.time() - started:.1f}s")

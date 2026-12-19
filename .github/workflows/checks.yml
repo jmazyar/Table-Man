@@ -241,5 +241,9 @@ jobs:
       - name: Server logs
         if: failure()
         shell: pwsh
-        run: Get-Content "$env:RUNNER_TEMP\windows*.log" -Tail 200 -ErrorAction SilentlyContinue
+        run: |
+          Get-Content "$env:RUNNER_TEMP\windows*.log" -Tail 200 -ErrorAction SilentlyContinue
+          # The last error lines also as annotations, readable on the run's page.
+          Get-Content "$env:RUNNER_TEMP\windows-errors.log" -Tail 5 -ErrorAction SilentlyContinue |
+            ForEach-Object { if ($_.Trim()) { Write-Output "::warning title=TableMan on Windows::$($_.Replace('%', '%25'))" } }
 
