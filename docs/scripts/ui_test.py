@@ -194,9 +194,11 @@ with sync_playwright() as p:
     page.goto(f"{BASE}/?owner=1#day"); page.reload()
     expect(page.get_by_role("heading", name="End of day")).to_be_visible()
     page.get_by_label("Cash counted").fill("33.50")
+    expect(page.get_by_text("The cash matches.")).to_be_visible()
     page.get_by_role("button", name="Close the day").click()
     expect(page.get_by_text("Day closed. Print the report to keep a copy.")).to_be_visible()
-    expect(page.get_by_text("The cash matches.")).to_be_visible()
+    expect(page.locator(".day-report tr", has_text="Difference")).to_contain_text("0.00")
+    expect(page.get_by_text("Closed by Owner")).to_be_visible()
     page.screenshot(path=f"{OUT}/end-of-day.png", full_page=True)
 
     page.goto(f"{BASE}/"); page.wait_for_timeout(500); page.screenshot(path=f"{OUT}/landing.png")
