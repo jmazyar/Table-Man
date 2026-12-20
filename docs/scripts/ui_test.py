@@ -199,6 +199,8 @@ with sync_playwright() as p:
     expect(page.get_by_text("Day closed. Print the report to keep a copy.")).to_be_visible()
     expect(page.locator(".day-report tr", has_text="Difference")).to_contain_text("0.00")
     expect(page.get_by_text("Closed by Owner")).to_be_visible()
+    # The tab bar sticks to the top of the window; scrolled down, it would sit mid-picture
+    page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/end-of-day.png", full_page=True)
 
     page.goto(f"{BASE}/"); page.wait_for_timeout(500); page.screenshot(path=f"{OUT}/landing.png")

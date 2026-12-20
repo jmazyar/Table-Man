@@ -32,10 +32,13 @@ export default function WaitlistBoard({restaurant}) {
 
   const active = list.data?.active || [];
   const waiting = active.filter(e => e.status === 'waiting').length;
+  const called = active.length - waiting;
+  const parties = n => `${n} ${n === 1 ? 'party' : 'parties'}`;
+  const summary = (waiting || called) ? [waiting && `${parties(waiting)} waiting`, called && `${parties(called)} told their table is ready`].filter(Boolean).join(', ') + '.' : 'Nobody is waiting.';
   return <section>
     <div className="sectionhead">
       <div><p className="eyebrow">WALK-INS</p><h2>Waitlist</h2>
-        <p>{waiting ? `${waiting} ${waiting === 1 ? 'party' : 'parties'} waiting.` : 'Nobody is waiting.'} Guests join with the waitlist QR code at the door (<a href="#tables">Links &amp; QR</a>) and see their place in line on their phone.</p></div>
+        <p>{summary} Guests join with the waitlist QR code at the door (<a href="#tables">Links &amp; QR</a>) and see their place in line on their phone.</p></div>
       <button className="secondary" onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'Add a party'}</button>
     </div>
     {(message || list.error) && <p role="alert">{message || list.error}</p>}

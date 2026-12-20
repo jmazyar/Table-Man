@@ -165,8 +165,9 @@ section[hidden] { display: none; }
   position: sticky; top: 0; z-index: 3; display: flex; gap: 6px; overflow: auto; margin: 28px 0; padding: 8px;
   border: 1px solid #dbe5d8; border-radius: 14px; background: #fff; box-shadow: 0 5px 20px #2850350a; scrollbar-width: thin;
 }
-/* Four service buttons and "More", large enough to hit without looking during service. */
-.dashboard-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* The service buttons and "More" in one row, however many there are (Waitlist is optional), large
+   enough to hit without looking during service. */
+.dashboard-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .dashboard-nav a { display: flex; align-items: center; justify-content: center; min-height: 60px; padding: 12px 10px; border-radius: 10px; color: #536c5b; white-space: nowrap; text-decoration: none; font-size: 1.05rem; font-weight: 700; }
 .dashboard-nav a:hover:not([aria-current="page"]) { background: #eef4eb; color: var(--accent); }
 .dashboard-nav a[aria-current="page"] { background: var(--accent); color: #fff; box-shadow: 0 3px 10px #245b452e; }
@@ -504,7 +505,7 @@ body:has(.guest.theme-rose), .preset-example.theme-rose { background: repeating-
   .top h1 { font-size: 2rem; }
   .top-actions { width: 100%; }
   .top-actions > * { flex: 1; }
-  .dashboard-nav { margin-inline: -4px; gap: 4px; padding: 6px; }
+  .dashboard-nav { margin-inline: -4px; gap: 4px; padding: 6px; grid-auto-columns: minmax(max-content, 1fr); }
   .dashboard-nav a { min-height: 52px; padding: 8px 4px; font-size: .9rem; }
   .card { padding: 20px; }
   .order-controls { width: 100%; }
