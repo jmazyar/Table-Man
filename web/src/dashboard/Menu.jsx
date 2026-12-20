@@ -4,10 +4,12 @@ import {api, send} from '../lib/api';
 import {money} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import MenuEditor from './MenuEditor';
+import MenuLanguages from './MenuLanguages';
 
 /** Menu management. Staff can only mark dishes available or sold out. */
 export default function Menu({restaurant, canEdit}) {
   const menu = useResource('/menu');
+  const languages = useResource('/menu/languages');
   const [editing, setEditing] = useState(null);
   const {busy, message, run} = useAction();
   const act = (action, success) => run(async () => { await action(); await menu.reload(); }, success);
@@ -36,6 +38,7 @@ export default function Menu({restaurant, canEdit}) {
     <p className="eyebrow">YOUR OFFERING</p><h2>Menu</h2>
     {!canEdit && <p>Mark dishes as sold out or available again. A manager or the owner can change the menu.</p>}
     {(message || menu.error) && <p role="status">{message || menu.error}</p>}
+    {canEdit && languages.data && <MenuLanguages languages={languages.data} categories={categories} onSaved={languages.setData}/>}
     <div className={canEdit ? 'grid' : ''}>
       <div className="card">
         {!menu.data ? <p role="status">Loading menu…</p> : items.length ? items.map((item, index) => <div className="item" key={item.id}>
@@ -45,6 +48,9 @@ export default function Menu({restaurant, canEdit}) {
             <p>{item.category || 'Uncategorized'} · {item.available ? 'Available' : <b className="soldout">Sold out</b>}</p>
             {item.description && <p>{item.description}</p>}
             {item.allergens && <p>Allergens: {item.allergens}</p>}
+            {canEdit && languages.data?.extra.length > 0 && <p className="translated">
+              {languages.data.extra.map(code => `${languages.data.names[code] || code} ${item.translations?.[code]?.name ? '✓' : '–'}`).join(' · ')}
+            </p>}
             {canEdit && <div className="photo-actions">
               <label className="photo-replace">{item.photo_url ? 'Change photo' : 'Add photo'}
                 <input type="file" accept="image/jpeg,image/png" onChange={e => { const file = e.target.files?.[0]; if (file) uploadPhoto(item.id, file); e.target.value = ''; }}/></label>
@@ -61,7 +67,7 @@ export default function Menu({restaurant, canEdit}) {
               <button className="text danger" disabled={busy} onClick={async () => { if (await ask(`Remove ${item.name} from the menu?`, {action: 'Remove', danger: true})) act(() => api(`/menu/${item.id}`, {method: 'DELETE'}), 'Item removed.'); }}>Remove</button>
             </>}
           </div>
-          {editing === item.id && <MenuEditor item={item} currency={restaurant.currency} busy={busy} onCancel={() => setEditing(null)}
+          {editing === item.id && <MenuEditor item={item} currency={restaurant.currency} languages={languages.data} busy={busy} onCancel={() => setEditing(null)}
             onSave={values => act(async () => { await api(`/menu/${item.id}`, send('PUT', values)); setEditing(null); }, 'Item saved.')}/>}
         </div>) : <p>{canEdit ? 'Add your first menu item.' : 'The menu is empty.'}</p>}
       </div>

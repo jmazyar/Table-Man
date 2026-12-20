@@ -120,7 +120,7 @@ TableMan asks Stripe or SumUp for the result every few seconds, and keeps checki
 A touch screen at the counter where guests pay by themselves, like a supermarket self-checkout. Set it up under **More → Checkout screen**, then tap **Open the checkout screen** on a tablet facing the guests, and **Full screen**.
 
 1. The guest taps their table, or types their order number.
-2. They check the items and the total, and tap **Choose how to pay**.
+2. They check the items and the total, and tap **Pay**, or **Split the bill** (see below).
 3. They choose a way to pay, and pay:
    - **Card**: the amount goes to the card reader (see [Card readers](#card-readers)); they tap, insert or swipe the card, phone or watch.
    - **WeChat Pay**, **PayNow · PayLah!**: a code on the screen, which they scan with WeChat, PayLah! or their bank's app.
@@ -128,11 +128,29 @@ A touch screen at the counter where guests pay by themselves, like a supermarket
    - **Cash**: they pay at the counter, and a member of staff taps **Staff: cash received** and enters their password. Settling the table on another tablet works too.
 4. The screen shows **Paid. Thank you!** with the receipt: **Print receipt**, or scan the code for the receipt on the phone.
 
+**Splitting the bill:** after **Split the bill**, guests choose:
+
+- **Equal shares**: set the number of people; the first guest pays one share. The rest of the bill stays open.
+- **Pay for your items**: each guest picks their own dishes and pays for those.
+
+After each payment the screen shows what is still to pay; the next guest taps **Next guest** and pays the rest, another share or their own items. Mixing works too: two guests pay for their dishes, then the rest is shared. Only one split payment for a bill can be open at a time. On the Tables screen the bill shows what is already paid.
+
 The ways to pay depend on the restaurant's currency and the accounts connected under **Payments**; for example PayNow and GrabPay need Singapore dollars and a Singapore Stripe account, TWINT Swiss francs, iDEAL and Bancontact euros, Razorpay rupees, Mercado Pago Latin American currencies, Paystack naira, cedis, rand or shillings. Methods from Stripe must also be turned on in the Stripe dashboard (**Settings → Payment methods**). Untick the ones you do not want on the screen.
 
 **Receipts:** **Print receipt** uses the tablet's print dialog, with a layout for narrow receipt paper. A network receipt printer (most thermal printers with a network port, ESC/POS) can print straight from TableMan: enter its address, such as `192.168.1.50`, under **Receipt printer**. Such printers print letters A–Z best; use the print dialog for names in other scripts.
 
 The screen goes back to the start after two minutes without a touch. To leave it, tap **Staff** and enter your password.
+
+## Waitlist
+
+For walk-ins when every table is taken. Under **More → Settings**, tick **Join a waitlist when all tables are taken**, then print the **Waitlist code for the door** from **More → Links & QR** and put it by the door.
+
+1. Guests scan the code, enter their name and party size, and optionally a phone number or email address.
+2. Their phone shows how many parties are ahead of them. Staff see the list under **Waitlist** (next to Bookings), and can add guests who did not scan the code.
+3. When a table is free, choose it and tap **Table ready**. The guest's page says **Your table is ready!** and the phone vibrates; with an email address and email set up, they also get an email. **Tell again** repeats the call.
+4. Tap **Seated** when they sit down, or **Remove** if they leave. Guests can also leave the list from their phone.
+
+The list starts fresh each day: parties waiting for more than 12 hours are dropped.
 
 ## Bookings
 
@@ -155,6 +173,22 @@ If the guest gave an email address and email is set up, they receive an email wh
 - Reservations, guests and no-shows, and how many table requests there were.
 
 Click **Export orders (CSV)** to download every order in the range as a spreadsheet for your accountant.
+
+### End of day
+
+**More → End of day** (managers and owners) shows one day's takings:
+
+- Sales by way of payment: cash, card, online and app payments, other, and paid orders without a recorded method. Split bills count each share under its own method.
+- Bills still open, and the best-selling dishes of the day.
+- **Expected cash**: the cash taken that day.
+
+Count the cash in the drawer (minus the float you started with), enter it under **Cash counted** with a note if needed, and tap **Close the day**. The report shows the difference, and who closed the day. **Save the new count** replaces it. **Print or save as PDF** prints the day report through the tablet's print dialog; **Print on the receipt printer** appears when one is set under **Checkout screen**.
+
+## Menu in other languages
+
+Under **Menu → Menu in other languages**, choose the language your menu is written in and up to eight more. Then each dish in the menu editor has a section per language for its name, description and allergens, and the language table gives each category a name. Dishes still to translate are marked in the menu list.
+
+Guests see a language switch at the top of the menu, and get their phone's language first when the menu has it. Anything not yet translated shows in your own language. Arabic, Hebrew, Persian and Urdu menus read from right to left.
 
 ## Google
 

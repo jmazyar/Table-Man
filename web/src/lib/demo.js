@@ -148,12 +148,21 @@ function profile() {
   const {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
     delivery_enabled, accept_cash, accept_card, ordering_enabled = true, reservations_enabled = true} = r();
   return {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
-    delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled,
-    hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false};
+    delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled, waitlist_enabled: Boolean(r().waitlist_enabled),
+    menu_languages: languagesView(), hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false};
+}
+
+// Menu languages, as menu.rs keeps them.
+const LANGUAGES = [['de', 'Deutsch'], ['en', 'English'], ['es', 'Español'], ['fr', 'Français'], ['it', 'Italiano'], ['ja', '日本語'],
+  ['ko', '한국어'], ['nl', 'Nederlands'], ['pt', 'Português'], ['ru', 'Русский'], ['tr', 'Türkçe'], ['zh-Hans', '简体中文'], ['zh-Hant', '繁體中文'], ['ar', 'العربية']];
+function languagesView() {
+  const stored = db.languages || {base: 'en', extra: [], categories: {}};
+  const names = Object.fromEntries([stored.base, ...stored.extra].map(code => [code, LANGUAGES.find(([c]) => c === code)?.[1] || code]));
+  return {...stored, names};
 }
 
 const menuItems = () => [...db.menu].sort((a, b) => a.position - b.position || a.id - b.id)
-  .map(item => ({...item, photo_url: photos[item.id] || null}));
+  .map(item => ({translations: {}, ...item, photo_url: photos[item.id] || null}));
 
 /** Leaves out the private guest token, as the server's staff views do. */
 const withoutToken = entry => { const view = {...entry}; delete view.public_token; return view; };
@@ -397,25 +406,56 @@ function owing(table, order) {
     && (table != null ? o.table_number === table : o.id === order)).sort((a, b) => a.id - b.id);
 }
 
-function lines(orders) {
+function lines(items) {
   const list = [];
-  orders.flatMap(o => o.items).forEach(item => {
+  items.forEach(item => {
     const line = list.find(l => l.name === item.name && l.price === item.price);
-    if (line) line.count += 1; else list.push({name: item.name, price: item.price, count: 1});
+    if (line) { line.count += 1; line.paid += item.paid ? 1 : 0; } else list.push({name: item.name, price: item.price, count: 1, paid: item.paid ? 1 : 0});
   });
   return list;
 }
 
+// Split bills, as checkout.rs splits them.
+const left = orders => orders.reduce((sum, o) => sum + o.total - (o.paid_part || 0), 0);
+const byItem = orders => orders.every(o => (o.paid_part || 0) === o.items.filter(i => i.paid).reduce((sum, i) => sum + i.price, 0));
+function splitPart(orders, people, picks) {
+  if (people > 1) return {amount: Math.ceil(left(orders) / people), split: {people}};
+  if (!Array.isArray(picks)) return {amount: left(orders), split: null};
+  if (!byItem(orders)) throw bad('This bill is being split equally, so it can no longer be split by item. Pay an equal share or the rest.');
+  const taken = [];
+  let amount = 0;
+  for (const pick of picks) {
+    let count = int(pick.count) || 0;
+    orders.forEach(o => o.items.forEach((item, index) => {
+      if (count > 0 && !item.paid && item.name === pick.name && item.price === pick.price && !taken.some(([id, i]) => id === o.id && i === index)) {
+        taken.push([o.id, index]); amount += item.price; count -= 1;
+      }
+    }));
+    if (count > 0) throw bad('Some of these items are already paid. Please choose again.');
+  }
+  if (!taken.length || amount <= 0) throw bad('Choose what you are paying for.');
+  return {amount, split: {items: taken}};
+}
+
 function paymentView(p) {
   if (p.status === 'pending' && p.method !== 'cash' && Date.now() - p.started > PAID_AFTER_MS) payDemo(p);
-  const {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id} = p;
-  return {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id};
+  const {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id, split = null} = p;
+  return {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id, split};
 }
 
 function payDemo(p) {
   const now = iso(Date.now());
   const paidWith = p.method === 'card' ? 'card' : p.method === 'cash' ? 'cash' : 'online';
-  db.orders.filter(o => p.order_ids.includes(o.id) && o.payment_status === 'unpaid')
+  const open = db.orders.filter(o => p.order_ids.includes(o.id) && o.payment_status === 'unpaid').sort((a, b) => a.id - b.id);
+  if (p.split?.items) p.split.items.forEach(([id, index]) => {
+    const o = open.find(order => order.id === id), item = o?.items[index];
+    if (item && !item.paid) { item.paid = true; o.paid_part = (o.paid_part || 0) + item.price; }
+  });
+  else if (p.split?.people) {
+    let rest = p.amount;
+    open.forEach(o => { const share = Math.max(0, Math.min(rest, o.total - (o.paid_part || 0))); o.paid_part = (o.paid_part || 0) + share; rest -= share; });
+  }
+  open.filter(o => !p.split || (o.paid_part || 0) >= o.total)
     .forEach(o => Object.assign(o, {payment_status: 'paid', payment_method: paidWith, paid_at: now, updated_at: now, status: o.status === 'ready' ? 'completed' : o.status}));
   if (p.table_number != null && !owing(p.table_number, null).length) {
     db.requests.filter(q => q.table_number === p.table_number && q.status === 'new').forEach(q => Object.assign(q, {status: 'completed', completed_at: now}));
@@ -453,7 +493,7 @@ const routes = [
     Object.assign(r(), {name, tables_count: tables});
     if (body.google_review_url !== undefined) r().google_review_url = review;
     if (body.country_code !== undefined) r().country_code = body.country_code || null;
-    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled']) if (body[key] !== undefined) r()[key] = body[key];
+    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled', 'waitlist_enabled']) if (body[key] !== undefined) r()[key] = body[key];
     return OK;
   }],
   ['DELETE', /^\/me$/, () => { throw bad('The demo restaurant cannot be deleted. Use "Reset demo" at the top to start over.'); }],
@@ -488,7 +528,8 @@ const routes = [
     if ((table == null) === (order == null) || Number.isNaN(table) || Number.isNaN(order)) throw invalid();
     const orders = owing(table, order);
     return {title: table != null ? `Table ${table}` : `Order #${order}`, table_number: table, order_id: order, orders: orders.length,
-      lines: lines(orders), total: orders.reduce((sum, o) => sum + o.total, 0), currency: orders[0]?.currency || r().currency};
+      lines: lines(orders.flatMap(o => o.items)), total: left(orders), paid: orders.reduce((sum, o) => sum + (o.paid_part || 0), 0),
+      bill_total: orders.reduce((sum, o) => sum + o.total, 0), by_item: byItem(orders), currency: orders[0]?.currency || r().currency};
   }],
   ['POST', /^\/checkout\/unlock$/, (m, body) => { if (!trimmed(body.password)) throw bad('Wrong password.'); return OK; }],
   ['POST', /^\/terminal-payments$/, (m, body) => {
@@ -499,7 +540,11 @@ const routes = [
     const known = CHECKOUT_METHODS.find(([id]) => id === method);
     if (!known) throw bad('Unknown payment method');
     db.payments ||= [];
-    const p = {id: nextId(), status: 'pending', message: null, amount: orders.reduce((sum, o) => sum + o.total, 0), currency: orders[0].currency,
+    const {amount, split} = splitPart(orders, int(body.people), body.items);
+    if (db.payments.some(other => other.status === 'pending' && (split || other.split) && other.order_ids.some(id => orders.some(o => o.id === id)))) {
+      throw new Fail(409, 'Another payment for this bill is in progress. Finish or cancel it first.');
+    }
+    const p = {id: nextId(), status: 'pending', message: null, amount, split, currency: orders[0].currency,
       provider: method === 'cash' ? 'cash' : method.split(':')[0], reader: body.reader || null, method, receipt_token: token(), started: Date.now(),
       qr: ['scan', 'phone'].includes(known[2]) ? `https://example.com/tableman-demo-payment/${method}` : null,
       table_number: table, order_id: order, order_ids: orders.map(o => o.id)};
@@ -525,8 +570,14 @@ const routes = [
     if (!p) throw missing('Receipt not found');
     paymentView(p);
     const paidAt = p.paid || p.started;
+    const orders = db.orders.filter(o => p.order_ids.includes(o.id));
+    const items = orders.flatMap(o => o.items.map((item, index) => ({...item, order: o.id, index})))
+      .filter(item => p.split?.items ? p.split.items.some(([id, i]) => id === item.order && i === item.index) : !(p.split == null && item.paid))
+      .map(item => ({...item, paid: false}));
+    const sum = items.reduce((total, item) => total + item.price, 0);
     return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null},
-      table_number: p.table_number, order_id: p.order_id, lines: lines(db.orders.filter(o => p.order_ids.includes(o.id))),
+      table_number: p.table_number, order_id: p.order_id, lines: lines(items),
+      split: p.split?.people || (!p.split && sum !== p.amount) ? 'equal' : p.split?.items ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
       amount: p.amount, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
       paid_at: iso(paidAt), local_time: new Date(paidAt).toLocaleString()};
   }],
@@ -545,6 +596,15 @@ const routes = [
   })],
 
   ['GET', /^\/menu$/, () => menuItems()],
+  ['GET', /^\/menu\/languages$/, () => ({...languagesView(), known: LANGUAGES.map(([code, name]) => ({code, name}))})],
+  ['PUT', /^\/menu\/languages$/, (m, body) => {
+    if (!LANGUAGES.some(([c]) => c === body.base)) throw bad('Choose the language your menu is written in.');
+    const extra = [...new Set((body.extra || []).filter(code => code !== body.base))];
+    if (!extra.every(code => LANGUAGES.some(([c]) => c === code))) throw bad('Unknown language');
+    if (extra.length > 8) throw bad('Choose at most 8 languages.');
+    db.languages = {base: body.base, extra, categories: Object.fromEntries(Object.entries(body.categories || {}).filter(([code]) => extra.includes(code)))};
+    return {...languagesView(), known: LANGUAGES.map(([code, name]) => ({code, name}))};
+  }],
   ['POST', /^\/menu$/, async (m, body) => {
     let fields = body, photo = null;
     if (body instanceof FormData) {
@@ -560,6 +620,7 @@ const routes = [
     const item = findBy(db.menu, m[1], 'Menu item');
     Object.assign(item, validItem(body));
     if (body.available !== undefined) item.available = Boolean(body.available);
+    if (body.translations && typeof body.translations === 'object') item.translations = body.translations;
     return OK;
   }],
   ['DELETE', /^\/menu\/(\d+)$/, m => { db.menu = db.menu.filter(i => i.id !== Number(m[1])); return OK; }],
@@ -620,7 +681,7 @@ const routes = [
         table_number: n, status: db.tables[n] || 'available',
         active_orders: orders.filter(o => ACTIVE.includes(o.status)).length,
         open_requests: db.requests.filter(q => q.table_number === n && q.status === 'new').length,
-        unpaid_total: orders.filter(o => o.status !== 'cancelled' && o.payment_status === 'unpaid' && o.currency === r().currency).reduce((sum, o) => sum + o.total, 0),
+        unpaid_total: orders.filter(o => o.status !== 'cancelled' && o.payment_status === 'unpaid' && o.currency === r().currency).reduce((sum, o) => sum + o.total - (o.paid_part || 0), 0),
         upcoming_reservation: next ? `${next.guest_name} · ${next.party_size}` : null,
       };
     });
@@ -718,6 +779,56 @@ const routes = [
   }],
   ['GET', /^\/timezones$/, () => (Intl.supportedValuesOf?.('timeZone') || [localZone()]).filter(z => z.includes('/')).sort()],
 
+  ['GET', /^\/reports\/day$/, (m, body, query) => dayReport(query.get('date'))],
+  ['POST', /^\/reports\/day\/close$/, (m, body) => {
+    const counted = int(body.counted_cash);
+    if (!(counted >= 0)) throw bad('Enter the cash you counted.');
+    const report = dayReport(body.date);
+    db.closes ||= {};
+    db.closes[report.day] = {counted_cash: counted, expected_cash: report.expected_cash, note: trimmed(body.note), closed_by: 'Owner', closed_at: iso(Date.now())};
+    return dayReport(report.day);
+  }],
+  ['POST', /^\/reports\/day\/print$/, () => { throw bad('Receipt printers work in TableMan on your own computer, not in this demo.'); }],
+
+  ['GET', /^\/waitlist$/, () => {
+    const list = (db.waitlist || []).filter(e => Date.now() - Date.parse(e.created_at) < 12 * HOUR).map(withoutToken);
+    return {active: list.filter(e => ['waiting', 'called'].includes(e.status)), done: list.filter(e => !['waiting', 'called'].includes(e.status)).reverse().slice(0, 20)};
+  }],
+  ['POST', /^\/waitlist$/, (m, body) => ({id: joinWaitlist(body).id})],
+  ['PUT', /^\/waitlist\/(\d+)$/, (m, body) => {
+    const entry = findBy(db.waitlist || [], m[1], 'Waitlist entry');
+    if (!['waiting', 'called', 'seated', 'left'].includes(body.status)) throw bad('Invalid status');
+    const table = int(body.table_number);
+    if (table != null) checkTable(table);
+    Object.assign(entry, {status: body.status, table_number: table ?? entry.table_number}, body.status === 'called' ? {called_at: iso(Date.now())} : {});
+    return OK;
+  }],
+  ['GET', /^\/public\/([^/]+)\/waitlist$/, m => {
+    checkSlug(m[1]);
+    return {enabled: Boolean(r().waitlist_enabled), waiting: (db.waitlist || []).filter(e => e.status === 'waiting').length};
+  }],
+  ['POST', /^\/public\/([^/]+)\/waitlist$/, (m, body) => {
+    checkSlug(m[1]);
+    if (!r().waitlist_enabled) throw bad('This restaurant has no waitlist right now. Please ask a member of staff.');
+    const entry = joinWaitlist(body);
+    return {id: entry.id, token: entry.public_token};
+  }],
+  ['GET', /^\/public\/([^/]+)\/waitlist\/([^/]+)$/, m => {
+    checkSlug(m[1]);
+    const entry = (db.waitlist || []).find(e => e.public_token === m[2]);
+    if (!entry) throw missing('You are not on the waitlist.');
+    const {guest_name, party_size, status, table_number, created_at, called_at} = entry;
+    const ahead = db.waitlist.filter(e => e.status === 'waiting' && e.id < entry.id).length;
+    return {guest_name, party_size, status, table_number, created_at, called_at, ...(status === 'waiting' ? {ahead} : {})};
+  }],
+  ['POST', /^\/public\/([^/]+)\/waitlist\/([^/]+)\/leave$/, m => {
+    checkSlug(m[1]);
+    const entry = (db.waitlist || []).find(e => e.public_token === m[2] && ['waiting', 'called'].includes(e.status));
+    if (!entry) throw bad('You are no longer on the waitlist.');
+    entry.status = 'left';
+    return OK;
+  }],
+
   ['GET', /^\/reports$/, (m, body, query) => report(query)],
   ['GET', /^\/reports\/orders\.csv$/, (m, body, query) => csv(query)],
 
@@ -788,6 +899,48 @@ const routes = [
     return OK;
   }],
 ];
+
+function joinWaitlist(body) {
+  const name = trimmed(body.guest_name), party = int(body.party_size);
+  if (!name || name.length > 120) throw invalid();
+  if (!(party >= 1 && party <= 100)) throw bad('Enter how many you are, from 1 to 100.');
+  db.waitlist ||= [];
+  const entry = {id: nextId(), guest_name: name, party_size: party, contact: trimmed(body.contact), status: 'waiting', table_number: null,
+    public_token: token(), created_at: iso(Date.now()), called_at: null};
+  db.waitlist.push(entry);
+  return entry;
+}
+
+/** The end-of-day report for a day in this browser's time zone, as reports.rs makes it. */
+function dayReport(date) {
+  const day = date || dayKey(Date.now());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw bad('Enter dates as YYYY-MM-DD');
+  const start = parseDay(day).getTime(), end = start + DAY;
+  const within = time => { const t = Date.parse(time); return t >= start && t < end; };
+  const takings = {};
+  const add = (method, amount) => { takings[method] ||= {amount: 0, payments: 0}; takings[method].amount += amount; takings[method].payments += 1; };
+  db.orders.filter(o => o.payment_status === 'paid' && o.paid_at && within(o.paid_at) && o.total - (o.paid_part || 0) > 0)
+    .forEach(o => add(['cash', 'card', 'online', 'other'].includes(o.payment_method) ? o.payment_method : 'unrecorded', o.total - (o.paid_part || 0)));
+  (db.payments || []).filter(p => p.split && p.status === 'paid' && within(iso(p.paid)))
+    .forEach(p => add(p.method === 'cash' ? 'cash' : p.method === 'card' ? 'card' : 'online', p.amount));
+  const placed = db.orders.filter(o => within(o.created_at) && o.status !== 'awaiting_payment');
+  const live = placed.filter(o => o.status !== 'cancelled');
+  const unpaid = live.filter(o => o.payment_status === 'unpaid');
+  const counts = {};
+  live.flatMap(o => o.items).forEach(item => { counts[item.name] ||= {name: item.name, quantity: 0, revenue: 0}; counts[item.name].quantity += 1; counts[item.name].revenue += item.price; });
+  const labels = {cash: 'Cash', card: 'Card', online: 'Online and app payments', other: 'Other', unrecorded: 'Not recorded'};
+  const close = db.closes?.[day];
+  return {
+    day, today: day === dayKey(Date.now()), timezone: localZone(), currency: r().currency,
+    takings: Object.keys(labels).filter(method => takings[method]).map(method => ({method, label: labels[method], ...takings[method]})),
+    takings_total: Object.values(takings).reduce((sum, t) => sum + t.amount, 0),
+    expected_cash: takings.cash?.amount || 0,
+    orders: {count: live.length, cancelled: placed.length - live.length, sales: live.reduce((sum, o) => sum + o.total, 0), unpaid_count: unpaid.length,
+      unpaid_total: unpaid.reduce((sum, o) => sum + o.total - (o.paid_part || 0), 0), other_currency: 0},
+    top_items: Object.values(counts).sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue).slice(0, 10),
+    close: close ? {...close, difference: close.counted_cash - close.expected_cash} : null,
+  };
+}
 
 function hoursView() {
   return [...db.hours].sort((a, b) => a.weekday - b.weekday || a.opens.localeCompare(b.opens));

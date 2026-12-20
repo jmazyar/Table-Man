@@ -19,17 +19,20 @@ import Backup from './Backup';
 import Payments from './Payments';
 import GoogleSetup from './GoogleSetup';
 import CheckoutSettings from './CheckoutSettings';
+import DayClose from './DayClose';
+import WaitlistBoard from './WaitlistBoard';
 import Manage, {SetupChecklist} from './Manage';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
-const SERVICE = [['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['orders', 'Orders', 'staff'], ['reservations', 'Bookings', 'staff']];
+const SERVICE = [['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['orders', 'Orders', 'staff'], ['reservations', 'Bookings', 'staff'], ['waitlist', 'Waitlist', 'staff']];
 /** Everything else, as tiles under "More". [id, label, minimum role, description] */
 const MANAGE = [
   ['service', 'Table requests', 'staff', 'Water, help and bill requests from guests at their tables.'],
   ['menu', 'Menu', 'staff', 'Dishes, prices and photos. Mark dishes sold out.'],
   ['tables', 'Links & QR', 'manager', 'Table QR codes, your guest link and connecting tablets.'],
   ['reports', 'Reports', 'manager', 'Sales, best sellers, bookings and spreadsheet export.'],
+  ['day', 'End of day', 'manager', 'Today\'s takings by cash, card and app payments, the cash count and a day report to print.'],
   ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
   ['google', 'Google', 'manager', 'Show your menu, bookings and ordering on Google, and collect reviews.'],
   ['settings', 'Settings', 'manager', 'Restaurant details, what guests can do, opening hours.'],
@@ -60,7 +63,8 @@ export default function Dashboard({logout, onTokenChange}) {
 }
 
 function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
-  const service = SERVICE.filter(([, , role]) => can(me, role));
+  // The waitlist tab shows while the restaurant uses one (Settings).
+  const service = SERVICE.filter(([id, , role]) => can(me, role) && (id !== 'waitlist' || me.waitlist_enabled));
   const manage = MANAGE.filter(([, , role]) => can(me, role));
   const ids = [...service, ...manage].map(([id]) => id).concat('manage');
   const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
@@ -85,10 +89,12 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     kitchen: <Kitchen/>,
     service: <Service/>,
     reservations: <Reservations restaurant={me}/>,
+    waitlist: <WaitlistBoard restaurant={me}/>,
     orders: <Orders restaurant={me}/>,
     menu: <Menu restaurant={me} canEdit={can(me, 'manager')}/>,
     tables: <Links restaurant={me} network={network}/>,
     reports: <Reports restaurant={me}/>,
+    day: <DayClose restaurant={me}/>,
     design: <GuestDesign me={me} reload={reloadMe}/>,
     settings: <Settings me={me} reload={reloadMe}/>,
     staff: <Staff/>,

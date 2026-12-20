@@ -22,6 +22,7 @@ use crate::{
     restaurant::{profile, PROFILE_COLUMNS},
     service,
     util::*,
+    waitlist::{self, Join},
     St,
 };
 
@@ -38,6 +39,9 @@ pub fn routes() -> Router<St> {
         .route("/public/{slug}/reservations", post(reserve))
         .route("/public/{slug}/reservations/{token}", get(reservation))
         .route("/public/{slug}/reservations/{token}/cancel", post(cancel))
+        .route("/public/{slug}/waitlist", get(waiting).post(join_waitlist))
+        .route("/public/{slug}/waitlist/{token}", get(waitlist_place))
+        .route("/public/{slug}/waitlist/{token}/leave", post(leave_waitlist))
 }
 
 async fn restaurant(State(st): State<St>, P(slug): P<String>) -> ApiResult {
@@ -249,4 +253,20 @@ async fn reservation(State(st): State<St>, P((slug, token)): P<(String, String)>
 
 async fn cancel(State(st): State<St>, P((slug, token)): P<(String, String)>) -> ApiResult {
     reservations::cancel_by_guest(&st, &slug, &token).await
+}
+
+async fn waiting(State(st): State<St>, P(slug): P<String>) -> ApiResult {
+    waitlist::waiting(&st, &slug).await
+}
+
+async fn join_waitlist(State(st): State<St>, P(slug): P<String>, Body(body): Body<Join>) -> ApiResult {
+    waitlist::join(&st, &slug, body).await
+}
+
+async fn waitlist_place(State(st): State<St>, P((slug, token)): P<(String, String)>) -> ApiResult {
+    waitlist::for_guest(&st, &slug, &token).await
+}
+
+async fn leave_waitlist(State(st): State<St>, P((slug, token)): P<(String, String)>) -> ApiResult {
+    waitlist::leave(&st, &slug, &token).await
 }

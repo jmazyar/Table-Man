@@ -251,6 +251,9 @@ def main():
     call("DELETE", "/me", {"password": "other-pass-1"}, token=other)
 
     google_details(token, slug)
+    menu_languages(token, slug, menu)
+    waitlist(token, manager_token, slug)
+    split_bill(manager_token, menu)
 
     # Online payments, against the stand-in Stripe of fake_providers.py (STRIPE_STAND_IN is its address)
     if os.environ.get("STRIPE_STAND_IN"):
@@ -391,6 +394,129 @@ def follow(url):
             return error.headers["Location"]
         raise
     raise AssertionError(f"{url} did not send the guest back")
+
+
+def menu_languages(token, slug, menu):
+    """The menu in other languages: the restaurant's languages, category names and a dish's translations."""
+    languages = call("GET", "/menu/languages", token=token)
+    check(languages["base"] == "en" and languages["extra"] == [] and any(l["code"] == "zh-Hans" for l in languages["known"]), "one language at first")
+    call("PUT", "/menu/languages", {"base": "en", "extra": ["xx"]}, token=token, expect=400)
+    call("PUT", "/menu/languages", {"base": "xx", "extra": []}, token=token, expect=400)
+    languages = call("PUT", "/menu/languages", {"base": "en", "extra": ["de", "zh-Hans", "en", "de"],
+                                                "categories": {"de": {"Starters": "Vorspeisen", "Mains": " "}, "fr": {"Starters": "Entrées"}}}, token=token)
+    check(languages["extra"] == ["de", "zh-Hans"] and languages["categories"] == {"de": {"Starters": "Vorspeisen"}}
+          and languages["names"] == {"en": "English", "de": "Deutsch", "zh-Hans": "简体中文"}, "languages and category names saved")
+    soup = next(i for i in menu if i["name"] == "Soup")
+    fields = {"name": "Soup", "price": soup["price"], "category": soup["category"], "description": soup["description"], "allergens": soup["allergens"]}
+    call("PUT", f"/menu/{soup['id']}", {**fields, "translations": {"xx": {"name": "?"}}}, token=token, expect=400)
+    call("PUT", f"/menu/{soup['id']}", {**fields, "translations": {"de": {"name": " Suppe ", "description": ""}, "zh-Hans": {"name": "汤"}}}, token=token)
+    call("PUT", f"/menu/{soup['id']}", fields, token=token)  # saving without translations keeps them
+    public = call("GET", f"/public/{slug}")
+    item = next(i for i in public["menu"] if i["id"] == soup["id"])
+    check(item["name"] == "Soup" and item["translations"] == {"de": {"name": "Suppe"}, "zh-Hans": {"name": "汤"}}
+          and public["menu_languages"]["extra"] == ["de", "zh-Hans"] and public["menu_languages"]["categories"]["de"]["Starters"] == "Vorspeisen",
+          "guests get the translations")
+    order = call("POST", f"/public/{slug}/orders", {"items": [soup["id"]], "fulfillment": "takeaway"})
+    check(call("GET", f"/public/{slug}/orders/{order['token']}")["items"][0]["name"] == "Soup", "the kitchen sees the menu's own language")
+
+
+def waitlist(token, manager_token, slug):
+    """Walk-in guests: joining from the door, their place in line, staff calling and seating them."""
+    check(call("GET", f"/public/{slug}/waitlist") == {"enabled": False, "waiting": 0}, "no waitlist at first")
+    call("POST", f"/public/{slug}/waitlist", {"guest_name": "Ann", "party_size": 2}, expect=400)
+    me = call("GET", "/me", token=token)
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "waitlist_enabled": True}, token=token)
+    check(call("GET", f"/public/{slug}")["waitlist_enabled"] is True, "waitlist on")
+    first = call("POST", f"/public/{slug}/waitlist", {"guest_name": "Ann", "party_size": 2, "contact": "ann@example.com"})
+    second = call("POST", f"/public/{slug}/waitlist", {"guest_name": "Ben", "party_size": 4})
+    call("POST", f"/public/{slug}/waitlist", {"guest_name": " ", "party_size": 2}, expect=400)
+    call("POST", f"/public/{slug}/waitlist", {"guest_name": "Zero", "party_size": 0}, expect=400)
+    place = call("GET", f"/public/{slug}/waitlist/{second['token']}")
+    check(place["status"] == "waiting" and place["ahead"] == 1 and place["party_size"] == 4 and "contact" not in place and "owner_id" not in place, "place in line")
+    check(call("GET", f"/public/{slug}/waitlist")["waiting"] == 2, "guests see how many are waiting")
+    board = call("GET", "/waitlist", token=manager_token)
+    check([e["guest_name"] for e in board["active"]] == ["Ann", "Ben"] and "public_token" not in board["active"][0], "staff see the line")
+    ann = board["active"][0]["id"]
+    call("PUT", f"/waitlist/{ann}", {"status": "called", "table_number": 99}, token=manager_token, expect=404)
+    call("PUT", f"/waitlist/{ann}", {"status": "gone"}, token=manager_token, expect=400)
+    call("PUT", f"/waitlist/{ann}", {"status": "called", "table_number": 3}, token=manager_token)
+    place = call("GET", f"/public/{slug}/waitlist/{first['token']}")
+    check(place["status"] == "called" and place["table_number"] == 3 and place["called_at"], "the guest is told their table is ready")
+    check(call("GET", f"/public/{slug}/waitlist/{second['token']}")["ahead"] == 0, "next in line")
+    call("POST", f"/public/{slug}/waitlist/{second['token']}/leave")
+    call("POST", f"/public/{slug}/waitlist/{second['token']}/leave", expect=400)
+    call("PUT", f"/waitlist/{ann}", {"status": "seated"}, token=manager_token)
+    call("POST", "/waitlist", {"guest_name": "Walk-in", "party_size": 3}, token=manager_token)
+    board = call("GET", "/waitlist", token=manager_token)
+    check([e["guest_name"] for e in board["active"]] == ["Walk-in"] and {e["status"] for e in board["done"]} == {"seated", "left"}, "seated and gone")
+    call("GET", f"/public/{slug}/waitlist/not-a-real-token", expect=404)
+
+
+def split_bill(manager_token, menu):
+    """A table's bill split at the checkout: one guest's own items, an equal share, then the rest, all in cash; the day's takings."""
+    soup, cake, steak = (next(i for i in menu if i["name"] == name) for name in ("Soup", "Cake", "Steak"))
+    before = call("GET", "/reports/day", token=manager_token)
+    first = call("POST", "/orders", {"table_number": 2, "items": [soup["id"], soup["id"], steak["id"]]}, token=manager_token)
+    second = call("POST", "/orders", {"table_number": 2, "items": [cake["id"]]}, token=manager_token)
+    owed = first["total"] + second["total"]
+    bill = call("GET", "/checkout/bill?table=2", token=manager_token)
+    check(bill["total"] == owed and bill["paid"] == 0 and bill["by_item"], "the bill before splitting")
+
+    def confirm(payment):
+        paid = call("POST", f"/terminal-payments/{payment['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+        check(paid["status"] == "paid", "a share paid in cash")
+        return paid
+
+    # One guest pays for their own soup and the cake.
+    mine = [{"name": "Soup", "price": soup["price"], "count": 1}, {"name": "Cake", "price": cake["price"], "count": 1}]
+    started = call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "items": mine}, token=manager_token)
+    check(started["amount"] == soup["price"] + cake["price"] and started["split"] == {"items": [[first["id"], 0], [second["id"], 0]]}, "paying for one's own items")
+    call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "people": 2}, token=manager_token, expect=409)
+    paid = confirm(started)
+    receipt = call("GET", f"/receipts/{paid['receipt_token']}")
+    check(receipt["split"] == "items" and receipt["amount"] == soup["price"] + cake["price"]
+          and sorted(line["name"] for line in receipt["lines"]) == ["Cake", "Soup"], "the receipt lists the guest's items")
+    left = owed - soup["price"] - cake["price"]
+    bill = call("GET", "/checkout/bill?table=2", token=manager_token)
+    check(bill["total"] == left and bill["paid"] == soup["price"] and bill["by_item"]
+          and next(line for line in bill["lines"] if line["name"] == "Soup")["paid"] == 1, "items marked paid, the cake's order paid off")
+    check(next(t for t in call("GET", "/tables", token=manager_token) if t["table_number"] == 2)["unpaid_total"] == left, "the table shows what is left")
+    call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "items": [{"name": "Soup", "price": soup["price"], "count": 2}]},
+         token=manager_token, expect=400)
+    call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "people": 99}, token=manager_token, expect=400)
+
+    # The other two share the rest equally.
+    share = (left + 1) // 2
+    started = call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "people": 2}, token=manager_token)
+    check(started["amount"] == share, "an equal share")
+    paid = confirm(started)
+    receipt = call("GET", f"/receipts/{paid['receipt_token']}")
+    check(receipt["split"] == "equal" and receipt["amount"] == share and receipt["bill_total"] == first["total"], "the receipt shows the share of the bill")
+    bill = call("GET", "/checkout/bill?table=2", token=manager_token)
+    check(bill["total"] == left - share and not bill["by_item"], "after an equal share, no more paying by item")
+    call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "items": [{"name": "Steak", "price": steak["price"], "count": 1}]},
+         token=manager_token, expect=400)
+
+    # The last guest pays the rest.
+    started = call("POST", "/terminal-payments", {"method": "cash", "table_number": 2}, token=manager_token)
+    check(started["amount"] == left - share and started["split"] is None, "paying the rest")
+    confirm(started)
+    check(call("GET", "/checkout/bill?table=2", token=manager_token)["lines"] == [], "the bill is paid")
+    orders = {o["id"]: o for o in call("GET", "/orders", token=manager_token)}
+    check(all(orders[o["id"]]["payment_status"] == "paid" and orders[o["id"]]["payment_method"] == "cash" for o in (first, second)), "orders paid in cash")
+
+    # The end of the day: every share counts as cash taken today.
+    after = call("GET", "/reports/day", token=manager_token)
+    cash = lambda report: next((t for t in report["takings"] if t["method"] == "cash"), {"amount": 0, "payments": 0})
+    check(after["expected_cash"] - before["expected_cash"] == owed and cash(after)["payments"] - cash(before)["payments"] == 3
+          and after["takings_total"] - before["takings_total"] == owed and after["close"] is None, "the day's cash takings")
+    call("POST", "/reports/day/close", {"note": "no count"}, token=manager_token, expect=400)
+    call("GET", "/reports/day?date=2999-01-01", token=manager_token, expect=400)
+    closed = call("POST", "/reports/day/close", {"counted_cash": after["expected_cash"] - 500, "note": "Paid out for milk"}, token=manager_token)
+    check(closed["close"]["difference"] == -500 and closed["close"]["closed_by"] == "Mia" and closed["close"]["note"] == "Paid out for milk", "the day closed with a cash count")
+    closed = call("POST", "/reports/day/close", {"counted_cash": after["expected_cash"]}, token=manager_token)
+    check(closed["close"]["difference"] == 0 and closed["close"]["note"] is None, "counting again replaces the count")
+    call("POST", "/reports/day/print", {}, token=manager_token, expect=400)  # no receipt printer yet
 
 
 def google_details(token, slug):

@@ -10,6 +10,18 @@ const READER = 'tableman_reader';
 /** Back to the start after this long without a touch, unless a payment is running. */
 const IDLE_MS = 120 * 1000;
 
+/** One equal share of `total` among `people`, rounded up as the server does. */
+const shareOf = (total, people) => Math.ceil(total / people);
+
+/** A − n + stepper for touch screens. */
+function Stepper({value, min, max, onChange, label}) {
+  return <span className="stepper">
+    <button type="button" className="secondary" aria-label={`Fewer ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
+    <strong aria-live="polite">{value}</strong>
+    <button type="button" className="secondary" aria-label={`More ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+  </span>;
+}
+
 /** A QR code drawn in the page. */
 function Code({value, label}) {
   const [image, setImage] = useState('');
@@ -23,7 +35,8 @@ function Code({value, label}) {
 
 /**
  * The checkout screen (/?checkout=1) for a touch screen at the counter, facing guests: find the
- * table or order, review the bill, choose how to pay, pay, and print or scan the receipt. Staff
+ * table or order, review the bill, choose how to pay, pay, and print or scan the receipt. Guests
+ * can split the bill: each pays an equal share or their own items, one after the other. Staff
  * leave it with their password.
  */
 export default function CheckoutScreen() {
@@ -39,6 +52,11 @@ export default function CheckoutScreen() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
+  // A split bill: {people} for an equal share, or {items: {"name|price": count}}.
+  const [split, setSplit] = useState(null);
+  const [people, setPeople] = useState(2);
+  const [picked, setPicked] = useState({});
+  const [left, setLeft] = useState(0);
   const lastTouch = useRef(Date.now());
 
   useEffect(() => {
@@ -51,12 +69,15 @@ export default function CheckoutScreen() {
     return () => window.removeEventListener('pointerdown', touched);
   }, []);
 
-  const reset = () => { setStep('start'); setTarget(null); setBill(null); setPayment(null); setReceipt(null); setMessage(''); setOrderNumber(''); };
+  const reset = () => {
+    setStep('start'); setTarget(null); setBill(null); setPayment(null); setReceipt(null); setMessage(''); setOrderNumber('');
+    setSplit(null); setPeople(2); setPicked({}); setLeft(0);
+  };
 
   // An unattended screen goes back to the start; a finished one sooner.
   usePolling(() => {
     const idle = Date.now() - lastTouch.current;
-    if ((step === 'review' || step === 'methods') && idle > IDLE_MS) reset();
+    if (['review', 'split', 'methods'].includes(step) && idle > IDLE_MS) reset();
     if (step === 'done' && idle > IDLE_MS / 2) reset();
   }, 5000, [step]);
 
@@ -72,8 +93,16 @@ export default function CheckoutScreen() {
     if (!found.lines.length) throw new Error(next.order_id != null ? `Order #${next.order_id} has nothing left to pay.` : 'This table has nothing left to pay.');
     setTarget(next);
     setBill(found);
+    setSplit(null);
+    setPicked({});
     setStep('review');
   });
+
+  const lineKey = line => `${line.name}|${line.price}`;
+  const pickedTotal = bill ? bill.lines.reduce((sum, line) => sum + (picked[lineKey(line)] || 0) * line.price, 0) : 0;
+  const due = !bill ? 0 : split?.people ? shareOf(bill.total, split.people) : split?.items ? pickedTotal : bill.total;
+  const chooseShare = () => { setSplit({people}); setStep('methods'); };
+  const chooseItems = () => { setSplit({items: picked}); setStep('methods'); };
 
   const readerList = readers.data?.readers || [];
   const reader = readerList.find(r => r.id === localStorage.getItem(READER)) || readerList[0];
@@ -83,6 +112,9 @@ export default function CheckoutScreen() {
   const pay = chosen => act(async () => {
     setMessage('');
     const body = chosen.kind === 'reader' ? {reader: reader.id} : {method: chosen.id, receipt_base: shareBase()};
+    if (split?.people) body.people = split.people;
+    if (split?.items) body.items = bill.lines.filter(line => split.items[lineKey(line)] > 0)
+      .map(line => ({name: line.name, price: line.price, count: split.items[lineKey(line)]}));
     const started = await api('/terminal-payments', send('POST', {...body, ...target}));
     setPayment(started);
     setStep('paying');
@@ -91,6 +123,14 @@ export default function CheckoutScreen() {
   async function finished(paid) {
     setPayment(paid);
     try { setReceipt(await api(`/receipts/${encodeURIComponent(paid.receipt_token)}`)); } catch { setReceipt(null); }
+    // What the next guest of a split bill still has to pay.
+    let rest = 0;
+    if (split) {
+      const query = target.table_number != null ? `table=${target.table_number}` : `order=${target.order_id}`;
+      try { rest = (await api(`/checkout/bill?${query}`)).total; } catch { rest = 0; }
+    }
+    setLeft(rest);
+    if (split?.people) setPeople(Math.max(2, split.people - 1));
     setStep('done');
     tables.reload();
   }
@@ -166,26 +206,58 @@ export default function CheckoutScreen() {
     {step === 'review' && bill && <section className="checkout-step">
       <h2>{bill.title}</h2>
       <table className="checkout-lines">
-        <tbody>{bill.lines.map(line => <tr key={`${line.name}-${line.price}`}>
-          <td>{line.count} × {line.name}</td><td>{money(line.count * line.price, bill.currency)}</td>
+        <tbody>{bill.lines.map(line => <tr key={lineKey(line)} className={line.paid === line.count ? 'paid-line' : undefined}>
+          <td>{line.count} × {line.name}{line.paid > 0 && <small> · {line.paid === line.count ? 'paid' : `${line.paid} paid`}</small>}</td>
+          <td>{money(line.count * line.price, bill.currency)}</td>
         </tr>)}</tbody>
-        <tfoot><tr><th>Total</th><th>{money(bill.total, bill.currency)}</th></tr></tfoot>
+        <tfoot>
+          {bill.paid > 0 && <tr><td>Already paid</td><td>{money(bill.paid, bill.currency)}</td></tr>}
+          <tr><th>{bill.paid > 0 ? 'Left to pay' : 'Total'}</th><th>{money(bill.total, bill.currency)}</th></tr>
+        </tfoot>
       </table>
       <div className="checkout-actions">
         <button type="button" className="secondary" onClick={reset}>Back</button>
-        <button type="button" onClick={() => setStep('methods')}>Choose how to pay</button>
+        <button type="button" className="secondary" onClick={() => { setPicked({}); setStep('split'); }}>Split the bill</button>
+        <button type="button" onClick={() => { setSplit(null); setStep('methods'); }}>Pay {money(bill.total, bill.currency)}</button>
       </div>
     </section>}
 
+    {step === 'split' && bill && <section className="checkout-step">
+      <h2>Split {money(bill.total, bill.currency)}</h2>
+      <div className="checkout-split">
+        <div className="card">
+          <h3>Equal shares</h3>
+          <p>Each of you pays the same. Pay one after the other.</p>
+          <p className="split-people">Split between <Stepper value={people} min={2} max={20} label="people" onChange={setPeople}/> people</p>
+          <button type="button" onClick={chooseShare}>Pay one share: {money(shareOf(bill.total, people), bill.currency)}</button>
+        </div>
+        <div className="card">
+          <h3>Pay for your items</h3>
+          {bill.by_item ? <>
+            <p>Choose what you had.</p>
+            <table className="checkout-lines split-items"><tbody>
+              {bill.lines.filter(line => line.count > line.paid).map(line => <tr key={lineKey(line)}>
+                <td>{line.name}<small> · {money(line.price, bill.currency)}</small></td>
+                <td><Stepper value={picked[lineKey(line)] || 0} min={0} max={line.count - line.paid} label={line.name}
+                  onChange={count => setPicked({...picked, [lineKey(line)]: count})}/></td>
+              </tr>)}
+            </tbody></table>
+            <button type="button" disabled={pickedTotal <= 0} onClick={chooseItems}>Pay {money(pickedTotal, bill.currency)}</button>
+          </> : <p>Part of this bill was paid in equal shares, so the rest can only be shared equally or paid in full.</p>}
+        </div>
+      </div>
+      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep('review')}>Back</button></div>
+    </section>}
+
     {step === 'methods' && bill && <section className="checkout-step">
-      <h2>How would you like to pay {money(bill.total, bill.currency)}?</h2>
+      <h2>How would you like to pay {money(due, bill.currency)}?</h2>
       {methods.length ? <div className="checkout-tiles checkout-methods">
         {methods.map(m => <button type="button" key={m.id} className={`method-${m.kind}`} disabled={busy} onClick={() => pay(m)}>
           <span>{m.label}</span>
           <small>{({reader: 'Card reader', scan: 'Scan with the app', phone: 'Pay on your phone', cash: 'At the counter'})[m.kind]}</small>
         </button>)}
       </div> : <p>No payment methods are set up. Staff set them up under More → Payments.</p>}
-      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep('review')}>Back</button></div>
+      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep(split ? 'split' : 'review')}>Back</button></div>
     </section>}
 
     {step === 'paying' && payment && <section className="checkout-step checkout-paying">
@@ -203,6 +275,10 @@ export default function CheckoutScreen() {
 
     {step === 'done' && payment && <section className="checkout-step checkout-done">
       <h2>Paid. Thank you!</h2>
+      {left > 0 && <div className="checkout-next card">
+        <p><strong>{money(left, payment.currency)}</strong> is still to pay on this bill.</p>
+        <button type="button" disabled={busy} onClick={() => { setPayment(null); setReceipt(null); setLeft(0); open(target); }}>Next guest</button>
+      </div>}
       <div className="checkout-receipt">
         {receipt && <ReceiptView receipt={receipt}/>}
         <div className="checkout-receipt-actions">

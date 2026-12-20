@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages";
 
 const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
 
@@ -39,11 +39,12 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
-    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled"] {
+    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled", "waitlist_enabled"] {
         object.insert(column.into(), json!(row.flag(column)?));
     }
     object.insert("hero_image_url".into(), json!(hero));
     object.insert("reservation_duration".into(), json!(row.int("reservation_duration_minutes")?));
+    object.insert("menu_languages".into(), crate::menu::languages_json(row.text_opt("menu_languages")?));
     Ok(object)
 }
 
@@ -104,6 +105,8 @@ struct Settings {
     ordering_enabled: Option<bool>,
     #[serde(default, deserialize_with = "de::flag")]
     reservations_enabled: Option<bool>,
+    #[serde(default, deserialize_with = "de::flag")]
+    waitlist_enabled: Option<bool>,
     selected_providers: Option<Vec<Option<String>>>,
     address: Option<String>,
     phone: Option<String>,
@@ -209,6 +212,9 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     }
     if let Some(value) = s.reservations_enabled {
         sql.push(", reservations_enabled=").arg(value);
+    }
+    if let Some(value) = s.waitlist_enabled {
+        sql.push(", waitlist_enabled=").arg(value);
     }
     // Details for Google: an empty field clears it.
     for (column, value) in [("address", &s.address), ("phone", &s.phone), ("cuisine", &s.cuisine)] {

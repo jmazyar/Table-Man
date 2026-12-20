@@ -90,6 +90,21 @@ function OnlineLink({restaurant, onMessage}) {
   </>;
 }
 
+/** The code for the door: walk-in guests scan it to join the waitlist. */
+function WaitlistCode({restaurant}) {
+  const canvas = useRef(null);
+  const url = `${restaurantUrl(restaurant.slug)}#wait`;
+  useEffect(() => { QRCode.toCanvas(canvas.current, url, {width: 180, margin: 2}); }, [url]);
+  return <div className="card staff-devices">
+    <div>
+      <h3>Waitlist code for the door</h3>
+      <p>When every table is taken, guests scan this code to join the waitlist. Their phone shows their place in line and tells them when their table is ready.</p>
+      <button className="secondary" onClick={() => printCodes(`${restaurant.name} waitlist`, [{label: `${restaurant.name} · Scan to join the waitlist`, image: canvas.current.toDataURL()}])}>Print the code</button>
+    </div>
+    <canvas ref={canvas} aria-label="QR code for the waitlist"/>
+  </div>;
+}
+
 export default function Links({restaurant, network}) {
   const [message, setMessage] = useState('');
   // Opened as localhost without a network address: links would point to this computer only.
@@ -110,6 +125,7 @@ export default function Links({restaurant, network}) {
     <ShareLink label="Reservation link" url={`${restaurantUrl(restaurant.slug)}#book`} copyLabel="Copy booking link" viewLabel="View booking page" onMessage={setMessage}/>
     <ShareLink label="Restaurant link" url={restaurantUrl(restaurant.slug)} copyLabel="Copy link" viewLabel="View menu" onMessage={setMessage}/>
     {restaurant.role !== 'staff' && <OnlineLink restaurant={restaurant} onMessage={setMessage}/>}
+    {restaurant.waitlist_enabled && <WaitlistCode restaurant={restaurant}/>}
     <div className="sectionhead table-heading"><h2>Table QR codes</h2><button className="secondary" onClick={printAll}>Print all codes</button></div>
     <p>Each code opens the menu and assigns orders to its table. Print a code and place it on that table.</p>
     {local && <p className="qr-notice" role="status">These codes use {location.host}, which a guest's phone cannot reach. Connect this computer to your network and restart TableMan, or open this dashboard using your public domain, then print the codes.</p>}

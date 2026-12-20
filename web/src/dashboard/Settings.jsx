@@ -46,6 +46,7 @@ function RestaurantSettings({me, reload}) {
     d.accept_card = d.accept_card === 'on';
     d.ordering_enabled = d.ordering_enabled === 'on';
     d.reservations_enabled = d.reservations_enabled === 'on';
+    d.waitlist_enabled = d.waitlist_enabled === 'on';
     if (listed) d.selected_providers = selected;
     run(async () => { await api('/me', send('PUT', d)); await reload(); }, 'Settings saved.');
   }
@@ -71,6 +72,7 @@ function RestaurantSettings({me, reload}) {
       <label className="delivery-toggle"><input name="ordering_enabled" type="checkbox" defaultChecked={me.ordering_enabled}/> Order food from their phone</label>
       <label className="delivery-toggle"><input name="reservations_enabled" type="checkbox" defaultChecked={me.reservations_enabled}/> Book a table online</label>
       <label className="delivery-toggle"><input name="delivery_enabled" type="checkbox" defaultChecked={me.delivery_enabled}/> Order restaurant-managed delivery</label>
+      <label className="delivery-toggle"><input name="waitlist_enabled" type="checkbox" defaultChecked={me.waitlist_enabled}/> Join a waitlist when all tables are taken, from a QR code at the door</label>
       <p>Switch off what you don't use. Guests still see your menu, and staff can still take orders and phone bookings.</p>
     </fieldset>
     <details className="provider-details">

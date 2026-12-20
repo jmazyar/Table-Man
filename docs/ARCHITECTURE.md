@@ -56,20 +56,22 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
 | `migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
 | `migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
+| `migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer. |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
 | `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the provider catalog (`countries.rs`). |
-| `menu.rs` | Menu items, photos, availability and display order. |
+| `menu.rs` | Menu items, photos, availability, display order, and the menu's languages with each dish's translations. |
 | `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
 | `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash confirmed by staff. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
 | `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders. |
-| `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, leaving the screen with a password, receipts (public by token) and ESC/POS receipt printing over the network. |
+| `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, splitting it (equal shares or by item), leaving the screen with a password, receipts (public by token) and ESC/POS receipt printing over the network. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings and guest bookings with emails. |
-| `reports.rs` | Sales and activity report for a date range, and the CSV order export. |
+| `reports.rs` | Sales and activity report for a date range, the CSV order export, and the end-of-day report with the cash count. |
+| `waitlist.rs` | The walk-in waitlist: staff list, calling a party to its table, and the guest's join, status and leave. |
 | `backup.rs` | Backup and restore of one restaurant as a JSON file (photos in base64), the same for SQLite and PostgreSQL. Restore replaces the restaurant's rows in one transaction and renumbers menu ids inside orders. |
 | `staff.rs` | Team accounts managed by the owner. |
 | `public.rs` | Everything guests call without signing in, under `/api/public/<slug>`. |
@@ -153,6 +155,8 @@ The guest's choice starts a bill payment (`POST /api/terminal-payments`) like a 
 - Other `stripe:…` methods: a Checkout session limited to that method. `mollie:…`: a Mollie payment with that `method`. `paypal:paypal`, `razorpay:link`, `mercadopago:checkout`, `paystack:checkout`: the provider's payment page. A cancelled Mercado Pago or Paystack payment is still checked for 15 minutes, since its page cannot be closed. The payment page's address is shown as a code; the guest pays on the phone and comes back to the payment's receipt page (`/?receipt=<token>`), at the public address when TableMan is online, otherwise at the network address the screen sends.
 - `cash`: no provider; paid when staff confirm with their password (`POST /api/terminal-payments/<id>/cash`) or when the orders are settled another way.
 
+A payment can cover part of the bill: `people` (2–50) charges one equal share, rounded up, and `items` (name, price and count per line) charges the chosen dishes. The split is stored on the payment. When it is paid, `checkout::apply` marks the chosen items `"paid": true` in the orders' item JSON, or spreads a share over the orders from the oldest, and adds to each order's `paid_part`; an order whose `paid_part` reaches its total is paid. Bills, table totals and reports count `total - paid_part` as still open. While a split payment is pending, another payment for the same orders is refused (409), so two guests cannot pay the same dishes. A split paid in cash waits for staff to confirm it, even when the table is settled meanwhile.
+
 The result is checked as for card readers; paid orders get the method `card`, `cash` or `online`. `GET /api/receipts/<token>` (no sign-in, the token is random) gives the receipt, checking an open payment first. `POST /api/terminal-payments/<id>/print` sends it as ESC/POS to the restaurant's receipt printer (TCP, port 9100 unless given). `POST /api/checkout/unlock` checks the signed-in person's password to leave the screen; a wrong password answers 400, not 401, so the screen stays signed in.
 
 ## Kitchen and dining room
@@ -182,6 +186,16 @@ When `MAIL_HOST` is set, the program sends plain-text email through that SMTP se
 
 The Reports tab covers a date range in the restaurant's time zone. Revenue counts completed orders; the report also shows how much of that was recorded as paid, the average order, daily revenue, the ten best-selling dishes, completed orders by type, all orders by status, reservations with guest and no-show counts, and table requests. The CSV export lists every order in the range. Cells that a spreadsheet would treat as a formula are prefixed with an apostrophe.
 
+### End of day
+
+`GET /api/reports/day?date=` gives one day's takings in the restaurant's time zone: orders paid that day (minus parts paid earlier by split) and paid split payments, grouped by method into cash, card, online and app payments, other and not recorded. Expected cash is the cash part. `POST /api/reports/day/close` stores the counted cash, the expected cash at that moment, a note and who closed it in `day_closes`, one row per day. `POST /api/reports/day/print` sends the report to the receipt printer.
+
+## Menu languages and the waitlist
+
+`GET`/`PUT /api/menu/languages` hold the menu's base language, up to eight more from `menu::LANGUAGES`, and translated category names, in `owners.menu_languages`. Each dish keeps `translations` as `{"<code>": {"name", "description", "allergens"}}`. The guest page picks the stored language, else the browser's, and falls back field by field to the base language; right-to-left languages set `dir="rtl"` on the menu.
+
+The waitlist (`owners.waitlist_enabled`) is a table of parties with a random guest token. Guests join with `POST /api/public/<slug>/waitlist` and poll `GET /api/public/<slug>/waitlist/<token>` every 10 seconds, which gives their status and the number of parties ahead, never the contact details. Staff use `/api/waitlist`; calling a party records the time and emails the guest when the contact is an email address. Parties older than 12 hours are left out.
+
 ## Database
 
 | Table | Contents |
@@ -197,7 +211,9 @@ The Reports tab covers a date range in the restaurant's time zone. Revenue count
 | `opening_hours` | Weekly opening periods per restaurant. |
 | `restaurant_provider_preferences` | Payment and delivery providers the owner works with. |
 | `payment_accounts` | The owner's connected payment providers: secret key, account name, SumUp merchant code or PayPal client id, whether it is a test account and whether guests pay online with it (Stripe, Mollie or PayPal; one at a time). |
-| `payments` | Each payment attempt, online (`kind` `online`, a Stripe Checkout session) or a bill payment (`terminal`: the method, the reader or the code shown, the table or order and the order ids it covers, and the receipt token): provider reference, amount, currency, status (`pending`, `paid`, `failed`, `cancelled`, `expired`) and the provider's message. |
+| `waitlist` | Walk-in parties: name, size, contact, status (`waiting`, `called`, `seated`, `left`), table, guest token and times. |
+| `day_closes` | One row per closed day: cash counted and expected, note, who closed it and when. |
+| `payments` | Each payment attempt (with its split, if any), online (`kind` `online`, a Stripe Checkout session) or a bill payment (`terminal`: the method, the reader or the code shown, the table or order and the order ids it covers, and the receipt token): provider reference, amount, currency, status (`pending`, `paid`, `failed`, `cancelled`, `expired`) and the provider's message. |
 
 Deleting a restaurant deletes its rows in every table. Prices are integer hundredths of the restaurant currency. Changing currency does not convert menu prices; past orders keep the currency they were placed in. Photos (JPEG or PNG, under 5 MB and 25 megapixels, decoded to verify them) are stored in the database, so a backup includes them. Image URLs contain a content hash, so browsers cache them for a year.
 
@@ -205,7 +221,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-5.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-6.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 

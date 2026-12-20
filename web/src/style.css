@@ -642,3 +642,63 @@ dialog.ask input { width: 100%; margin-bottom: 16px; }
   body.printing-receipt .receipt { position: absolute; left: 0; top: 0; width: 72mm; border: 0; border-radius: 0; padding: 0; font-family: sans-serif; font-size: 11pt; color: #000; }
   body.printing-receipt .receipt .receipt-head p { color: #000; }
 }
+
+/* Split bill at the checkout screen */
+.stepper { display: inline-flex; align-items: center; gap: 10px; vertical-align: middle; }
+.stepper button { min-width: 56px; min-height: 56px; padding: 0; font-size: 1.6rem; border-radius: 14px; }
+.stepper strong { min-width: 2ch; text-align: center; font-size: 1.5rem; }
+.checkout-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 22px; }
+.checkout-split .card { display: grid; gap: 12px; align-content: start; font-size: 1.15rem; }
+.checkout-split .card > button { min-height: 72px; font-size: 1.25rem; }
+.checkout-split .split-people { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.checkout-lines.split-items { font-size: 1.15rem; margin-bottom: 8px; }
+.checkout-lines small { color: var(--muted); font-size: .9rem; }
+.checkout-lines .paid-line td { color: var(--muted); text-decoration: line-through; }
+.checkout-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; font-size: 1.25rem; }
+.checkout-next button { min-height: 64px; padding: 0 34px; font-size: 1.2rem; }
+.receipt tfoot tr:first-child td { border-top: 1px dashed #999; padding-top: 10px; }
+
+/* Menu languages: the switch on the guest page and the settings in the menu editor */
+.language-switch { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px auto 0; padding: 0 16px; }
+.language-switch button { min-height: 40px; padding: 6px 14px; border-radius: 999px; font-size: .95rem; }
+.menu-languages { margin-bottom: 18px; }
+.menu-languages summary { cursor: pointer; }
+.menu-languages form { display: grid; gap: 12px; margin-top: 12px; }
+.language-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
+.language-choices legend { margin-bottom: 6px; }
+.category-names input { width: 100%; min-width: 120px; }
+.menu-editor .translation { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.menu-editor .translation summary { cursor: pointer; font-weight: 600; }
+.menu-editor .translation label { margin-top: 8px; }
+.item .translated { font-size: .85rem; color: var(--muted); }
+
+/* Waitlist: the guest's place in line, and the staff list */
+.guest-waitlist { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+.waitlist-place { text-align: center; display: grid; gap: 10px; justify-items: center; }
+.waitlist-place .waitlist-number { font-size: 1.8rem; font-weight: 700; margin: 0; }
+.waitlist-place.called { background: #e3f4e8; border: 2px solid #1f6f4a; animation: waitlist-ready 1.2s ease-in-out 3; }
+.waitlist-place.called h3 { font-size: 2rem; color: #1f6f4a; margin: 0; }
+@keyframes waitlist-ready { 50% { transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { .waitlist-place.called { animation: none; } }
+.waitlist-board { display: grid; gap: 12px; }
+.waitlist-entry { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.waitlist-entry p { margin: 4px 0 0; }
+.waitlist-entry.called { border-left: 6px solid #1f6f4a; }
+.waitlist-called { color: #1f6f4a; font-weight: 600; }
+.waitlist-done { margin: 8px 0 0; padding-left: 20px; }
+
+/* End of day (dashboard/DayClose.jsx) */
+.inline-date { display: grid; gap: 4px; }
+.day-close { align-items: start; }
+.day-report h4 { margin: 18px 0 6px; }
+.day-report .table tfoot th { border-top: 2px solid var(--line); }
+.day-stats { margin: 16px 0 0; }
+.day-stats .stat { padding: 0; }
+.day-top { margin: 0; padding-left: 20px; columns: 2; }
+.cash-off, .cash-off td { color: #a4372a; font-weight: 600; }
+.cash-ok { color: #1f6f4a; font-weight: 600; }
+@media print {
+  body.printing-day * { visibility: hidden; }
+  body.printing-day .day-report, body.printing-day .day-report * { visibility: visible; }
+  body.printing-day .day-report { position: absolute; left: 0; top: 0; width: 100%; border: 0; box-shadow: none; font-family: sans-serif; color: #000; }
+}

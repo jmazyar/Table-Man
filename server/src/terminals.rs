@@ -167,6 +167,11 @@ struct Charge {
     table_number: Option<i64>,
     #[serde(default, deserialize_with = "de::int")]
     order_id: Option<i64>,
+    /// A split bill: one equal share of what is left among this many guests,
+    #[serde(default, deserialize_with = "de::int")]
+    people: Option<i64>,
+    /// or the guest's own items.
+    items: Option<Vec<checkout::Pick>>,
 }
 
 /// How a bill payment is made.
@@ -226,7 +231,7 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
     let (ids, amount, currency, title, email, payment) = {
         let _guard = st.lock.lock().await;
         let mut c = st.db.acquire().await?;
-        let mut sql = Sql::new("SELECT o.id,o.total,o.currency,r.name,r.email FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
+        let mut sql = Sql::new("SELECT o.id,o.total,o.paid_part,o.items,o.currency,r.name,r.email FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
         sql.arg(owner).push(" AND o.payment_status='unpaid' AND o.status NOT IN ('cancelled','awaiting_payment')");
         let title = match (body.table_number, body.order_id) {
             (Some(table), None) => {
@@ -239,19 +244,32 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             }
             _ => return Err(invalid()),
         };
+        sql.push(" ORDER BY o.id");
         let rows = sql.query().fetch_all(&mut *c).await?;
         if rows.is_empty() {
             return Err(bad("Nothing to pay: there are no unpaid orders."));
         }
         let currency = rows[0].text("currency")?;
-        let mut amount = 0;
-        let mut ids = Vec::new();
+        let mut orders = Vec::new();
         for row in &rows {
             if row.text("currency")? != currency {
                 return Err(bad("This bill has orders in more than one currency. Charge each order on its own."));
             }
-            amount += row.int("total")?;
-            ids.push(row.int("id")?);
+            orders.push(checkout::OpenOrder::from_row(row)?);
+        }
+        let ids: Vec<i64> = orders.iter().map(|o| o.id).collect();
+        let (amount, split) = checkout::part(&orders, body.people, body.items.as_deref())?;
+        // Guests splitting a bill pay one after the other, so two never pay for the same part.
+        let open = sqlx::query("SELECT order_ids,split FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='pending' AND created_at > $2")
+            .bind(owner)
+            .bind(now_ms() - GIVE_UP_MS)
+            .fetch_all(&mut *c)
+            .await?;
+        for other in &open {
+            let covers: Vec<i64> = serde_json::from_str(&other.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
+            if (split.is_some() || other.text_opt("split")?.is_some()) && covers.iter().any(|id| ids.contains(id)) {
+                return Err(conflict("Another payment for this bill is in progress. Finish or cancel it first."));
+            }
         }
         if let Some(reader) = &reader_column {
             let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM payments WHERE owner_id=$1 AND kind='terminal' AND reader=$2 AND status='pending' AND created_at > $3")
@@ -266,8 +284,9 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
         }
         let now = now_ms();
         let reference = if matches!(way, Way::Cash) { "cash" } else { "" };
-        let mut sql = Sql::new("INSERT INTO payments (owner_id,order_id,table_number,order_ids,kind,provider,reference,reader,method,receipt_token,amount,currency,created_at,updated_at) VALUES (");
-        sql.arg(owner).push(",").arg(body.order_id).push(",").arg(body.table_number).push(",").arg(json!(ids).to_string());
+        let split = split.map(|split| serde_json::to_string(&split)).transpose().map_err(internal)?;
+        let mut sql = Sql::new("INSERT INTO payments (owner_id,order_id,table_number,order_ids,split,kind,provider,reference,reader,method,receipt_token,amount,currency,created_at,updated_at) VALUES (");
+        sql.arg(owner).push(",").arg(body.order_id).push(",").arg(body.table_number).push(",").arg(json!(ids).to_string()).push(",").arg(split);
         sql.push(",'terminal',").arg(provider.as_str()).push(",").arg(reference).push(",").arg(reader_column.clone()).push(",").arg(method_id);
         sql.push(",").arg(token.as_str()).push(",").arg(amount).push(",").arg(currency.as_str());
         sql.push(",").arg(now).push(",").arg(now).push(") RETURNING id");
@@ -389,7 +408,7 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
     let row = {
         let mut c = st.db.acquire().await?;
         sqlx::query(
-            "SELECT p.owner_id,p.provider,p.reference,p.reader,p.method,p.order_ids,p.status,p.created_at,a.secret,a.merchant_code,a.test_mode FROM payments p \
+            "SELECT p.owner_id,p.provider,p.reference,p.reader,p.method,p.order_ids,p.split,p.status,p.created_at,a.secret,a.merchant_code,a.test_mode FROM payments p \
              LEFT JOIN payment_accounts a ON a.owner_id=p.owner_id AND a.provider=p.provider WHERE p.id=$1 AND p.kind='terminal'",
         )
         .bind(payment)
@@ -406,7 +425,10 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
         return Ok(());
     }
     let method = row.text_opt("method")?.unwrap_or_else(|| "card".into());
-    let outcome = if method == "cash" {
+    let outcome = if method == "cash" && row.text_opt("split")?.is_some() {
+        // A guest's share in cash is paid once staff confirm it here.
+        Outcome::Waiting
+    } else if method == "cash" {
         // Paid once staff confirm it, here or by settling the table.
         let ids: Vec<i64> = serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
         let mut c = st.db.acquire().await?;
@@ -536,7 +558,7 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
     if changed == 0 {
         return Ok(());
     }
-    let row = sqlx::query("SELECT owner_id,table_number,order_ids,method FROM payments WHERE id=$1").bind(payment).fetch_one(&mut *tx).await?;
+    let row = sqlx::query("SELECT owner_id,table_number,order_ids,method,split,amount FROM payments WHERE id=$1").bind(payment).fetch_one(&mut *tx).await?;
     let owner = row.int("owner_id")?;
     let ids: Vec<i64> = serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
     let paid_with = match row.text_opt("method")?.as_deref() {
@@ -544,7 +566,37 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
         Some("cash") => "cash",
         Some(_) => "online",
     };
-    if !ids.is_empty() {
+    let split: Option<checkout::Split> = row.text_opt("split")?.and_then(|text| serde_json::from_str(&text).ok());
+    if let (Some(split), false) = (&split, ids.is_empty()) {
+        // A part of a split bill: the orders it pays off are marked paid, the others keep what
+        // they received so far.
+        let mut sql = Sql::new("SELECT id,total,paid_part,items FROM orders WHERE payment_status='unpaid' AND owner_id=");
+        sql.arg(owner).push(" AND id IN (");
+        for (i, id) in ids.iter().enumerate() {
+            if i > 0 {
+                sql.push(",");
+            }
+            sql.arg(*id);
+        }
+        sql.push(") ORDER BY id");
+        let rows = sql.query().fetch_all(&mut *tx).await?;
+        let mut orders = rows.iter().map(checkout::OpenOrder::from_row).collect::<Result<Vec<_>, _>>()?;
+        let extra = checkout::apply(&mut orders, split, row.int("amount")?);
+        if extra > 0 {
+            tracing::warn!("Bill payment {payment} paid {extra} more than was left on the bill: refund it to the guest.");
+        }
+        for order in &orders {
+            let items = serde_json::to_string(&order.items).map_err(internal)?;
+            let mut sql = Sql::new("UPDATE orders SET items=");
+            sql.arg(items).push(", paid_part=").arg(order.paid_part).push(", updated_at=").arg(now);
+            if order.paid_part >= order.total {
+                sql.push(", payment_status='paid', payment_method=").arg(paid_with).push(", paid_at=").arg(now);
+                sql.push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END");
+            }
+            sql.push(" WHERE id=").arg(order.id);
+            sql.query().execute(&mut *tx).await?;
+        }
+    } else if !ids.is_empty() {
         let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method=");
         sql.arg(paid_with).push(", paid_at=").arg(now).push(", updated_at=").arg(now).push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END WHERE owner_id=").arg(owner);
         sql.push(" AND payment_status='unpaid' AND id IN (");
@@ -590,7 +642,7 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
 async fn payment_view(st: &St, owner: i64, payment: i64) -> ApiResult {
     let mut c = st.db.acquire().await?;
     let row = sqlx::query(
-        "SELECT id,status,message,amount,currency,provider,reader,method,qr,receipt_token,table_number,order_id FROM payments WHERE id=$1 AND owner_id=$2 AND kind='terminal'",
+        "SELECT id,status,message,amount,currency,provider,reader,method,qr,receipt_token,table_number,order_id,split FROM payments WHERE id=$1 AND owner_id=$2 AND kind='terminal'",
     )
         .bind(payment)
         .bind(owner)

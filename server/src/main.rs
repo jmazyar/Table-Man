@@ -29,6 +29,7 @@ mod tables;
 mod terminals;
 mod tunnel;
 mod util;
+mod waitlist;
 mod web;
 
 use std::{
@@ -235,6 +236,7 @@ fn api() -> Router<St> {
         .merge(payments::routes())
         .merge(terminals::routes())
         .merge(checkout::routes())
+        .merge(waitlist::routes())
         .merge(public::routes())
         .fallback(|| async { error::not_found("Not found") })
 }

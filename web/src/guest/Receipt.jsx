@@ -29,7 +29,10 @@ export function ReceiptView({receipt}) {
         </tr>)}
       </tbody>
       <tfoot>
-        <tr><th>Total</th><th>{money(receipt.amount, receipt.currency)}</th></tr>
+        {receipt.split === 'equal' ? <>
+          <tr><td>Bill total</td><td>{money(receipt.bill_total, receipt.currency)}</td></tr>
+          <tr><th>Your share</th><th>{money(receipt.amount, receipt.currency)}</th></tr>
+        </> : <tr><th>Total</th><th>{money(receipt.amount, receipt.currency)}</th></tr>}
         <tr><td>Paid by</td><td>{receipt.method}</td></tr>
       </tfoot>
     </table>

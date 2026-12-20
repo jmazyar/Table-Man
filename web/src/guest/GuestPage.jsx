@@ -1,24 +1,29 @@
 import React, {Suspense, lazy, useEffect, useMemo, useRef, useState} from 'react';
 import {api, send} from '../lib/api';
-import {countItems, money} from '../lib/format';
+import {countItems, direction, money, preferredLanguage, translator} from '../lib/format';
 import {useStoredList} from '../lib/hooks';
 import {presetFor} from '../lib/presets';
 import Booking from './Booking';
 import MyOrders, {returnUrl} from './MyOrders';
+import Waitlist from './Waitlist';
 
 // The camera library is large, so it loads only when a guest opens the scanner.
 const Scanner = lazy(() => import('../components/Scanner'));
 
-/** The restaurant's public page: menu and ordering, table service and reservations. */
-export default function GuestPage({slug, initialTable, reservationToken}) {
+const tabFromHash = () => ({'#book': 'book', '#wait': 'wait'})[location.hash] || 'order';
+const LANGUAGE_KEY = 'tableman_language';
+
+/** The restaurant's public page: menu and ordering, table service, reservations and the waitlist. */
+export default function GuestPage({slug, initialTable, reservationToken, waitToken}) {
   const [restaurant, setRestaurant] = useState(null);
   const [error, setError] = useState('');
   const [scanner, setScanner] = useState(false);
-  const [tab, setTab] = useState(() => location.hash === '#book' ? 'book' : 'order');
+  const [tab, setTab] = useState(tabFromHash);
+  const [lang, setLang] = useState(null);
   const table = initialTable;
 
   useEffect(() => {
-    const sync = () => setTab(location.hash === '#book' ? 'book' : 'order');
+    const sync = () => setTab(tabFromHash());
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
@@ -26,6 +31,10 @@ export default function GuestPage({slug, initialTable, reservationToken}) {
     api(`/public/${encodeURIComponent(slug)}`).then(r => {
       if (initialTable !== null && (!Number.isInteger(initialTable) || initialTable < 1 || initialTable > r.tables_count)) throw Error('This table is unavailable');
       setRestaurant(r);
+      // The guest's earlier choice, else their phone's language if the menu has it.
+      const offered = [r.menu_languages.base, ...r.menu_languages.extra];
+      const chosen = localStorage.getItem(LANGUAGE_KEY);
+      setLang(offered.includes(chosen) ? chosen : preferredLanguage(offered) || r.menu_languages.base);
     }).catch(e => setError(e.message));
   }, [slug, initialTable]);
   useEffect(() => {
@@ -34,12 +43,15 @@ export default function GuestPage({slug, initialTable, reservationToken}) {
   }, [restaurant]);
   useEffect(() => {
     if (!restaurant) return;
-    if (location.hash === '#book') document.getElementById('book')?.scrollIntoView();
+    if (location.hash === '#book' || location.hash === '#wait') document.getElementById(location.hash.slice(1))?.scrollIntoView();
     else if (table !== null && location.hash === '#guest-menu') document.getElementById('guest-menu')?.scrollIntoView();
   }, [restaurant]);
 
   if (!restaurant) return <div className="error-page"><h1>{error ? 'Unable to open menu' : 'Loading menu…'}</h1><p>{error}</p></div>;
   const style = restaurant.hero_style || 'garden';
+  const languages = restaurant.menu_languages;
+  const choose = code => { localStorage.setItem(LANGUAGE_KEY, code); setLang(code); };
+  const tabs = restaurant.reservations_enabled || restaurant.waitlist_enabled;
   return <div className={`guest theme-${style}`}>
     <div className={`guest-hero hero-style-${style}`} style={{
       backgroundColor: presetFor(style).color,
@@ -53,21 +65,27 @@ export default function GuestPage({slug, initialTable, reservationToken}) {
       </div>
       <div className="guest-hero-mark" aria-hidden="true">✳</div>
     </div>
-    {restaurant.reservations_enabled && <nav className="guest-tabs" aria-label="Guest page">
+    {languages.extra.length > 0 && <nav className="language-switch" aria-label="Menu language">
+      {[languages.base, ...languages.extra].map(code => <button key={code} type="button" lang={code} className={code === lang ? '' : 'secondary'}
+        aria-pressed={code === lang} onClick={() => choose(code)}>{languages.names[code] || code}</button>)}
+    </nav>}
+    {tabs && <nav className="guest-tabs" aria-label="Guest page">
       <a href="#guest-menu" aria-current={tab === 'order' ? 'page' : undefined}>{restaurant.ordering_enabled ? 'Order food' : 'Menu'}</a>
-      <a href="#book" aria-current={tab === 'book' ? 'page' : undefined}>Reservations</a>
+      {restaurant.reservations_enabled && <a href="#book" aria-current={tab === 'book' ? 'page' : undefined}>Reservations</a>}
+      {restaurant.waitlist_enabled && <a href="#wait" aria-current={tab === 'wait' ? 'page' : undefined}>Waitlist</a>}
     </nav>}
     <div className="guest-actions guest-quick-actions">
       {restaurant.google_review_url && <a className="button-link review-link" href={restaurant.google_review_url} target="_blank" rel="noopener noreferrer">Review us on Google</a>}
       {table === null && <button className="secondary" onClick={() => setScanner(true)}>Scan table QR</button>}
     </div>
-    <div hidden={tab !== 'order' && restaurant.reservations_enabled}><OrderView slug={slug} restaurant={restaurant} table={table}/></div>
+    <div hidden={tab !== 'order' && tabs}><OrderView slug={slug} restaurant={restaurant} table={table} lang={lang}/></div>
     {restaurant.reservations_enabled && <div hidden={tab !== 'book'}><Booking slug={slug} restaurant={restaurant} reservationToken={reservationToken}/></div>}
+    {(restaurant.waitlist_enabled || waitToken) && <div hidden={tab !== 'wait'}><Waitlist slug={slug} restaurant={restaurant} initialToken={waitToken}/></div>}
     {scanner && <Suspense fallback={<div className="modal-backdrop"><p role="status" className="scanner-panel">Starting camera…</p></div>}><Scanner slug={slug} onClose={() => setScanner(false)}/></Suspense>}
   </div>;
 }
 
-function OrderView({slug, restaurant, table}) {
+function OrderView({slug, restaurant, table, lang}) {
   const [cart, setCart] = useState([]);
   const [message, setMessage] = useState('');
   const [serviceMessage, setServiceMessage] = useState('');
@@ -83,10 +101,12 @@ function OrderView({slug, restaurant, table}) {
   const ordering = restaurant.ordering_enabled;
   const typeLabel = table !== null ? `Table ${table}` : ({delivery: 'Delivery', eat_in: 'Eat in', takeaway: 'Takeaway'})[fulfillment];
 
+  const t = useMemo(() => translator(restaurant.menu_languages, lang), [restaurant.menu_languages, lang]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? restaurant.menu.filter(item => `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(q)) : restaurant.menu;
-  }, [query, restaurant.menu]);
+    return q ? restaurant.menu.filter(item => `${item.name} ${item.description} ${item.category} ${t.name(item)} ${t.description(item)} ${t.category(item.category)}`
+      .toLowerCase().includes(q)) : restaurant.menu;
+  }, [query, restaurant.menu, t]);
   const categories = [...new Set(visible.map(item => item.category?.trim() || 'Other'))];
   const total = cart.reduce((sum, id) => sum + (restaurant.menu.find(i => i.id === id)?.price || 0), 0);
   const add = id => setCart(previous => previous.length >= 100 ? previous : [...previous, id]);
@@ -146,27 +166,27 @@ function OrderView({slug, restaurant, table}) {
     </div>
     {restaurant.menu.length > 6 && <div className="menu-tools">
       <input type="search" aria-label="Search the menu" placeholder="Search dishes" value={query} onChange={e => setQuery(e.target.value)}/>
-      {!query && categories.length > 1 && <div className="category-chips">{categories.map(c => <a key={c} href={`#cat-${encodeURIComponent(c)}`} className="table-pill">{c}</a>)}</div>}
+      {!query && categories.length > 1 && <div className="category-chips" lang={lang || undefined}>{categories.map(c => <a key={c} href={`#cat-${encodeURIComponent(c)}`} className="table-pill">{t.category(c)}</a>)}</div>}
     </div>}
-    <div className="menu-categories">
+    <div className="menu-categories" lang={lang || undefined} dir={direction(lang)}>
       {restaurant.menu.length === 0 ? <div className="card"><p>The menu is being prepared.</p></div>
         : visible.length === 0 ? <div className="card"><p>No dishes match “{query}”.</p></div>
           : categories.map(category => <section className="menu-category" key={category} id={`cat-${encodeURIComponent(category)}`}>
-            <h3>{category}</h3>
+            <h3>{t.category(category)}</h3>
             <div className="menu-list">{visible.filter(item => (item.category?.trim() || 'Other') === category).map(item => {
               const inCart = cart.filter(id => id === item.id).length;
               return <div className={`menu-item ${item.available ? '' : 'unavailable'}`} key={item.id}>
                 {item.photo_url && <img className="guest-menu-photo" src={item.photo_url} alt="" loading="lazy"/>}
                 <div className="menu-item-copy">
-                  <h3>{item.name}</h3>
-                  {item.description && <p>{item.description}</p>}
-                  {item.allergens && <p className="allergens">Allergens: {item.allergens}</p>}
+                  <h3>{t.name(item)}</h3>
+                  {t.description(item) && <p>{t.description(item)}</p>}
+                  {t.allergens(item) && <p className="allergens">Allergens: {t.allergens(item)}</p>}
                   <strong>{money(item.price, currency)}</strong>
                   {!item.available && <p>Currently unavailable</p>}
                 </div>
                 {ordering && <div className="quantity">
-                  {inCart > 0 && <><button className="add-button" aria-label={`Remove one ${item.name}`} onClick={() => removeOne(item.id)}>−</button><span aria-label={`${inCart} in order`}>{inCart}</span></>}
-                  <button className="add-button" disabled={!item.available || cart.length >= 100} aria-label={`Add ${item.name}`} onClick={() => add(item.id)}>+</button>
+                  {inCart > 0 && <><button className="add-button" aria-label={`Remove one ${t.name(item)}`} onClick={() => removeOne(item.id)}>−</button><span aria-label={`${inCart} in order`}>{inCart}</span></>}
+                  <button className="add-button" disabled={!item.available || cart.length >= 100} aria-label={`Add ${t.name(item)}`} onClick={() => add(item.id)}>+</button>
                 </div>}
               </div>;
             })}</div>
@@ -203,9 +223,10 @@ function OrderView({slug, restaurant, table}) {
       {cart.length > 0 && <div className="cart-items">
         {countItems(cart).map(({id, count}) => {
           const item = restaurant.menu.find(entry => entry.id === id);
-          return <div key={id}><span>{count} × {item?.name}</span><span className="cart-buttons">
-            <button type="button" className="text" onClick={() => removeOne(id)} aria-label={`Remove one ${item?.name}`}>−</button>
-            <button type="button" className="text" onClick={() => add(id)} aria-label={`Add one ${item?.name}`}>+</button>
+          const name = item ? t.name(item) : '';
+          return <div key={id}><span>{count} × {name}</span><span className="cart-buttons">
+            <button type="button" className="text" onClick={() => removeOne(id)} aria-label={`Remove one ${name}`}>−</button>
+            <button type="button" className="text" onClick={() => add(id)} aria-label={`Add one ${name}`}>+</button>
           </span></div>;
         })}
         <label className="order-note">Note for the kitchen <span className="optional">(optional)</span><input value={note} maxLength="300" onChange={e => setNote(e.target.value)} placeholder="e.g. no onions, allergy"/></label>

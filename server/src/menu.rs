@@ -1,13 +1,19 @@
 //! Menu items, their photos and their display order. Staff can read the menu and mark dishes sold
 //! out; managers can change it.
+//!
+//! A menu can be translated: the restaurant picks the language it is written in and the languages
+//! guests can switch to, translates its category names once, and each dish's name, description
+//! and allergens. Orders keep the names in the menu's own language, for the kitchen.
 
 use axum::{
     extract::{FromRequest, Request, State},
     routing::{get, post, put},
     Json, Router,
 };
-use serde::Deserialize;
-use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 use sqlx::any::AnyRow;
 
 use crate::{
@@ -18,7 +24,86 @@ use crate::{
     St,
 };
 
-const ITEM_COLUMNS: &str = "id,name,description,price,category,allergens,available,position,photo_hash";
+const ITEM_COLUMNS: &str = "id,name,description,price,category,allergens,available,position,photo_hash,translations";
+
+/// Languages a menu can be written in or translated into: (code, name in the language itself).
+pub const LANGUAGES: &[(&str, &str)] = &[
+    ("ar", "العربية"), ("bn", "বাংলা"), ("cs", "Čeština"), ("da", "Dansk"), ("de", "Deutsch"), ("el", "Ελληνικά"), ("en", "English"),
+    ("es", "Español"), ("fa", "فارسی"), ("fi", "Suomi"), ("fr", "Français"), ("he", "עברית"), ("hi", "हिन्दी"), ("hu", "Magyar"),
+    ("id", "Bahasa Indonesia"), ("it", "Italiano"), ("ja", "日本語"), ("ko", "한국어"), ("ms", "Bahasa Melayu"), ("nl", "Nederlands"),
+    ("no", "Norsk"), ("pl", "Polski"), ("pt", "Português"), ("ro", "Română"), ("ru", "Русский"), ("sv", "Svenska"), ("ta", "தமிழ்"),
+    ("th", "ไทย"), ("tl", "Filipino"), ("tr", "Türkçe"), ("uk", "Українська"), ("ur", "اردو"), ("vi", "Tiếng Việt"),
+    ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"),
+];
+
+/// Guests switch between this many languages at most, besides the menu's own.
+const MAX_LANGUAGES: usize = 8;
+
+fn known(code: &str) -> bool {
+    LANGUAGES.iter().any(|(c, _)| *c == code)
+}
+
+/// The restaurant's menu languages (owners.menu_languages).
+#[derive(Serialize, Deserialize)]
+pub struct Languages {
+    /// The language the menu is written in.
+    base: String,
+    /// The languages guests can switch to.
+    #[serde(default)]
+    extra: Vec<String>,
+    /// Category names by language: {"de": {"Drinks": "Getränke"}}.
+    #[serde(default)]
+    categories: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Default for Languages {
+    fn default() -> Self {
+        Languages { base: "en".into(), extra: Vec::new(), categories: BTreeMap::new() }
+    }
+}
+
+/// The restaurant's menu languages for the guest page and the menu editor, with their names.
+pub fn languages_json(stored: Option<String>) -> Value {
+    let languages: Languages = stored.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let names: Map<String, Value> = std::iter::once(&languages.base)
+        .chain(&languages.extra)
+        .filter_map(|code| LANGUAGES.iter().find(|(c, _)| *c == code.as_str()).map(|(c, name)| (c.to_string(), json!(name))))
+        .collect();
+    json!({"base": languages.base, "extra": languages.extra, "categories": languages.categories, "names": names})
+}
+
+/// A dish's translations, checked: {"de": {"name": …, "description": …, "allergens": …}}. Empty
+/// fields are left out, so the guest page falls back to the menu's own language.
+fn clean_translations(value: &Value) -> Result<String, ApiError> {
+    let object = value.as_object().ok_or_else(invalid)?;
+    let mut out = Map::new();
+    for (code, fields) in object {
+        if !known(code) {
+            return Err(bad("Unknown language"));
+        }
+        let fields = fields.as_object().ok_or_else(invalid)?;
+        let mut clean = Map::new();
+        for (field, max) in [("name", 120), ("description", 500), ("allergens", 500)] {
+            match fields.get(field) {
+                None | Some(Value::Null) => {}
+                Some(Value::String(text)) => {
+                    let text = text.trim();
+                    if len16(text) > max {
+                        return Err(invalid());
+                    }
+                    if !text.is_empty() {
+                        clean.insert(field.to_string(), json!(text));
+                    }
+                }
+                _ => return Err(invalid()),
+            }
+        }
+        if !clean.is_empty() {
+            out.insert(code.clone(), Value::Object(clean));
+        }
+    }
+    Ok(Value::Object(out).to_string())
+}
 
 fn item_json(row: &AnyRow, slug: &str) -> Result<Value, ApiError> {
     let id = row.int("id")?;
@@ -33,6 +118,7 @@ fn item_json(row: &AnyRow, slug: &str) -> Result<Value, ApiError> {
         "available": row.flag("available")?,
         "position": row.int("position")?,
         "photo_url": photo,
+        "translations": row.text_opt("translations")?.and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or_else(|| json!({})),
     }))
 }
 
@@ -49,6 +135,60 @@ pub fn routes() -> Router<St> {
         .route("/menu/{id}/availability", put(availability))
         .route("/menu/{id}/photo", put(upload_photo).delete(delete_photo))
         .route("/menu/{id}/move", post(move_item))
+        .route("/menu/languages", get(get_languages).put(save_languages))
+}
+
+async fn get_languages(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let mut c = st.db.acquire().await?;
+    let stored: Option<String> = sqlx::query_scalar("SELECT menu_languages FROM owners WHERE id=$1").bind(user.restaurant_id).fetch_one(&mut *c).await?;
+    let mut view = languages_json(stored);
+    view["known"] = json!(LANGUAGES.iter().map(|(code, name)| json!({"code": code, "name": name})).collect::<Vec<_>>());
+    Ok(Json(view))
+}
+
+/// The menu's own language, the languages guests can switch to, and the category names in them.
+async fn save_languages(State(st): State<St>, user: AuthUser, Body(body): Body<Languages>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    if !known(&body.base) {
+        return Err(bad("Choose the language your menu is written in."));
+    }
+    let mut extra: Vec<String> = Vec::new();
+    for code in body.extra {
+        if !known(&code) {
+            return Err(bad("Unknown language"));
+        }
+        if code != body.base && !extra.contains(&code) {
+            extra.push(code);
+        }
+    }
+    if extra.len() > MAX_LANGUAGES {
+        return Err(bad(format!("Choose at most {MAX_LANGUAGES} languages.")));
+    }
+    let mut categories: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (code, names) in body.categories {
+        if !extra.contains(&code) || names.len() > 300 {
+            continue;
+        }
+        let mut clean = BTreeMap::new();
+        for (category, name) in names {
+            let (category, name) = (category.trim().to_string(), name.trim().to_string());
+            if len16(&category) > 100 || len16(&name) > 100 {
+                return Err(invalid());
+            }
+            if !category.is_empty() && !name.is_empty() {
+                clean.insert(category, name);
+            }
+        }
+        if !clean.is_empty() {
+            categories.insert(code, clean);
+        }
+    }
+    let stored = serde_json::to_string(&Languages { base: body.base, extra, categories }).map_err(internal)?;
+    {
+        let mut c = st.db.acquire().await?;
+        sqlx::query("UPDATE owners SET menu_languages=$1 WHERE id=$2").bind(stored).bind(owner).execute(&mut *c).await?;
+    }
+    get_languages(State(st), user).await
 }
 
 #[derive(Deserialize)]
@@ -61,6 +201,7 @@ struct Item {
     allergens: Option<String>,
     #[serde(default, deserialize_with = "de::flag")]
     available: Option<bool>,
+    translations: Option<Value>,
 }
 
 struct CleanItem {
@@ -70,6 +211,7 @@ struct CleanItem {
     category: String,
     allergens: String,
     available: Option<bool>,
+    translations: Option<String>,
 }
 
 impl Item {
@@ -87,6 +229,7 @@ impl Item {
             category: text(&self.category, 100)?,
             allergens: text(&self.allergens, 500)?,
             available: self.available,
+            translations: self.translations.as_ref().map(clean_translations).transpose()?,
         })
     }
 }
@@ -119,7 +262,7 @@ async fn add(State(st): State<St>, user: AuthUser, request: Request) -> ApiResul
         (item, None)
     };
     let item = item.validate()?;
-    let mut sql = Sql::new("INSERT INTO menu (owner_id,name,description,price,category,allergens,available,position");
+    let mut sql = Sql::new("INSERT INTO menu (owner_id,name,description,price,category,allergens,available,translations,position");
     if photo.is_some() {
         sql.push(",photo,photo_type,photo_hash");
     }
@@ -137,6 +280,8 @@ async fn add(State(st): State<St>, user: AuthUser, request: Request) -> ApiResul
         .arg(item.allergens)
         .push(",")
         .arg(item.available.unwrap_or(true))
+        .push(",")
+        .arg(item.translations)
         .push(",(SELECT COALESCE(MAX(position),0)+1 FROM menu WHERE owner_id=")
         .arg(owner)
         .push(")");
@@ -165,6 +310,9 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(item):
         .arg(item.allergens);
     if let Some(available) = item.available {
         sql.push(", available=").arg(available);
+    }
+    if let Some(translations) = item.translations {
+        sql.push(", translations=").arg(translations);
     }
     sql.push(" WHERE id=").arg(id).push(" AND owner_id=").arg(owner);
     let mut c = st.db.acquire().await?;
@@ -264,4 +412,29 @@ async fn remove(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResul
     let mut c = st.db.acquire().await?;
     sqlx::query("DELETE FROM menu WHERE id=$1 AND owner_id=$2").bind(id).bind(owner).execute(&mut *c).await?;
     ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translations_keep_known_languages_and_filled_fields() {
+        let clean = clean_translations(&json!({"de": {"name": " Suppe ", "description": ""}, "fr": {"name": ""}})).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&clean).unwrap(), json!({"de": {"name": "Suppe"}}));
+        assert!(clean_translations(&json!({"xx": {"name": "?"}})).is_err());
+        assert!(clean_translations(&json!({"de": {"name": 3}})).is_err());
+        assert!(clean_translations(&json!(["de"])).is_err());
+    }
+
+    #[test]
+    fn languages_have_names_and_unique_codes() {
+        for (code, name) in LANGUAGES {
+            assert!(!name.is_empty());
+            assert_eq!(LANGUAGES.iter().filter(|(c, _)| c == code).count(), 1, "{code}");
+        }
+        let view = languages_json(Some(r#"{"base":"en","extra":["de","zh-Hans"]}"#.into()));
+        assert_eq!(view["names"]["zh-Hans"], "简体中文");
+        assert_eq!(languages_json(None)["base"], "en");
+    }
 }

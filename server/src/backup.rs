@@ -1,6 +1,6 @@
 //! Backup and restore of one restaurant as a single JSON file: settings, photos, menu, team,
-//! orders, bookings and opening hours. The same file works with SQLite and PostgreSQL, so it also
-//! moves a restaurant to another computer or database.
+//! orders, bookings, opening hours, the waitlist and closed days. The same file works with SQLite
+//! and PostgreSQL, so it also moves a restaurant to another computer or database.
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -43,6 +43,7 @@ const RESTAURANT: &[(&str, T)] = &[
     ("hero_image_hash", OptText), ("timezone", Text), ("reservation_duration_minutes", Int), ("reservation_capacity", OptInt),
     ("reservation_auto_confirm", Int), ("ordering_enabled", Int), ("reservations_enabled", Int),
     ("address", OptText), ("phone", OptText), ("cuisine", OptText), ("google_verification", OptText), ("checkout_hidden", OptText), ("receipt_printer", OptText),
+    ("waitlist_enabled", Int), ("menu_languages", OptText),
 ];
 
 /// The restaurant's own tables, in the order they are restored. Row ids are not kept, except the
@@ -51,13 +52,13 @@ const TABLES: &[(&str, &[(&str, T)])] = &[
     ("staff", &[("email", Text), ("password", Text), ("name", Text), ("role", Text), ("token_version", Int), ("created_at", Int)]),
     ("menu", &[
         ("id", Int), ("name", Text), ("description", Text), ("price", Int), ("category", Text), ("allergens", Text), ("available", Int),
-        ("position", Int), ("photo", Blob), ("photo_type", OptText), ("photo_hash", OptText),
+        ("position", Int), ("photo", Blob), ("photo_type", OptText), ("photo_hash", OptText), ("translations", OptText),
     ]),
     ("orders", &[
         ("table_number", OptInt), ("items", Text), ("total", Int), ("currency", Text), ("status", Text), ("fulfillment", Text),
         ("payment_method", OptText), ("payment_status", Text), ("paid_at", OptInt), ("delivery_name", OptText),
         ("delivery_phone", OptText), ("delivery_address", OptText), ("note", OptText), ("public_token", Text), ("source", Text),
-        ("created_at", Int), ("updated_at", Int),
+        ("created_at", Int), ("updated_at", Int), ("paid_part", Int),
     ]),
     ("service_requests", &[("table_number", Int), ("request_type", Text), ("status", Text), ("created_at", Int), ("completed_at", OptInt)]),
     ("restaurant_tables", &[("table_number", Int), ("status", Text)]),
@@ -67,6 +68,13 @@ const TABLES: &[(&str, &[(&str, T)])] = &[
         ("table_number", OptInt), ("public_token", Text), ("created_at", Int),
     ]),
     ("opening_hours", &[("weekday", Int), ("opens", Text), ("closes", Text)]),
+    ("waitlist", &[
+        ("guest_name", Text), ("party_size", Int), ("contact", OptText), ("status", Text), ("table_number", OptInt), ("public_token", Text),
+        ("created_at", Int), ("called_at", OptInt), ("updated_at", Int),
+    ]),
+    ("day_closes", &[
+        ("day", Text), ("currency", Text), ("counted_cash", Int), ("expected_cash", Int), ("note", OptText), ("closed_by", Text), ("closed_at", Int),
+    ]),
 ];
 
 pub fn routes() -> Router<St> {

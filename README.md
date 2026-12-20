@@ -24,7 +24,9 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Found on Google, for free: menu, prices, opening hours and booking and ordering links in a format Google reads, a sitemap, Search Console verification, step-by-step linking of the Google Business Profile, directions, and review prompts after paying and on receipts.
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
 - Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
-- Checkout screen at the counter: guests find their bill, check the items and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
+- Checkout screen at the counter: guests find their bill, check the items, split it in equal shares or pay for their own dishes, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
+- The menu in up to eight more languages, chosen by the guest, with right-to-left scripts such as Arabic and Hebrew.
+- Walk-in waitlist: guests join from a QR code at the door, see how many parties are ahead and are told on their phone when their table is ready.
 - Live order status: received, accepted, being prepared, ready.
 - Call for assistance, water or the bill from the table.
 - Book a table from the available times, see the booking's status and cancel it online.
@@ -37,6 +39,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff.
 - Menu editing with photos, ordering and availability.
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
+- End of day: takings by cash, card and app payments, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
 - Guest page designs with a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset.
 - Backup and restore of the whole restaurant as one file, and a list of connected tablets and phones to check that each device reaches TableMan.

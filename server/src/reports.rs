@@ -1,4 +1,5 @@
-//! Sales and activity reports over a date range in the restaurant's time zone, and CSV export.
+//! Sales and activity reports over a date range in the restaurant's time zone, CSV export, and
+//! the end-of-day report: the day's takings by payment method, the cash count and a printout.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -6,9 +7,10 @@ use axum::{
     extract::{Query, State},
     http::header,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
+use serde::Deserialize;
 use chrono::{Days, NaiveDate, Utc};
 use chrono_tz::Tz;
 use serde_json::{json, Value};
@@ -23,7 +25,12 @@ use crate::{
 };
 
 pub fn routes() -> Router<St> {
-    Router::new().route("/reports", get(summary)).route("/reports/orders.csv", get(csv))
+    Router::new()
+        .route("/reports", get(summary))
+        .route("/reports/orders.csv", get(csv))
+        .route("/reports/day", get(day_report))
+        .route("/reports/day/close", post(close_day))
+        .route("/reports/day/print", post(print_day))
 }
 
 struct Range {
@@ -211,6 +218,244 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
         .into_response())
 }
 
+// ---------------------------------------------------------------------------------------------
+// End of day
+
+/// How money was taken, in the order the report lists them, with their printed names.
+const TAKINGS: [(&str, &str); 5] = [("cash", "Cash"), ("card", "Card"), ("online", "Online and app payments"), ("other", "Other"), ("unrecorded", "Not recorded")];
+
+fn taking(method: Option<&str>) -> &'static str {
+    match method {
+        Some("cash") => "cash",
+        Some("card") => "card",
+        Some("online") => "online",
+        Some("other") => "other",
+        _ => "unrecorded",
+    }
+}
+
+#[derive(Deserialize)]
+struct DayQuery {
+    date: Option<String>,
+}
+
+/// One day in the restaurant's time zone: what was taken and how, the orders, and the cash count
+/// if the day was closed. Money paid off on the day counts on that day, whenever it was ordered.
+async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiError> {
+    let restaurant = sqlx::query("SELECT timezone,currency FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let zone = zone(&restaurant.text("timezone")?);
+    let currency = restaurant.text("currency")?;
+    let today = Utc::now().with_timezone(&zone).date_naive();
+    let date = match date.map(str::trim).filter(|d| !d.is_empty()) {
+        None => today,
+        Some(text) => NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| bad("Enter dates as YYYY-MM-DD"))?,
+    };
+    if date > today {
+        return Err(bad("Choose today or an earlier day"));
+    }
+    let start = start_of_day(zone, date).timestamp_millis();
+    let end = start_of_day(zone, date + Days::new(1)).timestamp_millis();
+
+    // (amount, payments) by method.
+    let mut takings: HashMap<&str, (i64, i64)> = HashMap::new();
+    // Orders paid off on the day, less what part payments of a split bill paid before.
+    let paid = sqlx::query("SELECT total,paid_part,payment_method FROM orders WHERE owner_id=$1 AND payment_status='paid' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
+        .bind(owner)
+        .bind(start)
+        .bind(end)
+        .bind(currency.as_str())
+        .fetch_all(&mut *c)
+        .await?;
+    for row in &paid {
+        let amount = row.int("total")? - row.int("paid_part")?;
+        if amount > 0 {
+            let entry = takings.entry(taking(row.text_opt("payment_method")?.as_deref())).or_default();
+            entry.0 += amount;
+            entry.1 += 1;
+        }
+    }
+    // Each guest's part of a split bill, on the day they paid it.
+    let parts = sqlx::query(
+        "SELECT amount,method FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='paid' AND split IS NOT NULL \
+         AND updated_at >= $2 AND updated_at < $3 AND currency=$4",
+    )
+    .bind(owner)
+    .bind(start)
+    .bind(end)
+    .bind(currency.as_str())
+    .fetch_all(&mut *c)
+    .await?;
+    for row in &parts {
+        let method = match row.text_opt("method")?.as_deref() {
+            None | Some("card") => "card",
+            Some("cash") => "cash",
+            Some(_) => "online",
+        };
+        let entry = takings.entry(method).or_default();
+        entry.0 += row.int("amount")?;
+        entry.1 += 1;
+    }
+
+    let orders = sqlx::query("SELECT status,total,paid_part,payment_status,items,currency FROM orders WHERE owner_id=$1 AND created_at >= $2 AND created_at < $3")
+        .bind(owner)
+        .bind(start)
+        .bind(end)
+        .fetch_all(&mut *c)
+        .await?;
+    let (mut count, mut cancelled, mut sales, mut unpaid_count, mut unpaid_total, mut other_currency) = (0, 0, 0, 0, 0, 0);
+    let mut items: HashMap<String, (i64, i64)> = HashMap::new();
+    for order in &orders {
+        let status = order.text("status")?;
+        if status == "cancelled" {
+            cancelled += 1;
+            continue;
+        }
+        if status == "awaiting_payment" {
+            continue;
+        }
+        if order.text("currency")? != currency {
+            other_currency += 1;
+            continue;
+        }
+        count += 1;
+        sales += order.int("total")?;
+        if order.text("payment_status")? == "unpaid" {
+            unpaid_count += 1;
+            unpaid_total += order.int("total")? - order.int("paid_part")?;
+        }
+        let lines: Vec<Value> = serde_json::from_str(&order.text("items")?).unwrap_or_default();
+        for line in lines {
+            let entry = items.entry(line["name"].as_str().unwrap_or_default().to_string()).or_default();
+            entry.0 += 1;
+            entry.1 += line["price"].as_i64().unwrap_or(0);
+        }
+    }
+    let mut top: Vec<(String, (i64, i64))> = items.into_iter().collect();
+    top.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then(b.1 .1.cmp(&a.1 .1)).then(a.0.cmp(&b.0)));
+    top.truncate(10);
+
+    let expected_cash = takings.get("cash").map_or(0, |t| t.0);
+    let close = sqlx::query("SELECT counted_cash,expected_cash,note,closed_by,closed_at FROM day_closes WHERE owner_id=$1 AND day=$2")
+        .bind(owner)
+        .bind(date.to_string())
+        .fetch_optional(&mut *c)
+        .await?;
+    let close = match close {
+        Some(row) => json!({
+            "counted_cash": row.int("counted_cash")?, "expected_cash": row.int("expected_cash")?,
+            "difference": row.int("counted_cash")? - row.int("expected_cash")?,
+            "note": row.text_opt("note")?, "closed_by": row.text("closed_by")?, "closed_at": iso(row.int("closed_at")?),
+        }),
+        None => Value::Null,
+    };
+    Ok(json!({
+        "day": date.to_string(),
+        "today": date == today,
+        "timezone": zone.name(),
+        "currency": currency,
+        "takings": TAKINGS.iter().filter_map(|(method, label)| takings.get(method).map(|(amount, payments)| json!({
+            "method": method, "label": label, "amount": amount, "payments": payments,
+        }))).collect::<Vec<_>>(),
+        "takings_total": takings.values().map(|t| t.0).sum::<i64>(),
+        "expected_cash": expected_cash,
+        "orders": {"count": count, "cancelled": cancelled, "sales": sales, "unpaid_count": unpaid_count, "unpaid_total": unpaid_total, "other_currency": other_currency},
+        "top_items": top.iter().map(|(name, (quantity, revenue))| json!({"name": name, "quantity": quantity, "revenue": revenue})).collect::<Vec<_>>(),
+        "close": close,
+    }))
+}
+
+async fn day_report(State(st): State<St>, user: AuthUser, Query(query): Query<DayQuery>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let mut c = st.db.acquire().await?;
+    Ok(Json(day(&mut c, owner, query.date.as_deref()).await?))
+}
+
+#[derive(Deserialize)]
+struct Close {
+    date: Option<String>,
+    /// The cash in the till at the end of the day, in hundredths.
+    #[serde(default, deserialize_with = "de::int")]
+    counted_cash: Option<i64>,
+    note: Option<String>,
+}
+
+/// Closes a day: saves the cash counted against the cash the day's payments say should be there.
+/// Closing it again replaces the count.
+async fn close_day(State(st): State<St>, user: AuthUser, Body(body): Body<Close>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let counted = body.counted_cash.filter(|c| (0..=1_000_000_000).contains(c)).ok_or_else(|| bad("Enter the cash you counted."))?;
+    let note = optional(&body.note, 500)?;
+    let _guard = st.lock.lock().await;
+    let mut c = st.db.acquire().await?;
+    let report = day(&mut c, owner, body.date.as_deref()).await?;
+    let closed_by: String = match user.staff_id {
+        Some(staff) => sqlx::query_scalar("SELECT name FROM staff WHERE id=$1").bind(staff).fetch_one(&mut *c).await?,
+        None => "Owner".to_string(),
+    };
+    let mut sql = Sql::new("INSERT INTO day_closes (owner_id,day,currency,counted_cash,expected_cash,note,closed_by,closed_at) VALUES (");
+    sql.arg(owner).push(",").arg(report["day"].as_str().unwrap_or_default()).push(",").arg(report["currency"].as_str().unwrap_or_default());
+    sql.push(",").arg(counted).push(",").arg(report["expected_cash"].as_i64().unwrap_or(0)).push(",").arg(trim_to_none(&note));
+    sql.push(",").arg(closed_by).push(",").arg(now_ms());
+    sql.push(
+        ") ON CONFLICT (owner_id,day) DO UPDATE SET currency=excluded.currency, counted_cash=excluded.counted_cash, \
+         expected_cash=excluded.expected_cash, note=excluded.note, closed_by=excluded.closed_by, closed_at=excluded.closed_at",
+    );
+    sql.query().execute(&mut *c).await?;
+    let date = report["day"].as_str().map(str::to_string);
+    Ok(Json(day(&mut c, owner, date.as_deref()).await?))
+}
+
+/// The day report as lines for the receipt printer.
+fn day_lines(report: &Value, width: usize) -> Vec<String> {
+    let money = |cents: i64| format!("{}{}.{:02}", if cents < 0 { "-" } else { "" }, cents.abs() / 100, cents.abs() % 100);
+    let row = |left: &str, right: String| {
+        let space = width.saturating_sub(right.chars().count() + 1);
+        let left: String = left.chars().take(space).collect();
+        format!("{left:<space$} {right}")
+    };
+    let amount = |value: &Value| value.as_i64().unwrap_or(0);
+    let mut out = vec![format!("TAKINGS ({})", report["currency"].as_str().unwrap_or(""))];
+    for entry in report["takings"].as_array().into_iter().flatten() {
+        out.push(row(&format!("{} ({})", entry["label"].as_str().unwrap_or(""), entry["payments"]), money(amount(&entry["amount"]))));
+    }
+    out.push("-".repeat(width));
+    out.push(row("Total taken", money(amount(&report["takings_total"]))));
+    out.push(String::new());
+    let orders = &report["orders"];
+    out.push(row("Orders", orders["count"].to_string()));
+    out.push(row("Sales", money(amount(&orders["sales"]))));
+    out.push(row("Cancelled orders", orders["cancelled"].to_string()));
+    if amount(&orders["unpaid_count"]) > 0 {
+        out.push(row(&format!("Still unpaid ({})", orders["unpaid_count"]), money(amount(&orders["unpaid_total"]))));
+    }
+    out.push(String::new());
+    out.push(row("Cash expected", money(amount(&report["expected_cash"]))));
+    if let Some(close) = report["close"].as_object() {
+        out.push(row("Cash counted", money(close["counted_cash"].as_i64().unwrap_or(0))));
+        out.push(row("Difference", money(close["difference"].as_i64().unwrap_or(0))));
+        out.push(row("Closed by", close["closed_by"].as_str().unwrap_or("").to_string()));
+        if let Some(note) = close["note"].as_str() {
+            out.push(format!("Note: {note}"));
+        }
+    }
+    out
+}
+
+/// Prints the day report on the restaurant's receipt printer.
+async fn print_day(State(st): State<St>, user: AuthUser, Body(body): Body<DayQuery>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let (report, printer, name) = {
+        let mut c = st.db.acquire().await?;
+        let printer = crate::checkout::printer(&mut c, owner).await?;
+        let name: String = sqlx::query_scalar("SELECT name FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+        (day(&mut c, owner, body.date.as_deref()).await?, printer, name)
+    };
+    let heading = vec![format!("Day report {}", report["day"].as_str().unwrap_or(""))];
+    let data = crate::checkout::escpos_document(&name, &heading, &day_lines(&report, crate::checkout::RECEIPT_WIDTH));
+    crate::checkout::send_to_printer(&printer, &data).await?;
+    ok()
+}
+
 /// Quotes a CSV cell and neutralises values a spreadsheet would run as a formula.
 pub fn cell(value: Option<impl AsRef<str>>) -> String {
     let Some(text) = value else { return String::new() };
@@ -228,7 +473,23 @@ pub fn cell(value: Option<impl AsRef<str>>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::cell;
+    use super::{cell, day_lines};
+    use serde_json::json;
+
+    #[test]
+    fn day_reports_fit_the_receipt_paper() {
+        let report = json!({
+            "currency": "EUR",
+            "takings": [{"method": "cash", "label": "Cash", "amount": 12345, "payments": 4}, {"method": "online", "label": "Online and app payments", "amount": 5000, "payments": 1}],
+            "takings_total": 17345, "expected_cash": 12345,
+            "orders": {"count": 6, "sales": 18000, "cancelled": 1, "unpaid_count": 1, "unpaid_total": 655},
+            "close": {"counted_cash": 12000, "difference": -345, "closed_by": "Mia", "note": null},
+        });
+        let lines = day_lines(&report, 42);
+        assert!(lines.iter().all(|l| l.chars().count() <= 42), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Cash (4)") && l.ends_with("123.45")));
+        assert!(lines.iter().any(|l| l.starts_with("Difference") && l.ends_with("-3.45")));
+    }
 
     #[test]
     fn csv_cells_are_quoted_and_formulas_neutralised() {

@@ -1,12 +1,21 @@
 import React from 'react';
 
-/** Edit form for one menu item. Prices are entered in major units and stored in hundredths. */
-export default function MenuEditor({item, currency, onSave, onCancel, busy}) {
+/** Edit form for one menu item, with its translations. Prices are entered in major units and
+ * stored in hundredths. */
+export default function MenuEditor({item, currency, languages, onSave, onCancel, busy}) {
+  const extra = languages?.extra || [];
   function submit(event) {
     event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const values = {};
+    const translations = {};
+    for (const [key, value] of new FormData(event.currentTarget)) {
+      const [, code, field] = key.match(/^tr\.([^.]+)\.(\w+)$/) || [];
+      if (code) translations[code] = {...translations[code], [field]: value};
+      else values[key] = value;
+    }
     values.price = Math.round(Number(values.price) * 100);
     values.available = values.available === 'on';
+    if (extra.length) values.translations = {...item.translations, ...translations};
     onSave(values);
   }
   return <form className="menu-editor" onSubmit={submit}>
@@ -16,6 +25,12 @@ export default function MenuEditor({item, currency, onSave, onCancel, busy}) {
     <label>Allergens<input name="allergens" maxLength="500" defaultValue={item.allergens || ''} placeholder="e.g. milk, wheat"/></label>
     <label>Price in {currency}<input name="price" type="number" min="0" max="100000" step="0.01" required defaultValue={(item.price / 100).toFixed(2)}/></label>
     <label className="delivery-toggle"><input type="checkbox" name="available" defaultChecked={item.available}/> Available to order</label>
+    {extra.map(code => <details key={code} className="translation" lang={code} open={!item.translations?.[code]?.name}>
+      <summary>{languages.names[code] || code}</summary>
+      <label>Name<input name={`tr.${code}.name`} maxLength="120" defaultValue={item.translations?.[code]?.name || ''} placeholder={item.name}/></label>
+      <label>Description<textarea name={`tr.${code}.description`} rows="3" maxLength="500" defaultValue={item.translations?.[code]?.description || ''}/></label>
+      <label>Allergens<input name={`tr.${code}.allergens`} maxLength="500" defaultValue={item.translations?.[code]?.allergens || ''}/></label>
+    </details>)}
     <div className="guest-actions"><button disabled={busy}>Save item</button><button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
   </form>;
 }

@@ -74,7 +74,7 @@ async fn list(State(st): State<St>, user: AuthUser) -> ApiResult {
     .await?;
     let unpaid = per_table(
         &mut c,
-        "SELECT table_number, CAST(SUM(total) AS BIGINT) AS n FROM orders WHERE owner_id=$1 AND table_number IS NOT NULL \
+        "SELECT table_number, CAST(SUM(total - paid_part) AS BIGINT) AS n FROM orders WHERE owner_id=$1 AND table_number IS NOT NULL \
          AND status NOT IN ('cancelled','awaiting_payment') AND payment_status='unpaid' AND currency=$2 GROUP BY table_number",
         owner,
         Some(currency.as_str()),
@@ -134,7 +134,7 @@ async fn bill(State(st): State<St>, user: AuthUser, P(number): P<i64>) -> ApiRes
     let mut c = st.db.acquire().await?;
     check_table(&mut c, user.restaurant_id, number).await?;
     let rows = sqlx::query(
-        "SELECT id,items,total,currency,status,created_at FROM orders WHERE owner_id=$1 AND table_number=$2 \
+        "SELECT id,items,total,paid_part,currency,status,created_at FROM orders WHERE owner_id=$1 AND table_number=$2 \
          AND status NOT IN ('cancelled','awaiting_payment') AND payment_status='unpaid' ORDER BY id",
     )
     .bind(user.restaurant_id)
@@ -144,7 +144,8 @@ async fn bill(State(st): State<St>, user: AuthUser, P(number): P<i64>) -> ApiRes
     let mut totals: BTreeMap<String, i64> = BTreeMap::new();
     let mut orders = Vec::new();
     for row in &rows {
-        *totals.entry(row.text("currency")?).or_default() += row.int("total")?;
+        // What is left: part payments of a split bill are already paid.
+        *totals.entry(row.text("currency")?).or_default() += row.int("total")? - row.int("paid_part")?;
         orders.push(row.json()?);
     }
     let totals: Vec<Value> = totals.into_iter().map(|(currency, total)| json!({"currency": currency, "total": total})).collect();

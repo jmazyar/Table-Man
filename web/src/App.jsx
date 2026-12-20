@@ -14,7 +14,7 @@ import DemoBar from './components/DemoBar';
 
 /**
  * Routes:
- *   /r/<slug>[?table=N]   guest page (also ?restaurant=<slug>)
+ *   /r/<slug>[?table=N]   guest page (also ?restaurant=<slug>); #book reservations, #wait the waitlist
  *   /?reset=<token>       choose a new password
  *   /?owner=1             dashboard or sign in
  *   /?kitchen=1           full-screen kitchen display
@@ -69,7 +69,8 @@ export default function App() {
   const inManagement = !slug && (mode === 'dashboard' || mode === 'kitchen');
   if (mode === 'checkout' && !slug) return <main className="checkout-main"><CheckoutScreen/></main>;
   let page;
-  if (slug) page = <GuestPage slug={slug} initialTable={params.has('table') ? Number(params.get('table')) : null} reservationToken={params.get('reservation')}/>;
+  if (slug) page = <GuestPage slug={slug} initialTable={params.has('table') ? Number(params.get('table')) : null} reservationToken={params.get('reservation')}
+    waitToken={params.get('wait')}/>;
   else if (mode === 'receipt') page = <ReceiptPage token={receiptToken}/>;
   else if (mode === 'reset') page = <ResetPassword token={resetToken} onDone={finishReset}/>;
   else if (mode === 'kitchen') page = <KitchenScreen/>;

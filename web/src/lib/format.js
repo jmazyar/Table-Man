@@ -69,3 +69,31 @@ export const localDateInput = (date = new Date()) => {
   const offset = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - offset).toISOString().slice(0, 10);
 };
+
+/** Languages written right to left. */
+const RTL = ['ar', 'fa', 'he', 'ur'];
+export const direction = code => RTL.includes(code) ? 'rtl' : undefined;
+
+/** The first of the browser's languages that the menu offers, such as "de" for de-AT, or null. */
+export function preferredLanguage(offered, wanted = navigator.languages || [navigator.language]) {
+  for (const tag of wanted.filter(Boolean)) {
+    const lower = tag.toLowerCase();
+    const chinese = lower.startsWith('zh') ? (/-(tw|hk|mo|hant)/.test(lower) ? 'zh-Hant' : 'zh-Hans') : null;
+    const match = offered.find(code => code.toLowerCase() === lower) || (chinese && offered.includes(chinese) ? chinese : null)
+      || offered.find(code => code.toLowerCase() === lower.split('-')[0]);
+    if (match) return match;
+  }
+  return null;
+}
+
+/** A menu item, category or allergen text in `lang`, falling back to the menu's own language. */
+export function translator(languages, lang) {
+  const own = !languages || !lang || lang === languages.base;
+  const field = (item, name) => (own ? null : item.translations?.[lang]?.[name]) || item[name];
+  return {
+    name: item => field(item, 'name'),
+    description: item => field(item, 'description'),
+    allergens: item => field(item, 'allergens'),
+    category: category => (own ? null : languages.categories?.[lang]?.[category]) || category,
+  };
+}
