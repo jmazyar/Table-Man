@@ -290,7 +290,7 @@ def online_payments(token, manager_token, slug, dish):
     call("PUT", "/payments/nowhere", {"secret_key": "sk_test_tableman"}, token=token, expect=404)
     stripe = call("PUT", "/payments/stripe", {"secret_key": "sk_test_tableman"}, token=token)["providers"][0]
     check(stripe["connected"] and stripe["test_mode"] and stripe["online_enabled"] and stripe["account_name"] == "Stand-in Stripe"
-          and stripe["key_hint"] == "sk_test_…tman" and "secret" not in json.dumps(stripe), f"Stripe connected, key never shown: {stripe}")
+          and stripe["key_hint"] == "sk_test_…eman" and "secret" not in json.dumps(stripe), f"Stripe connected, key never shown: {stripe}")
     check(call("GET", f"/public/{slug}")["online_payment"] is True, "guests are offered online payment")
 
     back = f"{BASE}/r/{slug}?table=1"
