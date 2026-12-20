@@ -32,7 +32,9 @@ export default function Waitlist({slug, restaurant, initialToken}) {
 
   useEffect(() => {
     if (!called) return;
-    navigator.vibrate?.([400, 200, 400, 200, 400]);
+    // Browsers only let a page vibrate after the guest has touched it; asking before that is refused
+    // with a console error, so ask only when it can work.
+    if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.([400, 200, 400, 200, 400]);
     const previous = document.title;
     document.title = 'Your table is ready';
     return () => { document.title = previous; };
