@@ -33,6 +33,7 @@ with sync_playwright() as p:
     # Settings: tables and reservation hours
     page.goto(f"{BASE}/?owner=1#settings"); page.reload()
     page.get_by_label("Number of tables").fill("6")
+    page.get_by_label(re.compile("^Join a waitlist")).check()
     page.get_by_role("button", name="Save settings").click()
     expect(page.get_by_text("Settings saved.")).to_be_visible()
     page.get_by_role("button", name="+ Add hours").first.click()
@@ -85,11 +86,30 @@ with sync_playwright() as p:
     expect(guest.get_by_text("Your reservations")).to_be_visible()
     guest.screenshot(path=f"{OUT}/guest-booking-mobile.png", full_page=True)
 
+    # A walk-in joins the waitlist
+    guest.goto(f"{BASE}/r/{slug}#wait"); guest.reload()
+    wait = guest.locator("#wait")
+    wait.get_by_label("Name").fill("Ben")
+    wait.get_by_label("How many?").fill("4")
+    wait.get_by_role("button", name="Join the waitlist").click()
+    expect(wait.get_by_text("You are next")).to_be_visible()
+    guest.screenshot(path=f"{OUT}/guest-waitlist-mobile.png", full_page=True)
+
     # Owner: kitchen, floor, reservations, reports, every tab
     for tab in ["floor", "kitchen", "orders", "reservations", "manage", "service", "menu", "tables", "reports", "day", "design", "settings", "staff", "backup", "account", "checkout", "google", "payments"]:
         page.goto(f"{BASE}/?owner=1#{tab}"); page.reload(); page.wait_for_timeout(900)
         if tab in ("floor", "kitchen", "reservations", "manage", "reports", "staff"):
             page.screenshot(path=f"{OUT}/tab-{tab}.png", full_page=True)
+
+    # Staff tell the walk-in their table is ready; the guest's page says so
+    page.goto(f"{BASE}/?owner=1#waitlist"); page.reload()
+    expect(page.get_by_text("1. Ben · 4 guests")).to_be_visible()
+    page.get_by_label("Table for Ben").select_option("5")
+    page.get_by_role("button", name="Table ready").click()
+    expect(page.get_by_text(re.compile("^Told their table is ready"))).to_be_visible()
+    page.screenshot(path=f"{OUT}/tab-waitlist.png", full_page=True)
+    guest.reload()
+    expect(guest.get_by_role("heading", name="Your table is ready!")).to_be_visible()
     # "More": setup checklist and the management tiles
     page.goto(f"{BASE}/?owner=1#manage"); page.reload()
     expect(page.get_by_role("heading", name="Ready for service")).to_be_visible()
@@ -169,6 +189,15 @@ with sync_playwright() as p:
     co.get_by_label("Password").fill("ui-password-1")
     co.get_by_role("button", name="Leave").click()
     expect(co.get_by_role("heading", name="Garden Table")).to_be_visible()
+
+    # End of day: table 3's bill was paid in cash, so 33.50 is expected in the drawer
+    page.goto(f"{BASE}/?owner=1#day"); page.reload()
+    expect(page.get_by_role("heading", name="End of day")).to_be_visible()
+    page.get_by_label(re.compile("^Cash counted")).fill("33.50")
+    page.get_by_role("button", name="Close the day").click()
+    expect(page.get_by_text("Day closed. Print the report to keep a copy.")).to_be_visible()
+    expect(page.get_by_text("The cash matches.")).to_be_visible()
+    page.screenshot(path=f"{OUT}/end-of-day.png", full_page=True)
 
     page.goto(f"{BASE}/"); page.wait_for_timeout(500); page.screenshot(path=f"{OUT}/landing.png")
     print("staff tabs:", [re.sub(r"\d+$", "", t).strip() for t in tabs])

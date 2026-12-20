@@ -130,6 +130,8 @@ A touch screen at the counter where guests pay by themselves, like a supermarket
 
 **Splitting the bill:** after **Split the bill**, guests choose:
 
+![Splitting the bill at the checkout screen](screenshots/checkout-split.png)
+
 - **Equal shares**: set the number of people; the first guest pays one share. The rest of the bill stays open.
 - **Pay for your items**: each guest picks their own dishes and pays for those.
 

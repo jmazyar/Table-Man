@@ -147,6 +147,15 @@ jobs:
           cp $S/tab-reservations.png $D/reservations.png
           cp $S/guest-order-mobile.png $D/guest-order.png
           cp $S/guest-booking-mobile.png $D/guest-booking.png
+          cp $S/checkout-review.png $D/checkout.png
+          cp $S/checkout-split.png $D/checkout-split.png
+          cp $S/checkout-paid.png $D/checkout-paid.png
+          cp $S/tab-waitlist.png $D/waitlist.png
+          cp $S/guest-waitlist-mobile.png $D/guest-waitlist.png
+          cp $S/end-of-day.png $D/end-of-day.png
+          cp $S/menu.png $D/menu.png
+          cp $S/kitchen-screen.png $D/kitchen-screen.png
+          cp $S/tab-manage.png $D/more.png
           git add $D
           if git diff --cached --quiet; then echo "Screenshots unchanged."; exit 0; fi
           # Committed in the name of whoever started the run, so the history has no bot author.

@@ -64,6 +64,35 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 </p>
 <sub>Guest page on a phone: live order status and table requests (left), booking from available times (right).</sub>
 
+<details>
+<summary>More screenshots</summary>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/checkout.png" alt="Checkout screen showing a table's bill to review"><br><sub>Checkout screen: the guest checks the bill</sub></td>
+    <td width="50%"><img src="docs/screenshots/checkout-split.png" alt="Checkout screen splitting the bill in equal shares or by item"><br><sub>Splitting the bill: equal shares or each guest's own dishes</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
+    <td><img src="docs/screenshots/end-of-day.png" alt="End-of-day report with takings by payment method and the cash count"><br><sub>End of day: takings by payment method and the cash count</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
+    <td><img src="docs/screenshots/kitchen-screen.png" alt="Full-screen kitchen display"><br><sub>Full-screen kitchen display</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
+    <td><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
+  </tr>
+</table>
+
+<p>
+  <img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone" width="260">
+</p>
+<sub>A walk-in's place on the waitlist, on their phone.</sub>
+
+</details>
+
 ## Run TableMan
 
 TableMan is one program. It serves the dashboard and the guest pages, and keeps its data in a folder on the computer it runs on. Other devices on the same network, such as a tablet at the counter or guests' phones, open it in a browser.
