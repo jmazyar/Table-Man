@@ -33,7 +33,7 @@ with sync_playwright() as p:
     # Settings: tables and reservation hours
     page.goto(f"{BASE}/?owner=1#settings"); page.reload()
     page.get_by_label("Number of tables").fill("6")
-    page.get_by_label(re.compile("^Join a waitlist")).check()
+    page.get_by_label("Join a waitlist").check()
     page.get_by_role("button", name="Save settings").click()
     expect(page.get_by_text("Settings saved.")).to_be_visible()
     page.get_by_role("button", name="+ Add hours").first.click()
@@ -106,7 +106,7 @@ with sync_playwright() as p:
     expect(page.get_by_text("1. Ben · 4 guests")).to_be_visible()
     page.get_by_label("Table for Ben").select_option("5")
     page.get_by_role("button", name="Table ready").click()
-    expect(page.get_by_text(re.compile("^Told their table is ready"))).to_be_visible()
+    expect(page.get_by_text("Told their table is ready")).to_be_visible()
     page.screenshot(path=f"{OUT}/tab-waitlist.png", full_page=True)
     guest.reload()
     expect(guest.get_by_role("heading", name="Your table is ready!")).to_be_visible()
@@ -193,7 +193,7 @@ with sync_playwright() as p:
     # End of day: table 3's bill was paid in cash, so 33.50 is expected in the drawer
     page.goto(f"{BASE}/?owner=1#day"); page.reload()
     expect(page.get_by_role("heading", name="End of day")).to_be_visible()
-    page.get_by_label(re.compile("^Cash counted")).fill("33.50")
+    page.get_by_label("Cash counted").fill("33.50")
     page.get_by_role("button", name="Close the day").click()
     expect(page.get_by_text("Day closed. Print the report to keep a copy.")).to_be_visible()
     expect(page.get_by_text("The cash matches.")).to_be_visible()

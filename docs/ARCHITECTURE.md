@@ -165,7 +165,7 @@ The dashboard polls active orders and open requests every 10 seconds. New ones r
 
 The Tables tab shows each table's status (available, occupied, reserved, cleaning), active orders, open requests, unpaid total and any confirmed booking in the next three hours. Opening a table shows its open bill. Settling records the payment method on every unpaid order, completes orders that were ready, closes the table's requests and marks the table for cleaning. Single orders can also be marked paid or unpaid on the Orders tab.
 
-Payment in TableMan is a record kept by staff. TableMan does not charge cards or connect to payment providers.
+Settling a table records how it was paid. Card readers, the checkout screen and online payments charge through the restaurant's own provider accounts; see [Paying online](#paying-online), [Card readers](#card-readers) and [Checkout screen](#checkout-screen).
 
 ## Reservations
 
