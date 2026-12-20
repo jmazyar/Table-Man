@@ -128,6 +128,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .await?;
     }
     let now = now_ms();
+    let currency = restaurant.text("currency")?;
     let mut sql = Sql::new("INSERT INTO orders (owner_id,table_number,items,total,currency,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,note,public_token,source,status,created_at,updated_at) VALUES (");
     sql.arg(restaurant_id)
         .push(",")
@@ -137,7 +138,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .push(",")
         .arg(total)
         .push(",")
-        .arg(restaurant.text("currency")?)
+        .arg(currency.as_str())
         .push(",")
         .arg(fulfillment)
         .push(",")
@@ -164,7 +165,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .push(") RETURNING id,status,public_token");
     let row = sql.query().fetch_one(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(json!({"id": row.int("id")?, "status": row.text("status")?, "token": row.text("public_token")?})))
+    Ok(Json(json!({"id": row.int("id")?, "status": row.text("status")?, "token": row.text("public_token")?, "total": total, "currency": currency})))
 }
 
 pub fn routes() -> Router<St> {
