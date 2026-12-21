@@ -25,7 +25,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
 - Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
 - Checkout screen at the counter: guests find their bill, check the items, split it in equal shares or pay for their own dishes, add a tip, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
-- Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, PayNow, UPI, Pix and PromptPay, on the checkout screen or printed on the bill, confirmed by staff like cash.
+- Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, Swiss QR-bill, PayNow, UPI, Pix, PromptPay, VietQR, DuitNow and QRIS, on the checkout screen or printed on the bill, confirmed by staff like cash.
 - The menu in up to eight more languages, chosen by the guest, with right-to-left scripts such as Arabic and Hebrew.
 - Walk-in waitlist: guests join from a QR code at the door, see how many parties are ahead and are told on their phone when their table is ready.
 - Live order status: received, accepted, being prepared, ready.
@@ -165,9 +165,7 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 - `server/` is the program, written in Rust. It serves the API and the web app, which is built into it.
 - `web/` is the React web app, built with Vite.
 - `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
-- `.github/workflows/` holds two workflows, each started by hand from the Actions tab:
-  - **Checks** tests everything and can refresh the screenshots.
-  - **Publish** builds the programs, publishes them as a release when given a version such as `v2.0.0`, and publishes `docs/` and the online demo to GitHub Pages. Once, set Settings → Pages → Source to "GitHub Actions".
+- `.github/workflows/checks.yml` (**Check and publish**) tests everything when a commit message ends with ", check", and can refresh the screenshots when started by hand. Pushing a version tag such as `v2.0.0` also builds the programs and, once every check has passed, publishes them as a release and publishes `docs/` and the online demo to GitHub Pages. Once, set Settings → Pages → Source to "GitHub Actions" and allow the tag rule `v*` under Settings → Environments → github-pages.
 - `workspace/data` holds the Docker installation's data. Its contents are excluded from Git.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, permissions, reservation rules, data model and security measures.

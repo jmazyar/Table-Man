@@ -34,7 +34,9 @@ function Code({value, label}) {
     QRCode.toDataURL(value, {width: 560, margin: 2, errorCorrectionLevel: 'M'}).then(url => { if (live) setImage(url); });
     return () => { live = false; };
   }, [value]);
-  return image ? <img className="checkout-code" src={image} alt={label}/> : <div className="checkout-code"/>;
+  const code = image ? <img className="checkout-code" src={image} alt={label}/> : <div className="checkout-code"/>;
+  // A Swiss QR-bill code carries the Swiss cross in its middle.
+  return value.startsWith('SPC\n') ? <div className="swiss-qr">{code}<span className="swiss-cross"/></div> : code;
 }
 
 /**

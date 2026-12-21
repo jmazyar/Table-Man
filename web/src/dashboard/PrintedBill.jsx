@@ -62,7 +62,10 @@ export default function PrintedBill({number, printer, onClose}) {
           </tfoot>
         </table>
         {bill.bank_code && <figure className="bill-code">
-          {code ? <img src={code} alt="Bank transfer code"/> : <div className="bill-code-space"/>}
+          <div className={bill.bank_code.startsWith('SPC\n') ? 'swiss-qr' : undefined}>
+            {code ? <img src={code} alt="Bank transfer code"/> : <div className="bill-code-space"/>}
+            {bill.bank_code.startsWith('SPC\n') && <span className="swiss-cross"/>}
+          </div>
           <figcaption>Scan with your bank app to pay {money(bill.total, currency)}.<br/>Reference {bill.bank_reference}</figcaption>
         </figure>}
         <p className="receipt-thanks">Thank you!</p>

@@ -387,6 +387,10 @@ const CHECKOUT_METHODS = [
   ['bank:upi', 'UPI', 'transfer', ['INR'], "Scan this code with any UPI app: Google Pay, PhonePe, Paytm or your bank's app."],
   ['bank:pix', 'Pix', 'transfer', ['BRL'], "Scan this code with your bank's app to pay with Pix."],
   ['bank:promptpay', 'PromptPay', 'transfer', ['THB'], 'Scan this code with your banking app to pay with PromptPay.'],
+  ['bank:swiss', 'QR-bill', 'transfer', ['CHF'], 'Scan this code with your banking app. The account, amount and reference are filled in.'],
+  ['bank:duitnow', 'DuitNow QR', 'transfer', ['MYR'], "Scan this code with your banking app, Touch 'n Go or any DuitNow app."],
+  ['bank:qris', 'QRIS', 'transfer', ['IDR'], 'Scan this code with your banking app, GoPay, OVO, DANA or any QRIS app.'],
+  ['bank:vietqr', 'VietQR', 'transfer', ['VND'], 'Scan this code with your banking app. The account, amount and reference are filled in.'],
   ['stripe:wechat_pay', 'WeChat Pay', 'scan', ['AUD', 'CAD', 'CHF', 'CNY', 'EUR', 'GBP', 'HKD', 'SGD', 'USD'], 'Open WeChat, tap + and Scan, and scan this code.'],
   ['stripe:alipay', 'Alipay', 'phone', ['AUD', 'CAD', 'CNY', 'EUR', 'GBP', 'HKD', 'SGD', 'USD'], "Scan this code with your phone's camera; the page that opens continues in Alipay."],
   ['stripe:paynow', 'PayNow · PayLah!', 'scan', ['SGD'], "Scan this code with PayLah!, your bank's app or any PayNow app."],
@@ -404,14 +408,17 @@ const CHECKOUT_METHODS = [
 ];
 const PHONE_HINT = "Scan this code with your phone's camera and pay on the page that opens.";
 
-const BANK_SCHEMES = {EUR: 'epc', SGD: 'paynow', INR: 'upi', BRL: 'pix', THB: 'promptpay'};
+const BANK_SCHEMES = {EUR: 'epc', CHF: 'swiss', SGD: 'paynow', INR: 'upi', BRL: 'pix', THB: 'promptpay', MYR: 'duitnow', IDR: 'qris', VND: 'vietqr'};
+/** Paid in whole units: cash and bank codes only, as in util.rs. */
+const WHOLE_UNITS = ['IDR', 'VND'];
 const staffConfirmed = method => method === 'cash' || method?.startsWith('bank:');
 
 function checkoutView() {
   const hidden = db.checkoutHidden || [];
   const scheme = BANK_SCHEMES[r().currency] || null;
   const bank = db.bank?.scheme === scheme ? db.bank : null;
-  const methods = CHECKOUT_METHODS.filter(([id, , kind, currencies]) => (!currencies.length || currencies.includes(r().currency)) && (kind !== 'transfer' || (bank && id === `bank:${scheme}`)))
+  const methods = CHECKOUT_METHODS.filter(([id, , kind, currencies]) => (!currencies.length || currencies.includes(r().currency)) && (kind !== 'transfer' || (bank && id === `bank:${scheme}`))
+    && (['cash', 'transfer'].includes(kind) || !WHOLE_UNITS.includes(r().currency)))
     .map(([id, label, kind, , hint]) => ({id, label, kind, hint: hint || PHONE_HINT, hidden: hidden.includes(id)}));
   return {currency: r().currency, methods, receipt_printer: null, kitchen_printer: null, tips_enabled: Boolean(r().tips_enabled), bank_scheme: scheme, bank: db.bank || null};
 }

@@ -676,6 +676,13 @@ dialog.ask input { width: 100%; margin-bottom: 16px; }
 .bill-code { margin: 16px 0 0; text-align: center; }
 .bill-code img, .bill-code-space { width: 200px; aspect-ratio: 1; display: block; margin: 0 auto 6px; }
 .bill-code figcaption { font-size: .95rem; }
+/* The Swiss cross in the middle of a QR-bill code */
+.swiss-qr { position: relative; width: fit-content; margin: 0 auto 12px; }
+.swiss-qr > .checkout-code, .swiss-qr > img { margin-bottom: 0; }
+.swiss-cross { position: absolute; left: 50%; top: 50%; width: 14%; aspect-ratio: 1; transform: translate(-50%, -50%); background: #000; outline: 2px solid #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.swiss-cross::before, .swiss-cross::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #fff; }
+.swiss-cross::before { width: 60%; height: 20%; }
+.swiss-cross::after { width: 20%; height: 60%; }
 @media print {
   body.printing-receipt * { visibility: hidden; }
   body.printing-receipt .receipt, body.printing-receipt .receipt * { visibility: visible; }

@@ -55,10 +55,16 @@ pub fn sha256_hex(value: &[u8]) -> String {
 // ---------------------------------------------------------------------------------------------
 // Input rules
 
-/// The currencies a restaurant can use. All have two decimals (hundredths), as amounts are stored.
-pub const CURRENCIES: [&str; 20] = [
+/// The currencies a restaurant can use. Amounts are stored in hundredths, also for currencies
+/// people pay in whole units (rupiah, dong).
+pub const CURRENCIES: [&str; 23] = [
     "EUR", "USD", "GBP", "CHF", "CNY", "CAD", "AUD", "INR", "HKD", "SGD", "BRL", "MXN", "ARS", "COP", "PEN", "NGN", "GHS", "ZAR", "KES", "THB",
+    "MYR", "IDR", "VND",
 ];
+
+/// Currencies paid in whole units, which payment providers count differently: TableMan takes
+/// them in cash and with bank codes only.
+pub const WHOLE_UNITS: [&str; 2] = ["IDR", "VND"];
 
 /// Text length as browsers and the previous server counted it (UTF-16 code units).
 pub fn len16(value: &str) -> usize {

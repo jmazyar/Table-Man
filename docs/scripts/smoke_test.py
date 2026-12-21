@@ -602,6 +602,20 @@ def small_business(token, manager_token, menu):
     check(call("GET", "/checkout/bill?table=3", token=manager_token)["bank_code"] is None, "no transfer code without bank details")
     call("POST", "/tables/3/settle", {"payment_method": "cash"}, token=manager_token)
 
+    # Dong: VietQR codes in whole dong; cash and bank codes only
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "currency": "VND"}, token=token)
+    call("PUT", "/checkout", {"bank": {"bank": "9704", "account": "0071001234567"}}, token=manager_token, expect=400)
+    settings = call("PUT", "/checkout", {"bank": {"bank": "970436", "account": "0071 0012 34567"}}, token=manager_token)
+    ids = [m["id"] for m in settings["methods"]]
+    check(settings["bank_scheme"] == "vietqr" and ids == ["bank:vietqr", "cash"], "VietQR and cash in dong")
+    order = call("POST", "/orders", {"table_number": 3, "items": [soup["id"]]}, token=manager_token)
+    code = call("GET", "/checkout/bill?table=3", token=manager_token)["bank_code"]
+    dong = str((order["total"] + 50) // 100)
+    check(order["currency"] == "VND" and code.startswith("000201010212") and "0006970436" in code and f"54{len(dong):02d}{dong}5802VN" in code, "a VietQR code for the bill")
+    call("POST", "/tables/3/settle", {"payment_method": "other"}, token=manager_token)
+    call("PUT", "/checkout", {"bank": {}}, token=manager_token)
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "currency": "EUR"}, token=token)
+
     # Tax added on top of menu prices, as sales tax in the United States
     call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 888, "tax_label": "Sales tax", "tax_added": True}, token=token)
     check(call("GET", "/me", token=token)["tax_added"] is True, "tax added on top saved")

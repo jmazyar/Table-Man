@@ -277,6 +277,9 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             }
             orders.push(checkout::OpenOrder::from_row(row)?);
         }
+        if WHOLE_UNITS.contains(&currency.as_str()) && !matches!(way, Way::Cash | Way::Transfer(_)) {
+            return Err(bad(format!("Payments in {currency} are taken in cash or with a bank code.")));
+        }
         let ids: Vec<i64> = orders.iter().map(|o| o.id).collect();
         let (part, split) = checkout::part(&orders, body.people, body.items.as_deref())?;
         if tip > part {

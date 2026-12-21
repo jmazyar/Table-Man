@@ -156,12 +156,20 @@ The ways to pay depend on the restaurant's currency and the accounts connected u
 | Currency | Code | Guests pay with |
 | --- | --- | --- |
 | Euro | SEPA transfer ("GiroCode", EPC QR) | Most banking apps in Germany, Austria, the Netherlands, Belgium, Finland and other euro countries |
+| Swiss franc | QR-bill payment part (enter your normal IBAN, not a QR-IBAN) | Any Swiss or Liechtenstein banking app |
 | Singapore dollar | PayNow (SGQR) | Any Singapore banking app, PayLah! |
 | Indian rupee | UPI | Google Pay, PhonePe, Paytm, any bank app |
 | Brazilian real | Pix | Any Brazilian banking app |
 | Thai baht | PromptPay (Thai QR Payment) | Any Thai banking app |
+| Vietnamese dong | VietQR (choose your bank, enter your account number) | Any Vietnamese banking app |
+| Malaysian ringgit | DuitNow QR | Any Malaysian banking app, Touch 'n Go eWallet |
+| Indonesian rupiah | QRIS | Any Indonesian banking app, GoPay, OVO, DANA, ShopeePay |
 
-The same code is printed on the bill from the **Tables** screen (**Print bill**), so guests can pay at the table without the checkout screen. TableMan cannot see your bank account, so a member of staff checks that the money arrived (look for the reference) and confirms it with their password, as with cash. SEPA transfers can take a day unless the bank sends them as instant transfers; PayNow, UPI, Pix and PromptPay arrive within seconds.
+For DuitNow QR and QRIS, your bank gives your shop its code, usually on a sticker. Scan that code with your phone's camera or Google Lens, copy the text it shows (it starts with `000201`) and paste it under **More → Checkout screen**; on an Android phone you can pick a photo of the sticker instead. TableMan adds each bill's amount to that code. These codes do not carry TableMan's reference, so match payments by amount and time.
+
+Rupiah and dong are paid in whole units, which payment providers count differently, so restaurants in these currencies take cash and bank codes only: no card readers or online payments.
+
+The same code is printed on the bill from the **Tables** screen (**Print bill**), so guests can pay at the table without the checkout screen. TableMan cannot see your bank account, so a member of staff checks that the money arrived (look for the reference) and confirms it with their password, as with cash. SEPA and Swiss transfers can take a day unless the bank sends them as instant transfers; PayNow, UPI, Pix, PromptPay, VietQR, DuitNow and QRIS arrive within seconds.
 
 **Tips:** tick **Offer tips on the checkout screen** under **More → Settings → Tax and tips**. Before choosing how to pay, guests then pick 5, 10 or 15 % or no tip. The tip is added to what they pay, shown on the receipt, and listed on the end-of-day report; it does not count toward the bill.
 

@@ -18,7 +18,46 @@ const BANK = {
     fields: [['name', 'Account holder (no accents)', 'Garden Table'], ['city', 'City (no accents)', 'Sao Paulo'], ['key', 'Pix key', 'CPF, CNPJ, phone, email or random key']]},
   promptpay: {title: 'PromptPay code', about: 'A Thai QR Payment code with the amount, for any Thai banking app.',
     fields: [['id', 'Mobile number or 13-digit ID', '081 234 5678']]},
+  swiss: {title: 'Swiss QR-bill code', about: 'The payment part of a QR-bill, which every Swiss banking app scans: it fills in your account, the amount and a reference. Use your normal IBAN, not a QR-IBAN.',
+    fields: [['name', 'Account holder', 'Garden Table GmbH'], ['iban', 'IBAN', 'CH93 0076 2011 6238 5295 7'], ['street', 'Street (optional)', 'Bahnhofstrasse'],
+      ['house', 'Building number (optional)', '1'], ['postcode', 'Postcode', '8001'], ['town', 'Town', 'Zürich']]},
+  vietqr: {title: 'VietQR code', about: 'A VietQR code with the amount and a reference, for any Vietnamese banking app.',
+    fields: [['bank', 'Bank', 'Choose your bank or enter its 6-digit code'], ['account', 'Account number', '0071001234567'], ['name', 'Account holder (optional)', 'NGUYEN VAN A']]},
+  duitnow: {title: 'DuitNow QR code', about: 'Your shop\'s DuitNow QR code from your bank, with the amount of each bill added, for any Malaysian banking app or Touch \'n Go.',
+    fields: [['code', 'Text of your DuitNow QR code', '00020101021126…']], paste: true},
+  qris: {title: 'QRIS code', about: 'Your shop\'s QRIS code from your bank or payment app, with the amount of each bill added, for any Indonesian banking app, GoPay, OVO or DANA.',
+    fields: [['code', 'Text of your QRIS code', '00020101021126…']], paste: true},
 };
+
+/** Vietnamese banks and their codes (BIN) for VietQR. */
+const VIET_BANKS = [['970436', 'Vietcombank'], ['970415', 'VietinBank'], ['970418', 'BIDV'], ['970405', 'Agribank'], ['970407', 'Techcombank'],
+  ['970422', 'MB Bank'], ['970416', 'ACB'], ['970432', 'VPBank'], ['970403', 'Sacombank'], ['970423', 'TPBank']];
+
+/** Reads a QR code from a photo, where the browser can (Chrome on Android, Mac and ChromeOS). */
+async function readCode(file) {
+  const found = await new window.BarcodeDetector({formats: ['qr_code']}).detect(await createImageBitmap(file));
+  if (!found.length) throw new Error('No QR code found in this photo. Try a sharper photo, or paste the text.');
+  return found[0].rawValue;
+}
+
+/** One field of the bank details form. */
+function BankField({name, label, placeholder, value, paste}) {
+  const required = !label.includes('optional');
+  const [text, setText] = React.useState(value);
+  const [problem, setProblem] = React.useState('');
+  if (paste) return <label>{label}
+    <textarea name={name} value={text} onChange={e => setText(e.target.value)} placeholder={placeholder} required rows={3} spellCheck={false}/>
+    <small>Scan the code on your shop&apos;s sticker with your phone&apos;s camera or Google Lens, copy the text it shows and paste it here.</small>
+    {'BarcodeDetector' in window && <input type="file" accept="image/*" aria-label="Read the code from a photo"
+      onChange={e => e.target.files[0] && readCode(e.target.files[0]).then(code => { setText(code); setProblem(''); }, error => setProblem(error.message))}/>}
+    {problem && <small role="alert">{problem}</small>}
+  </label>;
+  if (name === 'bank') return <label>{label}
+    <input name={name} defaultValue={value} placeholder={placeholder} required list="viet-banks" autoComplete="off"/>
+    <datalist id="viet-banks">{VIET_BANKS.map(([bin, bank]) => <option key={bin} value={bin}>{bank}</option>)}</datalist>
+  </label>;
+  return <label>{label}<input name={name} defaultValue={value} placeholder={placeholder} required={required} autoComplete="off"/></label>;
+}
 
 /** Bank details for transfer codes: no provider, no fees; staff confirm the money arrived. */
 function BankSettings({data, setData}) {
@@ -26,7 +65,7 @@ function BankSettings({data, setData}) {
   const scheme = BANK[data.bank_scheme];
   if (!scheme) return <div className="card settings">
     <h3>Bank transfer codes</h3>
-    <p>Bank transfer codes are available in euros, Singapore dollars, Indian rupees, Brazilian reais and Thai baht. Your currency is {data.currency}.</p>
+    <p>Bank transfer codes are available in euros, Swiss francs, Singapore dollars, Indian rupees, Brazilian reais, Thai baht, Malaysian ringgit, Indonesian rupiah and Vietnamese dong. Your currency is {data.currency}.</p>
   </div>;
   const saved = data.bank?.scheme === data.bank_scheme ? data.bank : {};
   function save(event) {
@@ -39,8 +78,7 @@ function BankSettings({data, setData}) {
     <h3>{scheme.title}</h3>
     <p>{scheme.about} There is no provider and no fee: the money goes straight to your account. Check your banking app, then tap
       <strong> Staff: payment received</strong> and enter your password, as with cash.</p>
-    {scheme.fields.map(([name, label, placeholder]) => <label key={name}>{label}
-      <input name={name} defaultValue={saved[name] || ''} placeholder={placeholder} required={!label.includes('optional')} autoComplete="off"/></label>)}
+    {scheme.fields.map(([name, label, placeholder]) => <BankField key={name} name={name} label={label} placeholder={placeholder} value={saved[name] || ''} paste={scheme.paste}/>)}
     <p role="status">{action.message}</p>
     <div className="guest-actions">
       <button disabled={action.busy}>Save</button>

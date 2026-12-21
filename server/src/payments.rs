@@ -283,6 +283,10 @@ async fn disconnect(State(st): State<St>, user: AuthUser, P(provider): P<String>
 
 /// Whether guests of this restaurant can pay online.
 pub async fn online_available(c: &mut Conn, owner: i64) -> Result<bool, ApiError> {
+    let currency: String = sqlx::query_scalar("SELECT currency FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    if WHOLE_UNITS.contains(&currency.as_str()) {
+        return Ok(false);
+    }
     let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM payment_accounts WHERE owner_id=$1 AND provider IN {ONLINE_SQL} AND online_enabled<>0"))
         .bind(owner)
         .fetch_one(&mut *c)
@@ -310,6 +314,9 @@ pub async fn start(st: &St, owner: i64, order_id: i64, return_url: &str) -> Resu
             .ok_or_else(|| not_found("Order not found"))?;
         if order.text("status")? != "awaiting_payment" {
             return Err(bad("This order does not need paying online."));
+        }
+        if WHOLE_UNITS.contains(&order.text("currency")?.as_str()) {
+            return Err(bad("This restaurant does not take online payments."));
         }
         let title = format!("Order #{order_id} · {}", order.text("name")?);
         (Account::from_row(&account)?, order.int("total")?, order.text("currency")?, (title, order.text("email")?))

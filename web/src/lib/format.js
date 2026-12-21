@@ -1,4 +1,4 @@
-export const currencies = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'CAD', 'AUD', 'INR', 'HKD', 'SGD', 'BRL', 'MXN', 'ARS', 'COP', 'PEN', 'NGN', 'GHS', 'ZAR', 'KES', 'THB'];
+export const currencies = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'CAD', 'AUD', 'INR', 'HKD', 'SGD', 'BRL', 'MXN', 'ARS', 'COP', 'PEN', 'NGN', 'GHS', 'ZAR', 'KES', 'THB', 'MYR', 'IDR', 'VND'];
 
 export const money = (value, currency) =>
   new Intl.NumberFormat(undefined, {style: 'currency', currency: currency || 'EUR'}).format((Number(value) || 0) / 100);

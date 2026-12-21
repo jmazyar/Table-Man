@@ -89,6 +89,10 @@ pub const METHODS: &[Method] = &[
     Method { id: "bank:upi", label: "UPI", kind: Kind::Transfer, currencies: &["INR"], hint: "Scan this code with any UPI app: Google Pay, PhonePe, Paytm or your bank's app." },
     Method { id: "bank:pix", label: "Pix", kind: Kind::Transfer, currencies: &["BRL"], hint: "Scan this code with your bank's app to pay with Pix." },
     Method { id: "bank:promptpay", label: "PromptPay", kind: Kind::Transfer, currencies: &["THB"], hint: "Scan this code with your banking app to pay with PromptPay." },
+    Method { id: "bank:swiss", label: "QR-bill", kind: Kind::Transfer, currencies: &["CHF"], hint: "Scan this code with your banking app. The account, amount and reference are filled in." },
+    Method { id: "bank:duitnow", label: "DuitNow QR", kind: Kind::Transfer, currencies: &["MYR"], hint: "Scan this code with your banking app, Touch 'n Go or any DuitNow app." },
+    Method { id: "bank:qris", label: "QRIS", kind: Kind::Transfer, currencies: &["IDR"], hint: "Scan this code with your banking app, GoPay, OVO, DANA or any QRIS app." },
+    Method { id: "bank:vietqr", label: "VietQR", kind: Kind::Transfer, currencies: &["VND"], hint: "Scan this code with your banking app. The account, amount and reference are filled in." },
     Method { id: "stripe:wechat_pay", label: "WeChat Pay", kind: Kind::Scan, currencies: &["AUD", "CAD", "CHF", "CNY", "EUR", "GBP", "HKD", "SGD", "USD"], hint: "Open WeChat, tap + and Scan, and scan this code." },
     Method { id: "stripe:alipay", label: "Alipay", kind: Kind::Phone, currencies: &["AUD", "CAD", "CNY", "EUR", "GBP", "HKD", "SGD", "USD"], hint: "Scan this code with your phone's camera; the page that opens continues in Alipay." },
     Method { id: "stripe:paynow", label: "PayNow · PayLah!", kind: Kind::Scan, currencies: &["SGD"], hint: "Scan this code with PayLah!, your bank's app or any PayNow app." },
@@ -158,7 +162,8 @@ async fn offered(c: &mut Conn, owner: i64) -> Result<(String, Vec<(&'static Meth
             Kind::Reader => connected.iter().any(|p| p == "stripe" || p == "sumup"),
             _ => m.id.split_once(':').is_some_and(|(p, _)| connected.iter().any(|c| c == p)),
         };
-        provider_ok && (m.currencies.is_empty() || m.currencies.contains(&currency.as_str()))
+        let local = matches!(m.kind, Kind::Cash | Kind::Transfer) || !WHOLE_UNITS.contains(&currency.as_str());
+        provider_ok && local && (m.currencies.is_empty() || m.currencies.contains(&currency.as_str()))
     };
     let mut list: Vec<(&'static Method, bool)> = Vec::new();
     for m in METHODS.iter().filter(|m| usable(m)) {
