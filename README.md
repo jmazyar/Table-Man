@@ -106,7 +106,7 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 - `server/` is the program, written in Rust. It serves the API and the web app, which is built into it.
 - `web/` is the React web app, built with Vite.
 - `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
-- `.github/workflows/checks.yml` (**Check and publish**) tests everything and builds the programs (downloadable from the run's page) when a commit message ends with ", check". Under Actions → Check and publish → Run workflow, leave **Version** empty to only check, or enter one such as `v0.0.2` to publish: once every check has passed, the programs become a release and the website and online demo go live. Tick **Update README screenshots** to refresh the screenshots too, with either. Once, set Settings → Pages → Source to "GitHub Actions".
+- `.github/workflows/checks.yml` (**Check and publish**) tests everything and builds the programs (downloadable from the run's page) when a commit message ends with ", check". Under Actions → Check and publish → Run workflow, choose **Check only** or **Publish**: once every check has passed, Publish turns the programs into a release and puts the website and online demo live. Leave **Version** empty for the next version (v0.0.2 → v0.0.3), or enter one such as `v1.0.0`. Tick **Update README screenshots** to refresh the screenshots too, with either. Once, set Settings → Pages → Source to "GitHub Actions".
 - `workspace/data` holds the Docker installation's data. Its contents are excluded from Git.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, permissions, reservation rules, data model and security measures.
