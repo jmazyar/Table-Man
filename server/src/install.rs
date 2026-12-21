@@ -23,6 +23,7 @@ use serde_json::json;
 
 use crate::{
     auth::{AuthUser, Role},
+    db::Conn,
     error::*,
     util::*,
     St,
@@ -113,17 +114,18 @@ pub fn routes() -> Router<St> {
 }
 
 /// Whether this person may change the installation's settings: the owner of the first restaurant.
-pub async fn is_installer(st: &St, user: AuthUser) -> Result<bool, ApiError> {
+/// Takes the caller's connection: SQLite has only one.
+pub async fn is_installer(c: &mut Conn, user: AuthUser) -> Result<bool, ApiError> {
     if user.require(Role::Owner).is_err() {
         return Ok(false);
     }
-    let mut c = st.db.acquire().await?;
     let first: Option<i64> = sqlx::query_scalar("SELECT MIN(id) FROM owners").fetch_one(&mut *c).await?;
     Ok(first == Some(user.restaurant_id))
 }
 
 async fn installer(st: &St, user: AuthUser) -> Result<(), ApiError> {
-    if is_installer(st, user).await? {
+    let mut c = st.db.acquire().await?;
+    if is_installer(&mut c, user).await? {
         Ok(())
     } else {
         Err(forbidden())
