@@ -4,38 +4,31 @@
 # Every check also builds the programs for Windows, macOS and Linux, ready to download from the
 # run's page for 7 days.
 #
-# Everything else: Actions tab -> "Check and publish" -> "Run workflow" -> choose a task:
-#  - Check                         every test, as for ", check"
-#  - Check and update screenshots  also commits fresh README screenshots in your name; run
-#                                  "git pull --rebase" before your next commit
-#  - Publish release               enter a version such as v0.0.2: once every check has passed,
-#                                  publishes the programs as a GitHub release, together with the
-#                                  website and the online demo
-#  - Publish website               the website (docs/) and the online demo, once the checks pass
+# By hand: Actions tab -> "Check and publish" -> "Run workflow":
+#  - Version: leave empty to only check. Enter a version such as v0.0.2 to publish: once every
+#    check has passed, the programs become a GitHub release (with the changes since the previous
+#    release as its notes) and the website (docs/) and online demo go live.
+#  - Update README screenshots: also commits fresh screenshots in your name, before publishing,
+#    so the release and the website show them. Afterwards run "git pull --rebase" locally.
 #
-# Pushing a version tag (git tag v0.0.2 && git push origin v0.0.2) publishes a release as well.
+# Pushing a version tag (git tag v0.0.2 && git push origin v0.0.2) publishes as well.
 # One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions". For tag
 # pushes, also Settings -> Environments -> github-pages -> add the tag rule "v*".
 name: Check and publish
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0} {1}', inputs.task, inputs.task == 'Publish release' && inputs.version || '') || github.ref_type == 'tag' && format('Publish release {0}', github.ref_name) || github.event.head_commit.message }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.version != '' && format('Publish {0}', inputs.version) || 'Check', inputs.update_screenshots && ' and update screenshots' || '') || github.ref_type == 'tag' && format('Publish {0}', github.ref_name) || github.event.head_commit.message }}
 
 on:
   push:
   workflow_dispatch:
     inputs:
-      task:
-        description: What to do
-        type: choice
-        options:
-          - Check
-          - Check and update screenshots
-          - Publish release
-          - Publish website
-        default: Check
       version:
-        description: Version, only for "Publish release" (such as v0.0.2)
+        description: Version to publish, such as v0.0.2 (leave empty to only check)
         type: string
         default: ""
+      update_screenshots:
+        description: Update README screenshots
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -51,6 +44,9 @@ jobs:
     if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # The commit to publish: the new screenshot commit, if there is one.
+    outputs:
+      sha: ${{ steps.screenshots.outputs.sha || github.sha }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -161,7 +157,8 @@ jobs:
           retention-days: 14
 
       - name: Commit README screenshots
-        if: inputs.task == 'Check and update screenshots' && github.ref_type == 'branch'
+        id: screenshots
+        if: inputs.update_screenshots && github.ref_type == 'branch'
         env:
           ACTOR: ${{ github.actor }}
           ACTOR_ID: ${{ github.actor_id }}
@@ -191,6 +188,7 @@ jobs:
           git -c user.name="$ACTOR" -c user.email="$ACTOR_ID+$ACTOR@users.noreply.github.com" \
             commit -m "Update screenshots"
           git push
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # Shown on the run's page: the local copy is now one commit behind.
           echo "::notice title=Screenshots committed::GitHub now has a new \"Update screenshots\" commit. Before your next commit, run: git pull --rebase"
 
@@ -308,7 +306,7 @@ jobs:
 
   # Publishing a release: the version is checked first, so a mistake stops the run at once.
   version:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish release'
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -459,6 +457,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ needs.checks.outputs.sha }}
 
       # Only the programs: the website's github-pages artifact belongs to the same run.
       - uses: actions/download-artifact@v7
@@ -471,6 +470,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
+          SHA: ${{ needs.checks.outputs.sha }}
         run: |
           mkdir files
           # Each artifact folder holds one file, already named for download.
@@ -479,7 +479,7 @@ jobs:
           # The notes: how to install, then the commit messages since the previous release, without
           # screenshot updates and without the ", check" ending.
           previous="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
-          if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" > /dev/null; then range="$previous..$GITHUB_SHA"; else range="$GITHUB_SHA"; fi
+          if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" > /dev/null; then range="$previous..$SHA"; else range="$SHA"; fi
           {
             echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html"
             echo
@@ -488,11 +488,13 @@ jobs:
             git log --no-merges --reverse --pretty='%s' "$range" | grep -Ev '^(Update screenshots|check)$' | sed -E 's/, check$//; s/^/- /' || true
           } > notes.md
           cat notes.md
-          gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$GITHUB_SHA" --notes-file notes.md
+          gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$SHA" --notes-file notes.md
 
+  # The website, published with each release: built after the checks, from the commit with any
+  # new screenshots.
   website:
-    needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish release' || inputs.task == 'Publish website') }}
+    needs: [version, checks]
+    if: needs.version.result == 'success' && needs.checks.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -501,6 +503,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.checks.outputs.sha }}
 
       - id: pages
         uses: actions/configure-pages@v6
@@ -536,7 +540,6 @@ jobs:
   # The website goes live only when every check has passed.
   deploy:
     needs: [version, checks, windows, website]
-    if: ${{ !cancelled() && needs.version.result != 'failure' && needs.checks.result == 'success' && needs.windows.result == 'success' && needs.website.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
