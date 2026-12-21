@@ -1,35 +1,41 @@
 # Checks and publishes TableMan on GitHub, never on your own computer.
-#  - Check: starts by itself when a pushed commit message ends with ", check" (for example
-#    "New control panel, check"), or by hand from the Actions tab: "Check and publish" -> "Run
-#    workflow". Tick "Update README screenshots" to also commit fresh screenshots to
-#    docs/screenshots, in the name of the person who started the run; afterwards, run
-#    "git pull --rebase" locally before committing again.
-#  - Publish: push a version tag, such as v2.0.0:
-#        git tag v2.0.0
-#        git push origin v2.0.0
-#    The run checks everything, builds the programs for Windows, macOS and Linux and, once every
-#    check has passed, publishes them as a GitHub release and publishes the website (docs/, with
-#    the online demo) on GitHub Pages. One-time setup: Settings -> Pages -> Build and deployment
-#    -> Source: "GitHub Actions", and Settings -> Environments -> github-pages -> Deployment
-#    branches and tags -> add the tag rule "v*". A run by hand can publish the website too.
+#
+# Check: push a commit whose message ends with ", check", such as "New control panel, check".
+# Every check also builds the programs for Windows, macOS and Linux, ready to download from the
+# run's page for 7 days.
+#
+# Everything else: Actions tab -> "Check and publish" -> "Run workflow" -> choose a task:
+#  - Check                         every test, as for ", check"
+#  - Check and update screenshots  also commits fresh README screenshots in your name; run
+#                                  "git pull --rebase" before your next commit
+#  - Publish release               enter a version such as v0.0.2: once every check has passed,
+#                                  publishes the programs as a GitHub release, together with the
+#                                  website and the online demo
+#  - Publish website               the website (docs/) and the online demo, once the checks pass
+#
+# Pushing a version tag (git tag v0.0.2 && git push origin v0.0.2) publishes a release as well.
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions". For tag
+# pushes, also Settings -> Environments -> github-pages -> add the tag rule "v*".
 name: Check and publish
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0} {1}', inputs.task, inputs.task == 'Publish release' && inputs.version || '') || github.ref_type == 'tag' && format('Publish release {0}', github.ref_name) || github.event.head_commit.message }}
 
 on:
   push:
   workflow_dispatch:
     inputs:
-      update_screenshots:
-        description: Update README screenshots
-        type: boolean
-        default: false
-      website:
-        description: Publish the website and the online demo
-        type: boolean
-        default: false
-      programs:
-        description: Build the programs for Windows, macOS and Linux (attached to the run, no release)
-        type: boolean
-        default: false
+      task:
+        description: What to do
+        type: choice
+        options:
+          - Check
+          - Check and update screenshots
+          - Publish release
+          - Publish website
+        default: Check
+      version:
+        description: Version, only for "Publish release" (such as v0.0.2)
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -40,7 +46,9 @@ concurrency:
 
 jobs:
   checks:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')
+    # After the version check of a release (skipped otherwise), so a wrong version stops the run at once.
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -153,7 +161,7 @@ jobs:
           retention-days: 14
 
       - name: Commit README screenshots
-        if: inputs.update_screenshots && github.ref_type == 'branch'
+        if: inputs.task == 'Check and update screenshots' && github.ref_type == 'branch'
         env:
           ACTOR: ${{ github.actor }}
           ACTOR_ID: ${{ github.actor_id }}
@@ -189,7 +197,9 @@ jobs:
   # Runs the Windows program the way a restaurant would: data folder next to the program,
   # no settings. Catches Windows-only problems such as file paths with drive letters.
   windows:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')
+    # After the version check of a release (skipped otherwise), so a wrong version stops the run at once.
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -220,6 +230,19 @@ jobs:
         run: |
           mkdir -p ../.cache
           cargo build --release --features desktop 2>&1 | tee ../.cache/cargo.log || { python ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
+
+      # This build is the Windows program people download: kept before the tests run it.
+      - name: Package the program
+        shell: bash
+        run: |
+          mkdir dist
+          cp server/target/release/tableman.exe dist/tableman-windows-x64.exe
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tableman-windows-x64
+          path: dist/*
+          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
 
       - uses: actions/setup-python@v6
         with:
@@ -283,9 +306,36 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\windows-errors.log" -Tail 5 -ErrorAction SilentlyContinue |
             ForEach-Object { if ($_.Trim()) { Write-Output "::warning title=TableMan on Windows::$($_.Replace('%', '%25'))" } }
 
-  # Publishing: built while the checks run; released only when they all pass.
+  # Publishing a release: the version is checked first, so a mistake stops the run at once.
+  version:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish release'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+        run: |
+          VERSION="$(printf '%s' "$VERSION" | tr -d '[:space:]')"
+          [[ "$VERSION" =~ ^[0-9] ]] && VERSION="v$VERSION"
+          latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=Version::Enter a version such as v0.0.2 (the latest release is ${latest:-none})."; exit 1
+          fi
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "::error title=Version::$VERSION is already published. Choose a higher version than ${latest}."; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Publishing $VERSION::Published once every check has passed (the latest release is ${latest:-none})."
+
+  # The programs for macOS and Linux (Windows: the windows job), built with every check and
+  # released only when every check has passed.
   programs:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.programs
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -300,10 +350,6 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             features: ""
-          - name: tableman-windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            features: --features desktop
           - name: tableman-macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
@@ -347,18 +393,17 @@ jobs:
         working-directory: server
         run: cargo build --release --target ${{ matrix.target }} ${{ matrix.features }}
 
-      # The file people download: tableman-windows-x64.exe, tableman-linux-x64(-server), or for
+      # The file people download: tableman-linux-x64(-server), or for
       # macOS a zipped TableMan.app (signed ad hoc, as there is no Apple developer account).
       - name: Package the program
         shell: bash
         env:
           NAME: ${{ matrix.name }}
           BUILT: server/target/${{ matrix.target }}/release
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           mkdir dist
           case "$RUNNER_OS" in
-            Windows) cp "$BUILT/tableman.exe" "dist/$NAME.exe" ;;
             Linux) cp "$BUILT/tableman" "dist/$NAME" ;;
             macOS)
               app=.cache/TableMan.app
@@ -401,15 +446,19 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: dist/*
-          retention-days: 30
+          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [checks, windows, programs]
+    needs: [version, checks, windows, programs]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      # The whole history, for the list of changes since the previous release.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
       # Only the programs: the website's github-pages artifact belongs to the same run.
       - uses: actions/download-artifact@v7
         with:
@@ -420,18 +469,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Use a version tag like v2.0.0"; exit 1; fi
           mkdir files
           # Each artifact folder holds one file, already named for download.
           cp built/*/* files/
           ls -l files
-          gh release create "$VERSION" files/* --title "TableMan $VERSION" --verify-tag \
-            --notes "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html"
+          # The notes: how to install, then the commit messages since the previous release, without
+          # screenshot updates and without the ", check" ending.
+          previous="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+          if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" > /dev/null; then range="$previous..$GITHUB_SHA"; else range="$GITHUB_SHA"; fi
+          {
+            echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html"
+            echo
+            echo "## Changes${previous:+ since $previous}"
+            echo
+            git log --no-merges --reverse --pretty='%s' "$range" | grep -Ev '^(Update screenshots|check)$' | sed -E 's/, check$//; s/^/- /' || true
+          } > notes.md
+          cat notes.md
+          gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$GITHUB_SHA" --notes-file notes.md
 
   website:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.website
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish release' || inputs.task == 'Publish website') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -474,7 +534,8 @@ jobs:
 
   # The website goes live only when every check has passed.
   deploy:
-    needs: [checks, windows, website]
+    needs: [version, checks, windows, website]
+    if: ${{ !cancelled() && needs.version.result != 'failure' && needs.checks.result == 'success' && needs.windows.result == 'success' && needs.website.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
