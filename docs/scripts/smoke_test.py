@@ -580,14 +580,27 @@ def small_business(token, manager_token, menu):
     check(paid["status"] == "paid" and next(o for o in call("GET", "/orders", token=token) if o["id"] == order["id"])["payment_method"] == "transfer", "transfer confirmed by staff")
     receipt = call("GET", f"/receipts/{paid['receipt_token']}")
     check(receipt["amount"] == amount and receipt["tip"] == 100 and receipt["method"] == "Bank transfer"
-          and receipt["tax"] == {"label": "VAT", "rate": 1900, "amount": included_tax(order["total"], 1900)}, "the receipt shows the tip and the VAT included")
+          and receipt["tax"] == {"label": "VAT", "rate": 1900, "amount": included_tax(order["total"], 1900), "added": False}, "the receipt shows the tip and the VAT included")
     after = call("GET", "/reports/day", token=manager_token)
     transfer = next((t for t in after["takings"] if t["method"] == "transfer"), None)
     check(transfer and transfer["amount"] == amount and transfer["label"] == "Bank transfer" and after["tips"] - before["tips"] == 100
           and after["tax"]["label"] == "VAT" and after["tax"]["amount"] - before["tax"]["amount"] == included_tax(order["total"], 1900), "the day's bank transfers, tips and tax")
     settings = call("PUT", "/checkout", {"bank": {}}, token=manager_token)
     check(settings["bank"] is None and "bank:epc" not in [m["id"] for m in settings["methods"]], "bank details removed")
-    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 0, "tax_label": "", "tips_enabled": False}, token=token)
+
+    # Tax added on top of menu prices, as sales tax in the United States
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 888, "tax_label": "Sales tax", "tax_added": True}, token=token)
+    check(call("GET", "/me", token=token)["tax_added"] is True, "tax added on top saved")
+    added = (soup["price"] * 888 + 5000) // 10000
+    order = call("POST", "/orders", {"items": [soup["id"], soup["id"]], "fulfillment": "takeaway"}, token=manager_token)
+    check(order["total"] == 2 * (soup["price"] + added), "the order total includes the tax added on top")
+    started = call("POST", "/terminal-payments", {"method": "cash", "order_id": order["id"]}, token=manager_token)
+    check(started["amount"] == order["total"], "the bill includes the tax")
+    paid = call("POST", f"/terminal-payments/{started['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+    receipt = call("GET", f"/receipts/{paid['receipt_token']}")
+    check(receipt["tax"] == {"label": "Sales tax", "rate": 888, "amount": 2 * added, "added": True}
+          and receipt["lines"][0]["net"] == soup["price"] and receipt["lines"][0]["price"] == soup["price"] + added, "the receipt shows menu prices and the tax added")
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 0, "tax_label": "", "tips_enabled": False, "tax_added": False}, token=token)
 
     # Kitchen tickets on a network printer, printed when the kitchen accepts an order
     printer, listener, printed = printer_listener()

@@ -54,6 +54,7 @@ function RestaurantSettings({me, reload}) {
     d.reservations_enabled = d.reservations_enabled === 'on';
     d.waitlist_enabled = d.waitlist_enabled === 'on';
     d.tips_enabled = d.tips_enabled === 'on';
+    d.tax_added = d.tax_added === 'added';
     d.tax_rate = Math.round(Number(String(d.tax_rate || '0').replace(',', '.')) * 100);
     if (listed) d.selected_providers = selected;
     run(async () => { await api('/me', send('PUT', d)); await reload(); }, 'Settings saved.');
@@ -86,10 +87,15 @@ function RestaurantSettings({me, reload}) {
     <fieldset className="payment-settings">
       <legend>Tax and tips</legend>
       <div className="form-row">
-        <label>Tax included in prices (%)<input name="tax_rate" inputMode="decimal" defaultValue={me.tax_rate ? me.tax_rate / 100 : ''} placeholder="0, or e.g. 19"/></label>
+        <label>Tax rate (%)<input name="tax_rate" inputMode="decimal" defaultValue={me.tax_rate ? me.tax_rate / 100 : ''} placeholder="0, or e.g. 19"/></label>
         <label>Name on receipts<input name="tax_label" maxLength="20" defaultValue={me.tax_label || ''} placeholder="VAT, GST, Tax"/></label>
       </div>
-      <small>Menu prices are what guests pay. Receipts and the end-of-day report show how much of that is tax. Leave it empty if you do not charge tax.</small>
+      <label>How tax is charged<select name="tax_added" defaultValue={me.tax_added ? 'added' : 'included'}>
+        <option value="included">Included in menu prices (VAT, GST)</option>
+        <option value="added">Added on top at checkout (sales tax)</option>
+      </select></label>
+      <small>Included: menu prices are what guests pay, and receipts show how much of that is tax. Added: guests see menu prices before tax,
+        and the tax is added to their order, bill and receipt. Leave the rate empty if you do not charge tax.</small>
       <label className="delivery-toggle"><input name="tips_enabled" type="checkbox" defaultChecked={me.tips_enabled}/> Offer tips on the checkout screen (5, 10 or 15 %)</label>
     </fieldset>
     <details className="provider-details">

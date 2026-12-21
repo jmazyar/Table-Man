@@ -19,6 +19,9 @@ export function ReceiptView({receipt}) {
   const {restaurant} = receipt;
   const tip = receipt.tip || 0;
   const equal = receipt.split === 'equal';
+  // Tax added on top: dishes at their menu prices, then the tax.
+  const added = Boolean(receipt.tax?.added);
+  const taxName = receipt.tax ? `${receipt.tax.label} ${percent(receipt.tax.rate)}` : '';
   return <article className="receipt" aria-label="Receipt">
     <div className="receipt-head">
       <h2>{restaurant.name}</h2>
@@ -30,18 +33,19 @@ export function ReceiptView({receipt}) {
     <table>
       <tbody>
         {receipt.lines.map(line => <tr key={`${line.name}-${line.price}`}>
-          <td>{line.count} × {line.name}</td><td>{money(line.count * line.price, receipt.currency)}</td>
+          <td>{line.count} × {line.name}</td><td>{money(line.count * (added && line.net != null ? line.net : line.price), receipt.currency)}</td>
         </tr>)}
       </tbody>
       <tfoot>
         {equal && <tr><td>Bill total</td><td>{money(receipt.bill_total, receipt.currency)}</td></tr>}
-        {tip > 0 && <>
-          <tr><td>{equal ? 'Your share' : 'Subtotal'}</td><td>{money(receipt.amount - tip, receipt.currency)}</td></tr>
-          <tr><td>Tip</td><td>{money(tip, receipt.currency)}</td></tr>
-        </>}
-        <tr><th>{equal && !tip ? 'Your share' : 'Total'}</th><th>{money(receipt.amount, receipt.currency)}</th></tr>
+        {added ? <>
+          <tr><td>{equal ? 'Your share before tax' : 'Subtotal'}</td><td>{money(receipt.amount - tip - receipt.tax.amount, receipt.currency)}</td></tr>
+          <tr><td>{taxName}</td><td>{money(receipt.tax.amount, receipt.currency)}</td></tr>
+        </> : tip > 0 && <tr><td>{equal ? 'Your share' : 'Subtotal'}</td><td>{money(receipt.amount - tip, receipt.currency)}</td></tr>}
+        {tip > 0 && <tr><td>Tip</td><td>{money(tip, receipt.currency)}</td></tr>}
+        <tr><th>{equal && !tip && !added ? 'Your share' : 'Total'}</th><th>{money(receipt.amount, receipt.currency)}</th></tr>
         <tr><td>Paid by</td><td>{receipt.method}</td></tr>
-        {receipt.tax && <tr className="receipt-tax"><td>incl. {receipt.tax.label} {percent(receipt.tax.rate)}</td><td>{money(receipt.tax.amount, receipt.currency)}</td></tr>}
+        {receipt.tax && !added && <tr className="receipt-tax"><td>incl. {taxName}</td><td>{money(receipt.tax.amount, receipt.currency)}</td></tr>}
       </tfoot>
     </table>
     <p className="receipt-thanks">Thank you!</p>

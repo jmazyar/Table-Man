@@ -19,7 +19,10 @@ Sign in and open the dashboard. The four buttons along the top (**Tables**, **Ki
 6. **More → Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
 7. **More → Settings → Email** (the owner who set TableMan up). Choose a free email account, such as Gmail or Brevo, so guests get booking emails and team members can reset their passwords. See [Email](#email).
 
-If you charge tax that is included in your prices, such as VAT or GST, enter the rate and its name under **More → Settings → Tax and tips**. Receipts and the end-of-day report then show how much of the money is tax. Prices stay what guests pay: TableMan does not add tax on top.
+If you charge tax, enter the rate and its name under **More → Settings → Tax and tips**, and choose how it is charged:
+
+- **Included in menu prices**, as VAT or GST in most countries: prices stay what guests pay, and receipts and the end-of-day report show how much of the money is tax.
+- **Added on top at checkout**, as sales tax in the United States: the menu shows prices before tax with a note, and the tax is added to each order. Receipts list the dishes at their menu prices, then the subtotal, the tax and the total.
 
 ### Who can do what
 

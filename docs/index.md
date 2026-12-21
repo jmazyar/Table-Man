@@ -46,6 +46,12 @@ There is no subscription and no cloud account. Everything is saved in a folder o
 | --- | --- |
 | ![A guest ordering from their phone](screenshots/guest-order.png) | ![A guest booking a table](screenshots/guest-booking.png) |
 
+Choose how your guest page looks: five layouts, each with any of 20 colour styles.
+
+| Menu card | Photo grid | Bold |
+| --- | --- | --- |
+| ![The guest page as a printed menu card](screenshots/guest-layout-menu.png) | ![The guest page as a photo grid](screenshots/guest-layout-gallery.png) | ![The guest page in the bold layout with dark colours](screenshots/guest-layout-bold.png) |
+
 ## What it does not do
 
-TableMan does not hold your money: payments go to your own card reader and payment provider accounts, and cash is recorded by staff. It does not send orders to delivery platforms, send text messages, or notify you while the dashboard is closed. Read [How it works](ARCHITECTURE.md) for the technical details.
+TableMan does not hold your money: payments go to your own card reader and payment provider accounts or straight to your bank account, and cash is recorded by staff. It does not send orders to delivery platforms, send text messages, or notify you while the dashboard is closed. Read [How it works](ARCHITECTURE.md) for the technical details.

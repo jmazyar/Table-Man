@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout,tax_added";
 
 const STYLES: [&str; 20] = [
     "garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose", "mint", "sky", "peach", "lavender",
@@ -44,7 +44,7 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
-    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled", "waitlist_enabled", "tips_enabled"] {
+    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled", "waitlist_enabled", "tips_enabled", "tax_added"] {
         object.insert(column.into(), json!(row.flag(column)?));
     }
     object.insert("hero_image_url".into(), json!(hero));
@@ -123,6 +123,9 @@ struct Settings {
     tax_label: Option<String>,
     #[serde(default, deserialize_with = "de::flag")]
     tips_enabled: Option<bool>,
+    /// Tax added on top of menu prices rather than included in them.
+    #[serde(default, deserialize_with = "de::flag")]
+    tax_added: Option<bool>,
     selected_providers: Option<Vec<Option<String>>>,
     address: Option<String>,
     phone: Option<String>,
@@ -238,6 +241,9 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     }
     if let Some(value) = s.tips_enabled {
         sql.push(", tips_enabled=").arg(value);
+    }
+    if let Some(value) = s.tax_added {
+        sql.push(", tax_added=").arg(value);
     }
     if let Some(rate) = s.tax_rate {
         sql.push(", tax_rate=").arg(rate);

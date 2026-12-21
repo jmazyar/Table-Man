@@ -261,20 +261,31 @@ struct Which {
 /// Adds up item snapshots ({name, price, paid}) into lines with a count and how many of them are
 /// already paid, keeping the first-seen order.
 fn lines<'a>(items: impl IntoIterator<Item = &'a Value>) -> Vec<Value> {
-    let mut lines: Vec<(String, i64, i64, i64)> = Vec::new();
+    let mut lines: Vec<(String, i64, Option<i64>, i64, i64)> = Vec::new();
     for item in items {
         let name = item["name"].as_str().unwrap_or("Item").to_string();
         let price = price(item);
+        let net = item["net"].as_i64();
         let paid = i64::from(item["paid"] == true);
-        match lines.iter_mut().find(|(n, p, _, _)| *n == name && *p == price) {
+        match lines.iter_mut().find(|(n, p, _, _, _)| *n == name && *p == price) {
             Some(line) => {
-                line.2 += 1;
-                line.3 += paid;
+                line.3 += 1;
+                line.4 += paid;
             }
-            None => lines.push((name, price, 1, paid)),
+            None => lines.push((name, price, net, 1, paid)),
         }
     }
-    lines.into_iter().map(|(name, price, count, paid)| json!({"name": name, "price": price, "count": count, "paid": paid})).collect()
+    lines
+        .into_iter()
+        .map(|(name, price, net, count, paid)| {
+            // "net" is the menu price when tax is added on top; "price" includes the tax.
+            let mut line = json!({"name": name, "price": price, "count": count, "paid": paid});
+            if let Some(net) = net {
+                line["net"] = json!(net);
+            }
+            line
+        })
+        .collect()
 }
 
 fn price(item: &Value) -> i64 {
@@ -464,7 +475,7 @@ async fn unlock(State(st): State<St>, user: AuthUser, Body(body): Body<Password>
 /// A payment's receipt: the restaurant, what was paid for and how.
 async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, ApiError> {
     let owner = payment.int("owner_id")?;
-    let restaurant = sqlx::query("SELECT name,address,phone,timezone,google_review_url,tax_label FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let restaurant = sqlx::query("SELECT name,address,phone,timezone,google_review_url,tax_label,tax_added FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
     let ids: Vec<i64> = serde_json::from_str(&payment.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
     let split: Option<Split> = payment.text_opt("split")?.and_then(|text| serde_json::from_str(&text).ok());
     let mut items: Vec<Value> = Vec::new();
@@ -502,11 +513,17 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
     let tip = payment.int("tip")?;
     let paid_for = payment.int("amount")? - tip;
     let rate = if bill_total > 0 { (taxed + bill_total / 2) / bill_total } else { 0 };
+    // Tax added on top: the dishes carry their menu price ("net"), so the tax is known exactly,
+    // except for an equal share, which carries its part of it.
+    let added = !items.is_empty() && items.iter().all(|item| item["net"].is_i64());
+    let equal = matches!(split, Some(Split::People(_))) || (split.is_none() && items.iter().map(price).sum::<i64>() != paid_for);
+    let amount = if added && !equal { items.iter().map(|item| price(item) - item["net"].as_i64().unwrap_or(0)).sum() } else { included_tax(paid_for, rate) };
     let tax = (rate > 0).then(|| {
         json!({
             "label": restaurant.text_opt("tax_label").ok().flatten().unwrap_or_else(|| "Tax".into()),
             "rate": rate,
-            "amount": included_tax(paid_for, rate),
+            "amount": amount,
+            "added": added,
         })
     });
     let zone: Tz = restaurant.text("timezone")?.parse().unwrap_or(chrono_tz::UTC);
@@ -550,6 +567,23 @@ pub(crate) fn included_tax(amount: i64, rate: i64) -> i64 {
         return 0;
     }
     (amount * rate * 2 + 10000 + rate) / (2 * (10000 + rate))
+}
+
+/// The tax added on top of a price, rounded to the cent.
+pub(crate) fn added_tax(price: i64, rate: i64) -> i64 {
+    if rate <= 0 {
+        return 0;
+    }
+    (price * rate + 5000) / 10000
+}
+
+/// The tax in an order's total: exact when tax was added on top of its dishes.
+pub(crate) fn order_tax(total: i64, items: &[Value], rate: i64) -> i64 {
+    if !items.is_empty() && items.iter().all(|item| item["net"].is_i64()) {
+        items.iter().map(|item| price(item) - item["net"].as_i64().unwrap_or(0)).sum()
+    } else {
+        included_tax(total, rate)
+    }
 }
 
 /// A rate in hundredths of a percent as people write it: 19 %, 7.5 %.
@@ -596,9 +630,13 @@ fn receipt_text(receipt: &Value, width: usize) -> Vec<String> {
         format!("{left:<space$} {right}")
     };
     let mut out = Vec::new();
+    // With tax added on top, dishes show their menu prices and the tax comes below.
+    let added = receipt["tax"]["added"] == true;
+    let tax = receipt["tax"]["amount"].as_i64().unwrap_or(0);
+    let tax_name = format!("{} {}", receipt["tax"]["label"].as_str().unwrap_or("Tax"), percent(receipt["tax"]["rate"].as_i64().unwrap_or(0)));
     for item in receipt["lines"].as_array().into_iter().flatten() {
         let count = item["count"].as_i64().unwrap_or(1);
-        let price = item["price"].as_i64().unwrap_or(0);
+        let price = if added { item["net"].as_i64() } else { None }.unwrap_or_else(|| item["price"].as_i64().unwrap_or(0));
         out.push(row(&format!("{count} x {}", item["name"].as_str().unwrap_or("")), &money(count * price)));
     }
     out.push("-".repeat(width));
@@ -608,18 +646,20 @@ fn receipt_text(receipt: &Value, width: usize) -> Vec<String> {
     if receipt["split"] == "equal" {
         out.push(row("Bill total", &money(receipt["bill_total"].as_i64().unwrap_or(0))));
     }
-    if tip > 0 {
+    if added {
+        out.push(row(if receipt["split"] == "equal" { "Your share before tax" } else { "Subtotal" }, &money(amount - tip - tax)));
+        out.push(row(&tax_name, &money(tax)));
+    } else if tip > 0 {
         out.push(row(if receipt["split"] == "equal" { "Your share" } else { "Subtotal" }, &money(amount - tip)));
     }
     if tip > 0 {
         out.push(row("Tip", &money(tip)));
     }
-    let label = if receipt["split"] == "equal" && tip == 0 { "YOUR SHARE" } else { "TOTAL" };
+    let label = if receipt["split"] == "equal" && tip == 0 && !added { "YOUR SHARE" } else { "TOTAL" };
     out.push(row(&format!("{label} {currency}"), &money(amount)));
     out.push(row("Paid by", receipt["method"].as_str().unwrap_or("")));
-    if let Some(rate) = receipt["tax"]["rate"].as_i64() {
-        let name = receipt["tax"]["label"].as_str().unwrap_or("Tax");
-        out.push(row(&format!("incl. {name} {}", percent(rate)), &money(receipt["tax"]["amount"].as_i64().unwrap_or(0))));
+    if !added && receipt["tax"]["rate"].is_i64() {
+        out.push(row(&format!("incl. {tax_name}"), &money(tax)));
     }
     out
 }
@@ -751,6 +791,23 @@ mod tests {
         assert!(lines.iter().any(|l| l.starts_with("Tip") && l.ends_with("2.80")), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("TOTAL EUR") && l.ends_with("30.80")), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("incl. VAT 19 %") && l.ends_with("4.47")), "{lines:?}");
+    }
+
+    #[test]
+    fn receipts_with_tax_added_on_top_show_menu_prices_then_the_tax() {
+        let receipt = json!({
+            "lines": [{"name": "Burger", "price": 1089, "net": 1000, "count": 2}], "amount": 2178, "tip": 0, "currency": "USD",
+            "method": "Card", "tax": {"label": "Sales tax", "rate": 888, "amount": 178, "added": true},
+        });
+        let lines = receipt_text(&receipt, 42);
+        assert!(lines.iter().any(|l| l.starts_with("2 x Burger") && l.ends_with("20.00")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Subtotal") && l.ends_with("20.00")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Sales tax 8.88 %") && l.ends_with("1.78")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("TOTAL USD") && l.ends_with("21.78")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.starts_with("incl.")), "{lines:?}");
+        assert_eq!(added_tax(1000, 888), 89);
+        assert_eq!(added_tax(999, 0), 0);
+        assert_eq!(order_tax(2178, &[json!({"price": 1089, "net": 1000}), json!({"price": 1089, "net": 1000})], 888), 178);
     }
 
     #[test]

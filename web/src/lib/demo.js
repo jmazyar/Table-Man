@@ -151,7 +151,7 @@ function profile() {
     delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled, waitlist_enabled: Boolean(r().waitlist_enabled),
     guest_layout: r().guest_layout || 'classic',
     menu_languages: languagesView(), hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false,
-    tax_rate: r().tax_rate || 0, tax_label: r().tax_label || null, tips_enabled: Boolean(r().tips_enabled),
+    tax_rate: r().tax_rate || 0, tax_label: r().tax_label || null, tips_enabled: Boolean(r().tips_enabled), tax_added: Boolean(r().tax_added),
     // Email and backup folders belong to TableMan on the owner's own computer.
     installation_owner: false};
 }
@@ -207,7 +207,9 @@ function placeOrder(body, source) {
   const items = body.items.map(id => {
     const item = db.menu.find(entry => entry.id === id && entry.available);
     if (!item) throw bad('Menu has changed, please refresh');
-    return {id, name: item.name, price: item.price};
+    // Tax added on top: the price on the order includes it, and "net" keeps the menu price (orders.rs).
+    const rate = r().tax_added && r().tax_rate > 0 ? r().tax_rate : 0;
+    return rate ? {id, name: item.name, price: item.price + Math.floor((item.price * rate + 5000) / 10000), net: item.price} : {id, name: item.name, price: item.price};
   });
   if (table !== null && (db.tables[table] || 'available') === 'available') db.tables[table] = 'occupied';
   const now = iso(Date.now());
@@ -414,6 +416,14 @@ function checkoutView() {
   return {currency: r().currency, methods, receipt_printer: null, kitchen_printer: null, tips_enabled: Boolean(r().tips_enabled), bank_scheme: scheme, bank: db.bank || null};
 }
 
+/** A receipt's tax, as checkout.rs works it out: exact when added on top, except for an equal share. */
+function taxOf(items, p, tip, rate) {
+  const added = items.length > 0 && items.every(item => item.net != null);
+  const equal = Boolean(p.split?.people) || (!p.split && items.reduce((sum, item) => sum + item.price, 0) !== p.amount - tip);
+  const amount = added && !equal ? items.reduce((sum, item) => sum + item.price - item.net, 0) : includedTax(p.amount - tip, rate);
+  return {label: r().tax_label || 'Tax', rate, amount, added};
+}
+
 /** The demo's included tax, as checkout.rs works it out. */
 const includedTax = (amount, rate) => rate > 0 ? Math.floor((amount * rate * 2 + 10000 + rate) / (2 * (10000 + rate))) : 0;
 
@@ -427,7 +437,8 @@ function lines(items) {
   const list = [];
   items.forEach(item => {
     const line = list.find(l => l.name === item.name && l.price === item.price);
-    if (line) { line.count += 1; line.paid += item.paid ? 1 : 0; } else list.push({name: item.name, price: item.price, count: 1, paid: item.paid ? 1 : 0});
+    if (line) { line.count += 1; line.paid += item.paid ? 1 : 0; }
+    else list.push({name: item.name, price: item.price, ...(item.net != null ? {net: item.net} : {}), count: 1, paid: item.paid ? 1 : 0});
   });
   return list;
 }
@@ -510,7 +521,7 @@ const routes = [
     Object.assign(r(), {name, tables_count: tables});
     if (body.google_review_url !== undefined) r().google_review_url = review;
     if (body.country_code !== undefined) r().country_code = body.country_code || null;
-    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled', 'waitlist_enabled', 'tips_enabled']) if (body[key] !== undefined) r()[key] = body[key];
+    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled', 'waitlist_enabled', 'tips_enabled', 'tax_added']) if (body[key] !== undefined) r()[key] = body[key];
     if (body.tax_rate !== undefined) {
       const rate = int(body.tax_rate);
       if (!(rate >= 0 && rate <= 5000)) throw bad('Enter a tax rate from 0 to 50 %.');
@@ -616,7 +627,7 @@ const routes = [
     return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null},
       table_number: p.table_number, order_id: p.order_id, lines: lines(items),
       split: p.split?.people || (!p.split && sum !== p.amount - tip) ? 'equal' : p.split?.items ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
-      amount: p.amount, tip, tax: rate ? {label: r().tax_label || 'Tax', rate, amount: includedTax(p.amount - tip, rate)} : null, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
+      amount: p.amount, tip, tax: rate ? taxOf(items, p, tip, rate) : null, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
       paid_at: iso(paidAt), local_time: new Date(paidAt).toLocaleString()};
   }],
   ['GET', /^\/backup$/, () => ({tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db})],

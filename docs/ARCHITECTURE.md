@@ -60,6 +60,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
 | `migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
 | `migration-8.sql` | The guest page layout. |
+| `migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -89,7 +90,8 @@ Unit tests sit next to the code they test (`cargo test`). The API checks in `doc
 | --- | --- |
 | `App.jsx`, `main.jsx` | Entry point and routing between the landing page, sign-in, password reset, dashboard, kitchen screen and guest page. |
 | `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), guest page presets and dashboard sound alerts. |
-| `style.css` | All styles, in sections: tokens and base elements, layout, landing and sign-in, dashboard, guest page, guest themes, responsive rules. |
+| `style.css` | All styles, in sections: tokens and base elements, layout, landing and sign-in, dashboard, guest page, guest themes and layouts, responsive rules. |
+| `fonts/` | DM Sans and Instrument Serif (WOFF2, Latin and Latin Extended), built into the program so pages need no internet and load nothing from other sites. Their SIL Open Font License is in `web/public/fonts` and served with the app. |
 | `components/` | Header, table QR card with printing, and the camera QR scanner. |
 | `pages/` | Landing, sign-in and registration with "forgot password", and the reset-password page. |
 | `dashboard/` | One file per dashboard tab. `live.jsx` polls active orders and requests every 10 seconds and shares them with the tabs, badges and alerts. `Dashboard.jsx` shows the tabs that the signed-in role may use. |
@@ -225,7 +227,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-8.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-9.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 

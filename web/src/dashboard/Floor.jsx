@@ -103,7 +103,7 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
           {countItems(cart).map(({id, count}) => <div key={id}><span>{count} × {menu.find(entry => entry.id === id)?.name || 'Unavailable item'}</span>
             <button className="text" disabled={busy} onClick={() => remove(id)}>Remove one</button></div>)}
           <label>Kitchen note<input value={note} maxLength="300" onChange={e => setNote(e.target.value)} placeholder="e.g. no onions, allergy"/></label>
-          <strong>Total {money(total, restaurant.currency)}</strong>
+          <strong>Total {money(total, restaurant.currency)}{restaurant.tax_added && restaurant.tax_rate > 0 ? ` + ${restaurant.tax_label || 'tax'}` : ''}</strong>
         </div>}
         <button disabled={busy || !cart.length} onClick={placeOrder}>{busy ? 'Saving…' : 'Send order to kitchen'}</button>
       </div>

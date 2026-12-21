@@ -66,7 +66,7 @@ def upload_photo(page, item, data):
 
 def watch(page, label):
     page.on("pageerror", lambda e: errors.append(f"[{label}] pageerror: {e}"))
-    page.on("console", lambda m: m.type == "error" and "fonts.g" not in m.text and errors.append(f"[{label}] console: {m.text}"))
+    page.on("console", lambda m: m.type == "error" and errors.append(f"[{label}] console: {m.text}"))
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

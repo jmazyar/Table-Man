@@ -187,7 +187,7 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
     .bind(r.end)
     .fetch_all(&mut *c)
     .await?;
-    let mut out = String::from("order_id,created_at,type,table,status,payment_status,payment_method,currency,total,tax_rate,tax_included,items,note\r\n");
+    let mut out = String::from("order_id,created_at,type,table,status,payment_status,payment_method,currency,total,tax_rate,tax,items,note\r\n");
     for row in &rows {
         let created = datetime(row.int("created_at")?).with_timezone(&r.zone).format("%Y-%m-%dT%H:%M:%S").to_string();
         let lines: Vec<Value> = serde_json::from_str(&row.text("items")?).unwrap_or_default();
@@ -203,7 +203,7 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
             cell(Some(row.text("currency")?)),
             cell(Some(format!("{:.2}", row.int("total")? as f64 / 100.0))),
             cell(Some(format!("{:.2}", row.int("tax_rate")? as f64 / 100.0))),
-            cell(Some(format!("{:.2}", crate::checkout::included_tax(row.int("total")?, row.int("tax_rate")?) as f64 / 100.0))),
+            cell(Some(format!("{:.2}", crate::checkout::order_tax(row.int("total")?, &serde_json::from_str::<Vec<Value>>(&row.text("items")?).unwrap_or_default(), row.int("tax_rate")?) as f64 / 100.0))),
             cell((!names.is_empty()).then(|| names.join("; "))),
             cell(row.text_opt("note")?),
         ];
@@ -276,7 +276,7 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     // Orders paid off on the day, less what part payments of a split bill paid before.
     // The tax included in what was taken, and the tips on top.
     let mut tax = 0;
-    let paid = sqlx::query("SELECT total,paid_part,payment_method,tax_rate FROM orders WHERE owner_id=$1 AND payment_status='paid' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
+    let paid = sqlx::query("SELECT total,paid_part,payment_method,tax_rate,items FROM orders WHERE owner_id=$1 AND payment_status='paid' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
         .bind(owner)
         .bind(start)
         .bind(end)
@@ -286,7 +286,12 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     for row in &paid {
         let amount = row.int("total")? - row.int("paid_part")?;
         if amount > 0 {
-            tax += crate::checkout::included_tax(amount, row.int("tax_rate")?);
+            // A whole order counts its exact tax; what is left after part payments, its share.
+            tax += if row.int("paid_part")? == 0 {
+                crate::checkout::order_tax(amount, &serde_json::from_str::<Vec<Value>>(&row.text("items")?).unwrap_or_default(), row.int("tax_rate")?)
+            } else {
+                crate::checkout::included_tax(amount, row.int("tax_rate")?)
+            };
             let entry = takings.entry(taking(row.text_opt("payment_method")?.as_deref())).or_default();
             entry.0 += amount;
             entry.1 += 1;

@@ -115,6 +115,10 @@ function OrderView({slug, restaurant, table, lang}) {
   }, [query, restaurant.menu, t]);
   const categories = [...new Set(visible.map(item => item.category?.trim() || 'Other'))];
   const total = cart.reduce((sum, id) => sum + (restaurant.menu.find(i => i.id === id)?.price || 0), 0);
+  // Tax added on top of menu prices, per dish and rounded as the server does (orders.rs).
+  const addedRate = restaurant.tax_added && restaurant.tax_rate > 0 ? restaurant.tax_rate : 0;
+  const tax = addedRate ? cart.reduce((sum, id) => sum + Math.floor(((restaurant.menu.find(i => i.id === id)?.price || 0) * addedRate + 5000) / 10000), 0) : 0;
+  const taxName = `${restaurant.tax_label || 'Tax'} ${(addedRate / 100).toLocaleString(undefined, {maximumFractionDigits: 2})} %`;
   const add = id => setCart(previous => previous.length >= 100 ? previous : [...previous, id]);
   const removeOne = id => setCart(previous => { const next = [...previous]; next.splice(next.indexOf(id), 1); return next; });
 
@@ -167,7 +171,8 @@ function OrderView({slug, restaurant, table, lang}) {
       </div>
     </section>}
     <div className="guest-menu-head" id="guest-menu">
-      <div><p className="eyebrow">MADE FOR SHARING</p><h2>Take a look at the menu.</h2></div>
+      <div><p className="eyebrow">MADE FOR SHARING</p><h2>Take a look at the menu.</h2>
+        {addedRate > 0 && <p className="menu-tax-note">Prices are before {taxName}, which is added to your order.</p>}</div>
       <span className="table-pill">{typeLabel}</span>
     </div>
     {restaurant.menu.length > 6 && <div className="menu-tools">
@@ -223,7 +228,8 @@ function OrderView({slug, restaurant, table, lang}) {
     {ordering && <div className={`card checkout${cart.length ? ' has-items' : ''}`}>
       <div className="checkout-summary">
         <strong>Your order</strong>
-        <p>{cart.length} {cart.length === 1 ? 'item' : 'items'} · {money(total, currency)}</p>
+        <p>{cart.length} {cart.length === 1 ? 'item' : 'items'} · {money(total + tax, currency)}</p>
+        {tax > 0 && <p>{money(total, currency)} + {taxName} {money(tax, currency)}</p>}
         <p role="status">{message}</p>
       </div>
       {cart.length > 0 && <div className="cart-items">

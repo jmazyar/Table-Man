@@ -40,7 +40,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff. The bookings also appear in Google Calendar, Apple Calendar or Outlook through a private calendar address.
 - Menu editing with photos, ordering and availability, and a printable paper menu in any of the menu's languages.
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
-- Tax included in prices (VAT, GST) on receipts, the CSV export and the day report.
+- Tax included in prices (VAT, GST) or added on top (sales tax), on orders, receipts, the CSV export and the day report.
 - End of day: takings by cash, card, bank transfer and app payments, tips, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
 - Guest page designs: five layouts (classic cards, printed menu card, photo grid, bold street food, minimal), each with 20 colour styles (four of them dark) with their own background patterns, and a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset. Email through a free Gmail, Brevo, Zoho or iCloud account, set up in the app with a test email.

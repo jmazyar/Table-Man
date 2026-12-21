@@ -61,7 +61,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
 
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
-    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled,tax_rate FROM owners WHERE id=$1")
+    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled,tax_rate,tax_added FROM owners WHERE id=$1")
         .bind(restaurant_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -111,10 +111,22 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     }
     let mut items = Vec::new();
     let mut total: i64 = 0;
+    // With tax added on top, each dish's price on the order includes its tax, and "net" keeps the
+    // menu price: bills, splitting by dish and payments then work the same in both ways.
+    let added = restaurant.flag("tax_added")?.then_some(restaurant.int("tax_rate")?).filter(|rate| *rate > 0);
     for id in ids {
         let (name, price) = available.get(&id).ok_or_else(|| bad("Menu has changed, please refresh"))?;
-        items.push(json!({"id": id, "name": name, "price": price}));
-        total += price;
+        match added {
+            Some(rate) => {
+                let gross = price + crate::checkout::added_tax(*price, rate);
+                items.push(json!({"id": id, "name": name, "price": gross, "net": price}));
+                total += gross;
+            }
+            None => {
+                items.push(json!({"id": id, "name": name, "price": price}));
+                total += price;
+            }
+        }
     }
     if total > i64::from(i32::MAX) {
         return Err(bad("Order total is too large"));
