@@ -344,9 +344,9 @@ body:has(.guest) header { background: transparent; }
 .guest p, .guest small { color: var(--guest-muted); }
 .guest .eyebrow { color: var(--guest-accent); }
 .guest label { color: var(--guest-ink); }
-.guest input, .guest textarea, .guest select { border-color: var(--guest-border); color: var(--guest-ink); accent-color: var(--guest-accent); }
+.guest input, .guest textarea, .guest select { border-color: var(--guest-border); background: var(--guest-card); color: var(--guest-ink); accent-color: var(--guest-accent); }
 .guest .card, .guest .menu-item, .guest .scanner-panel { background: var(--guest-card); border-color: var(--guest-border); }
-.guest button:not(.secondary):not(.text):not(.add-button):not(.icon-button), .guest .button-link { background: var(--guest-accent); color: #fff; }
+.guest button:not(.secondary):not(.text):not(.add-button):not(.icon-button), .guest .button-link { background: var(--guest-accent); color: var(--guest-on-accent, #fff); }
 .guest button.secondary, .guest .guest-actions .button-link:nth-child(2), .guest .guest-actions .review-link,
 .guest .add-button, .guest .icon-button, .guest .table-pill { background: var(--guest-soft); color: var(--guest-accent); }
 .guest button.text { color: var(--guest-accent); }
@@ -365,7 +365,7 @@ body:has(.guest) header { background: transparent; }
 /* Tabs and actions */
 .guest-tabs { display: flex; gap: 8px; margin: 22px 0 0; padding: 6px; border: 1px solid var(--guest-border); border-radius: 14px; background: var(--guest-card); }
 .guest-tabs a { flex: 1; display: flex; justify-content: center; align-items: center; min-height: 52px; padding: 12px; border-radius: 10px; color: var(--guest-ink); text-decoration: none; font-size: .9rem; font-weight: 700; }
-.guest-tabs a[aria-current="page"] { background: var(--guest-accent); color: #fff; }
+.guest-tabs a[aria-current="page"] { background: var(--guest-accent); color: var(--guest-on-accent, #fff); }
 .guest-actions { margin-top: 22px; }
 .guest-quick-actions { margin-top: 12px; }
 .fulfillment-options { max-width: 600px; }
@@ -423,7 +423,7 @@ body:has(.guest) header { background: transparent; }
 .slots legend { margin-bottom: 8px; font-size: .875rem; font-weight: 700; }
 .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 .slot-grid button { min-height: 44px; padding: 8px; }
-.guest .slot-grid button[aria-pressed="true"] { background: var(--guest-accent); color: #fff; }
+.guest .slot-grid button[aria-pressed="true"] { background: var(--guest-accent); color: var(--guest-on-accent, #fff); }
 .opening-hours { max-width: 600px; margin-bottom: 16px; padding: 16px 22px; }
 .opening-hours summary { cursor: pointer; font-weight: 700; }
 .opening-hours dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 14px 0 8px; font-size: .9rem; }
@@ -445,6 +445,15 @@ body:has(.guest) header { background: transparent; }
 .theme-saffron    { --guest-bg:#fcf5e7; --guest-ink:#483619; --guest-muted:#756443; --guest-accent:#805314; --guest-soft:#f3e6c5; --guest-card:#fffdf8; --guest-border:#ebdfc2; }
 .theme-plum       { --guest-bg:#f5f0f8; --guest-ink:#3d2d45; --guest-muted:#6e5b75; --guest-accent:#563b65; --guest-soft:#e9dfef; --guest-card:#fefbff; --guest-border:#e0d4e7; }
 .theme-slate      { --guest-bg:#f1f4f6; --guest-ink:#273640; --guest-muted:#5b6c77; --guest-accent:#3e4c5a; --guest-soft:#dfe7eb; --guest-card:#fff;    --guest-border:#d6e0e5; }
+.theme-mint       { --guest-bg:#eef8f3; --guest-ink:#1d3d33; --guest-muted:#4f6d62; --guest-accent:#1f6b55; --guest-soft:#d6eee3; --guest-card:#fff;    --guest-border:#cfe6dc; }
+.theme-sky        { --guest-bg:#eef5fb; --guest-ink:#1b3550; --guest-muted:#50667c; --guest-accent:#2a5f93; --guest-soft:#d9e8f6; --guest-card:#fff;    --guest-border:#d0e0ef; }
+.theme-peach      { --guest-bg:#fdf3ee; --guest-ink:#4a2c22; --guest-muted:#7a5e52; --guest-accent:#a4502f; --guest-soft:#f8e0d3; --guest-card:#fffaf7; --guest-border:#f0d8cb; }
+.theme-lavender   { --guest-bg:#f4f2fb; --guest-ink:#2f2a4a; --guest-muted:#635d80; --guest-accent:#5a4b9a; --guest-soft:#e4e0f5; --guest-card:#fff;    --guest-border:#dcd7ee; }
+/* Dark styles: light accents, with dark text on them */
+.theme-charcoal   { --guest-bg:#1c1f22; --guest-ink:#eef0f1; --guest-muted:#a9b0b6; --guest-accent:#f0b34a; --guest-on-accent:#1c1f22; --guest-soft:#2f3439; --guest-card:#24282c; --guest-border:#3a4046; color-scheme: dark; }
+.theme-espresso   { --guest-bg:#211814; --guest-ink:#f4ebe4; --guest-muted:#c2ada0; --guest-accent:#e0a878; --guest-on-accent:#211814; --guest-soft:#3a2b23; --guest-card:#2a1f1a; --guest-border:#4a382e; color-scheme: dark; }
+.theme-night      { --guest-bg:#121a2b; --guest-ink:#e9eefa; --guest-muted:#a3b0cc; --guest-accent:#8fb4ff; --guest-on-accent:#121a2b; --guest-soft:#22304c; --guest-card:#18223a; --guest-border:#2e3d5c; color-scheme: dark; }
+.theme-forest     { --guest-bg:#14211b; --guest-ink:#e8f2ec; --guest-muted:#a2bcae; --guest-accent:#7fd1a2; --guest-on-accent:#14211b; --guest-soft:#22382d; --guest-card:#1a2a22; --guest-border:#2e4a3c; color-scheme: dark; }
 .theme-rose       { --guest-bg:#fbf1ef; --guest-ink:#482d2c; --guest-muted:#765e5b; --guest-accent:#874f50; --guest-soft:#f1dfdb; --guest-card:#fffaf9; --guest-border:#ead5d1; }
 
 .hero-style-garden     { background-image: radial-gradient(circle at 87% 20%, #ffffff20 0 14%, transparent 14.3%), linear-gradient(125deg, transparent 45%, #00000030); }
@@ -458,6 +467,14 @@ body:has(.guest) header { background: transparent; }
 .hero-style-saffron    { background-image: repeating-linear-gradient(45deg, transparent 0 22px, #ffffff0e 23px 25px), linear-gradient(110deg, transparent, #00000030); }
 .hero-style-plum       { background-image: radial-gradient(circle at 85% 40%, transparent 0 65px, #ffffff20 66px 68px, transparent 69px 105px, #ffffff18 106px 108px, transparent 109px), linear-gradient(110deg, transparent, #00000030); }
 .hero-style-slate      { background-image: repeating-linear-gradient(90deg, transparent 0 44px, #ffffff12 45px 46px), linear-gradient(110deg, transparent, #00000030); }
+.hero-style-mint       { background-image: repeating-conic-gradient(#ffffff12 0 25%, transparent 0 50%), linear-gradient(110deg, transparent, #00000030); background-size: 36px 36px, cover; }
+.hero-style-sky        { background-image: radial-gradient(circle at 50% 0, transparent 0 13px, #ffffff1c 14px 16px, transparent 17px), linear-gradient(110deg, transparent, #00000030); background-size: 40px 20px, cover; }
+.hero-style-peach      { background-image: radial-gradient(circle at 0 0, #ffffff1a 0 22px, transparent 23px), radial-gradient(circle at 100% 100%, #ffffff12 0 22px, transparent 23px), linear-gradient(110deg, transparent, #00000030); background-size: 44px 44px, 44px 44px, cover; }
+.hero-style-lavender   { background-image: repeating-linear-gradient(45deg, #ffffff0e 0 10px, transparent 10px 30px), repeating-linear-gradient(-45deg, #ffffff0e 0 10px, transparent 10px 30px), linear-gradient(110deg, transparent, #00000030); }
+.hero-style-charcoal   { background-image: linear-gradient(#f0b34a14 1px, transparent 1px), linear-gradient(90deg, #f0b34a14 1px, transparent 1px), radial-gradient(circle at 85% 30%, #f0b34a30 0 18%, transparent 18.5%); background-size: 28px 28px, 28px 28px, cover; }
+.hero-style-espresso   { background-image: radial-gradient(#e0a8782a 2px, transparent 2.5px), radial-gradient(ellipse at 90% 100%, #e0a87826 0 35%, transparent 35.5%); background-size: 22px 22px, cover; }
+.hero-style-night      { background-image: radial-gradient(#ffffff90 1px, transparent 1.5px), radial-gradient(#ffffff50 1.5px, transparent 2px), radial-gradient(circle at 86% 26%, #fff3c4 0 22px, transparent 23px); background-size: 53px 47px, 97px 89px, cover; background-position: 0 0, 30px 20px, 0 0; }
+.hero-style-forest     { background-image: repeating-linear-gradient(60deg, #7fd1a214 0 2px, transparent 2px 18px), repeating-linear-gradient(-60deg, #7fd1a214 0 2px, transparent 2px 18px), linear-gradient(110deg, transparent, #00000040); }
 .hero-style-rose       { background-image: radial-gradient(ellipse at 95% 100%, #ffffff25 0 35%, transparent 35.5%), linear-gradient(110deg, transparent, #00000030); }
 
 /* Quiet repeating patterns behind the guest page and its preview swatch. */
@@ -472,6 +489,14 @@ body:has(.guest.theme-olive), .preset-example.theme-olive { background: radial-g
 body:has(.guest.theme-saffron), .preset-example.theme-saffron { background: repeating-linear-gradient(45deg, #c49a4218 0 1px, transparent 1px 24px), #fcf5e7; }
 body:has(.guest.theme-plum), .preset-example.theme-plum { background: radial-gradient(#a87fbb25 2px, transparent 2.5px) 0 0 / 34px 34px, #f5f0f8; }
 body:has(.guest.theme-slate), .preset-example.theme-slate { background: linear-gradient(#8aa4b315 1px, transparent 1px) 0 0 / 36px 36px, #f1f4f6; }
+body:has(.guest.theme-mint), .preset-example.theme-mint { background: repeating-conic-gradient(#5aa58a12 0 25%, transparent 0 50%) 0 0 / 32px 32px, #eef8f3; }
+body:has(.guest.theme-sky), .preset-example.theme-sky { background: radial-gradient(circle at 50% 0, transparent 0 13px, #6f9cc71c 14px 16px, transparent 17px) 0 0 / 40px 20px, #eef5fb; }
+body:has(.guest.theme-peach), .preset-example.theme-peach { background: radial-gradient(circle at 0 0, #e0957218 0 20px, transparent 21px) 0 0 / 40px 40px, #fdf3ee; }
+body:has(.guest.theme-lavender), .preset-example.theme-lavender { background: repeating-linear-gradient(45deg, #8a7cc412 0 8px, transparent 8px 28px), repeating-linear-gradient(-45deg, #8a7cc412 0 8px, transparent 8px 28px), #f4f2fb; }
+body:has(.guest.theme-charcoal), .preset-example.theme-charcoal { background: linear-gradient(#f0b34a0c 1px, transparent 1px) 0 0 / 32px 32px, linear-gradient(90deg, #f0b34a0c 1px, transparent 1px) 0 0 / 32px 32px, #1c1f22; }
+body:has(.guest.theme-espresso), .preset-example.theme-espresso { background: radial-gradient(#e0a8781c 1.5px, transparent 2px) 0 0 / 26px 26px, #211814; }
+body:has(.guest.theme-night), .preset-example.theme-night { background: radial-gradient(#ffffff40 1px, transparent 1.5px) 0 0 / 61px 53px, radial-gradient(#ffffff26 1px, transparent 1.5px) 25px 30px / 89px 97px, #121a2b; }
+body:has(.guest.theme-forest), .preset-example.theme-forest { background: repeating-linear-gradient(60deg, #7fd1a20c 0 2px, transparent 2px 22px), #14211b; }
 body:has(.guest.theme-rose), .preset-example.theme-rose { background: repeating-linear-gradient(135deg, #c4898615 0 2px, transparent 2px 34px), #fbf1ef; }
 
 /* ==========================================================================
@@ -806,7 +831,7 @@ dialog.ask input { width: 100%; margin-bottom: 16px; }
 .guest.layout-bold .menu-item { border: 3px solid var(--guest-ink); border-radius: 4px; box-shadow: 5px 5px 0 var(--guest-ink); }
 .layout-bold .menu-item-copy > h3 { font-size: 1.15rem; }
 .layout-bold .menu-item-copy > p { font-family: 'DM Sans', Arial, sans-serif; }
-.layout-bold .menu-item-copy > strong { display: inline-block; padding: 4px 10px; background: var(--guest-accent); color: #fff; font-size: 1.1rem; transform: rotate(-2deg); }
+.layout-bold .menu-item-copy > strong { display: inline-block; padding: 4px 10px; background: var(--guest-accent); color: var(--guest-on-accent, #fff); font-size: 1.1rem; transform: rotate(-2deg); }
 .layout-bold .guest-menu-photo { border: 3px solid var(--guest-ink); border-radius: 4px; }
 .layout-bold .add-button { border: 3px solid var(--guest-ink); border-radius: 4px; }
 .guest.layout-bold button, .guest.layout-bold .button-link { border-radius: 4px; text-transform: uppercase; }

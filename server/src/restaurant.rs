@@ -27,7 +27,10 @@ use crate::{
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
     accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout";
 
-const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
+const STYLES: [&str; 20] = [
+    "garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose", "mint", "sky", "peach", "lavender",
+    "charcoal", "espresso", "night", "forest",
+];
 /// Guest page layouts, each with any colour style: cards, a printed menu card, a photo grid, bold street food and minimal.
 const LAYOUTS: [&str; 5] = ["classic", "menu", "gallery", "bold", "minimal"];
 

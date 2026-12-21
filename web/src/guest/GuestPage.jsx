@@ -59,6 +59,8 @@ export default function GuestPage({slug, initialTable, reservationToken, waitTok
     <div className={`guest-hero hero-style-${style}`} style={plain ? undefined : {
       backgroundColor: presetFor(style).color,
       backgroundImage: restaurant.hero_image_url ? `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")` : undefined,
+      // A photo replaces the style's pattern, so the pattern's tile size must not apply to it.
+      ...(restaurant.hero_image_url ? {backgroundSize: 'cover', backgroundPosition: 'center'} : {}),
     }}>
       <div><p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p>
         {(restaurant.address || restaurant.phone) && <p className="guest-contact">

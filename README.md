@@ -42,7 +42,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
 - Tax included in prices (VAT, GST) on receipts, the CSV export and the day report.
 - End of day: takings by cash, card, bank transfer and app payments, tips, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
-- Guest page designs: five layouts (classic cards, printed menu card, photo grid, bold street food, minimal), each with 12 colour styles and a title photo, shareable links and printable table QR codes.
+- Guest page designs: five layouts (classic cards, printed menu card, photo grid, bold street food, minimal), each with 20 colour styles (four of them dark) with their own background patterns, and a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset. Email through a free Gmail, Brevo, Zoho or iCloud account, set up in the app with a test email.
 - Backup and restore of the whole restaurant as one file, daily copies that can also go to a Google Drive, OneDrive or Dropbox folder, and a list of connected tablets and phones to check that each device reaches TableMan.
 
@@ -66,6 +66,15 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 </p>
 <sub>Guest page on a phone: live order status and table requests (left), booking from available times (right).</sub>
 
+<p>
+  <img src="docs/screenshots/guest-layout-menu.png" alt="Guest page in the Menu card layout with the Bistro colours" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-layout-gallery.png" alt="Guest page in the Photo grid layout with the Peach colours" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-layout-bold.png" alt="Guest page in the Bold layout with the dark Charcoal colours" width="200">
+</p>
+<sub>Guest page designs: Menu card, Photo grid and Bold layouts, each with any of 20 colour styles.</sub>
+
 <details>
 <summary>More screenshots</summary>
 
@@ -86,12 +95,22 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
     <td><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
     <td><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
+    <td><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/design.png" alt="Guest page design: layouts and colour styles"><br><sub>Choosing the guest page layout and colours</sub></td>
+    <td><img src="docs/screenshots/settings.png" alt="Settings with tax and tips, the bookings calendar and email"><br><sub>Settings: tax and tips, bookings calendar, email</sub></td>
+  </tr>
 </table>
 
 <p>
-  <img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone" width="260">
+  <img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-layout-minimal.png" alt="Guest page in the Minimal layout with the Sky colours" width="200">
 </p>
-<sub>A walk-in's place on the waitlist, on their phone.</sub>
+<sub>A walk-in's place on the waitlist (left), and the Minimal layout (right).</sub>
 
 </details>
 

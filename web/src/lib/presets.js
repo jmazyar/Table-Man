@@ -11,6 +11,14 @@ export const guestPresets = [
   {id: 'plum', name: 'Plum', description: 'Bold and elegant', color: '#563b65'},
   {id: 'slate', name: 'Slate', description: 'Clean and contemporary', color: '#3e4c5a'},
   {id: 'rose', name: 'Rose', description: 'Soft and inviting', color: '#874f50'},
+  {id: 'mint', name: 'Mint', description: 'Crisp and fresh, with checks', color: '#2f6f5c'},
+  {id: 'sky', name: 'Sky', description: 'Light and open, with waves', color: '#2f6496'},
+  {id: 'peach', name: 'Peach', description: 'Sunny and friendly, with scallops', color: '#a65838'},
+  {id: 'lavender', name: 'Lavender', description: 'Gentle and calm, with plaid', color: '#5d4f99'},
+  {id: 'charcoal', name: 'Charcoal', description: 'Dark, with amber', color: '#2a2e33', dark: true},
+  {id: 'espresso', name: 'Espresso', description: 'Dark and cosy', color: '#3a2a22', dark: true},
+  {id: 'night', name: 'Night', description: 'Dark blue and starry', color: '#1c2a48', dark: true},
+  {id: 'forest', name: 'Forest', description: 'Dark green and lush', color: '#1f3a2c', dark: true},
 ];
 
 export const presetFor = id => guestPresets.find(preset => preset.id === id) || guestPresets[0];

@@ -156,6 +156,9 @@ jobs:
           cp $S/menu.png $D/menu.png
           cp $S/kitchen-screen.png $D/kitchen-screen.png
           cp $S/tab-manage.png $D/more.png
+          for f in guest-layout-menu guest-layout-gallery guest-layout-bold guest-layout-minimal design checkout-tip checkout-bank settings; do
+            cp $S/$f.png $D/$f.png
+          done
           git add $D
           if git diff --cached --quiet; then echo "Screenshots unchanged."; exit 0; fi
           # Committed in the name of whoever started the run, so the history has no bot author.

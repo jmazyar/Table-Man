@@ -4,13 +4,65 @@ Usage: python docs/scripts/ui_test.py <base_url>     (screenshots go to $SCREENS
 
 Like the smoke test, it creates data, so do not point it at a restaurant in use.
 """
-import os, re, sys, uuid
+import base64, os, random, re, struct, sys, uuid, zlib
 from playwright.sync_api import sync_playwright, expect
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080").rstrip("/")
 OUT = os.environ.get("SCREENSHOTS", ".cache/ui-screenshots")
 os.makedirs(OUT, exist_ok=True)
 errors = []
+
+def api(page, method, path, body=None):
+    """Calls the API as the signed-in owner of the page."""
+    return page.evaluate("""async ([method, path, body]) => {
+      const r = await fetch('/api' + path, {method, headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('tablelane_token')},
+        body: body === null ? undefined : JSON.stringify(body)});
+      const text = await r.text();
+      if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text}`);
+      return text ? JSON.parse(text) : null;
+    }""", [method, path, body])
+
+def dish_png(cloth, food, garnish, seed):
+    """A simple drawn dish on a plate, as a PNG, for the menu photos in the screenshots."""
+    width, height, cx, cy = 480, 360, 240, 180
+    rnd = random.Random(seed)
+    dots = [(rnd.uniform(-75, 75), rnd.uniform(-75, 75), rnd.uniform(5, 12), rnd.choice(garnish)) for _ in range(30)]
+    dots = [d for d in dots if d[0] ** 2 + d[1] ** 2 < 82 ** 2]
+    light = tuple(min(255, v + 12) for v in cloth)
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            dx, dy = x - cx, y - cy
+            r = (dx * dx + dy * dy) ** .5
+            c = light if (x // 30 + y // 30) % 2 else cloth
+            if ((dx - 12) ** 2 + (dy - 16) ** 2) ** .5 < 156:
+                c = tuple(int(v * .7) for v in c)
+            if r < 150:
+                shade = 1 - max(0, r - 112) / 38 * .14
+                c = tuple(int(v * shade) for v in (248, 246, 240))
+            if r < 106:
+                c = tuple(int(v * (1 - r / 106 * .18)) for v in food)
+                for ox, oy, size, colour in dots:
+                    if (dx - ox) ** 2 + (dy - oy) ** 2 < size * size:
+                        c = colour
+                if (dx + 38) ** 2 + (dy + 40) ** 2 < 18 ** 2:
+                    c = tuple(min(255, v + 30) for v in c)
+            row += bytes(c)
+        rows.append(bytes(row))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b""))
+
+def upload_photo(page, item, data):
+    page.evaluate("""async ([id, b64]) => {
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const body = new FormData();
+      body.append('photo', new Blob([bytes], {type: 'image/png'}), 'dish.png');
+      const r = await fetch(`/api/menu/${id}/photo`, {method: 'PUT', headers: {Authorization: 'Bearer ' + localStorage.getItem('tablelane_token')}, body});
+      if (!r.ok) throw new Error(`photo ${id}: ${r.status} ${await r.text()}`);
+    }""", [item, base64.b64encode(data).decode()])
 
 def watch(page, label):
     page.on("pageerror", lambda e: errors.append(f"[{label}] pageerror: {e}"))
@@ -191,6 +243,28 @@ with sync_playwright() as p:
     co.get_by_role("button", name="Leave").click()
     expect(co.get_by_role("heading", name="Garden Table")).to_be_visible()
 
+    # A second bill with a tip, paid with a bank transfer code (SEPA GiroCode) that staff confirm
+    api(page, "PUT", "/me", {"name": "Garden Table", "tables_count": 6, "tips_enabled": True})
+    api(page, "PUT", "/checkout", {"bank": {"name": "Garden Table", "iban": "DE89 3704 0044 0532 0130 00"}})
+    dishes = {item["name"]: item for item in api(page, "GET", "/menu")}
+    api(page, "POST", "/orders", {"table_number": 2, "items": [dishes["Risotto"]["id"], dishes["Tiramisu"]["id"]]})
+    co = ctx.new_page(); watch(co, "checkout-bank")
+    co.goto(f"{BASE}/?checkout=1")
+    co.get_by_role("button", name=re.compile("^Table 2")).click()
+    co.get_by_role("button", name=re.compile("^Pay ")).click()
+    expect(co.get_by_role("heading", name="Would you like to add a tip?")).to_be_visible()
+    co.screenshot(path=f"{OUT}/checkout-tip.png")
+    co.get_by_role("button", name=re.compile("^10 %")).click()
+    co.get_by_role("button", name=re.compile("^Bank transfer")).click()
+    expect(co.get_by_role("button", name="Staff: payment received")).to_be_visible()
+    co.wait_for_timeout(500)
+    co.screenshot(path=f"{OUT}/checkout-bank.png")
+    co.get_by_role("button", name="Staff: payment received").click()
+    co.get_by_label("Password").fill("ui-password-1")
+    co.get_by_role("button", name="Confirm").click()
+    expect(co.get_by_role("heading", name="Paid. Thank you!")).to_be_visible()
+    co.close()
+
     # End of day: table 3's bill was paid in cash, so 33.50 is expected in the drawer
     page.goto(f"{BASE}/?owner=1#day"); page.reload()
     expect(page.get_by_role("heading", name="End of day")).to_be_visible()
@@ -203,6 +277,41 @@ with sync_playwright() as p:
     # The tab bar sticks to the top of the window; scrolled down, it would sit mid-picture
     page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/end-of-day.png", full_page=True)
+
+    # Guest page designs: more dishes with descriptions and photos, then each layout on a phone
+    descriptions = {"Tomato soup": "Slow-roasted tomatoes, basil and a swirl of cream.", "Risotto": "Carnaroli rice, wild mushrooms, parmesan and thyme.",
+                    "Tiramisu": "Mascarpone, espresso-soaked sponge and cocoa."}
+    for name, description in descriptions.items():
+        item = dishes[name]
+        api(page, "PUT", f"/menu/{item['id']}", {"name": name, "description": description, "price": item["price"], "category": item["category"], "allergens": item.get("allergens")})
+    for name, category, price, description in [("Bruschetta", "Starters", 650, "Grilled sourdough, cherry tomatoes and garlic."),
+                                                ("Lemon tart", "Desserts", 580, "Sharp lemon curd in a buttery crust."),
+                                                ("Iced tea", "Drinks", 350, "Brewed in the house, with lemon and mint.")]:
+        dishes[name] = api(page, "POST", "/menu", {"name": name, "price": price, "category": category, "description": description})
+    pictures = {"Tomato soup": ((196, 162, 116), (196, 66, 38), [(246, 238, 220), (72, 128, 58)]),
+                "Risotto": ((62, 92, 82), (236, 218, 168), [(92, 70, 48), (78, 136, 64), (250, 244, 226)]),
+                "Tiramisu": ((148, 62, 56), (122, 82, 56), [(78, 50, 34), (236, 224, 202)]),
+                "Bruschetta": ((226, 214, 192), (214, 160, 92), [(206, 48, 38), (62, 128, 58)]),
+                "Lemon tart": ((88, 110, 150), (244, 212, 84), [(250, 250, 238), (230, 176, 60)]),
+                "Iced tea": ((186, 212, 196), (186, 106, 48), [(250, 228, 120), (236, 248, 250)])}
+    for seed, (name, (cloth, food, garnish)) in enumerate(pictures.items()):
+        upload_photo(page, dishes[name]["id"], dish_png(cloth, food, garnish, seed))
+    phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
+    for layout, style, colour in [("menu", "bistro", "#594638"), ("gallery", "peach", "#a65838"), ("bold", "charcoal", "#2a2e33"), ("minimal", "sky", "#2f6496")]:
+        api(page, "PUT", "/design", {"hero_style": style, "guest_layout": layout, "hero_color": colour,
+                                     "hero_message": "Seasonal plates, made to share. Order from your table."})
+        view = phone.new_page(); watch(view, f"guest-{layout}")
+        view.goto(f"{BASE}/r/{slug}?table=4")
+        expect(view.get_by_role("heading", name="Garden Table")).to_be_visible()
+        view.wait_for_timeout(800)
+        view.screenshot(path=f"{OUT}/guest-layout-{layout}.png")
+        view.close()
+    phone.close()
+    page.goto(f"{BASE}/?owner=1#design"); page.reload()
+    page.locator(".preset-option", has_text="Large dish photos").click()
+    page.locator(".preset-option", has_text="Dark blue and starry").click()
+    page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(400)
+    page.screenshot(path=f"{OUT}/design.png", full_page=True)
 
     page.goto(f"{BASE}/"); page.wait_for_timeout(500); page.screenshot(path=f"{OUT}/landing.png")
     print("staff tabs:", [re.sub(r"\d+$", "", t).strip() for t in tabs])
