@@ -2,16 +2,21 @@ import React, {useState} from 'react';
 import {api, send} from '../lib/api';
 import {restaurantUrl} from '../lib/format';
 import {useAction} from '../lib/hooks';
-import {guestPresets, presetFor} from '../lib/presets';
+import {guestLayouts, guestPresets, presetFor} from '../lib/presets';
+import {markSetup} from './Manage';
 
 export default function GuestDesign({me, reload}) {
   const [style, setStyle] = useState(me.hero_style || 'garden');
+  const [layout, setLayout] = useState(me.guest_layout || 'classic');
   const [message, setMessage] = useState(me.hero_message || '');
   const action = useAction();
   const act = (fn, success) => action.run(async () => { await fn(); await reload(); }, success);
   function save(event) {
     event.preventDefault();
-    act(() => api('/design', send('PUT', {hero_style: style, hero_color: presetFor(style).color, hero_message: message})), 'Design saved.');
+    act(async () => {
+      await api('/design', send('PUT', {hero_style: style, guest_layout: layout, hero_color: presetFor(style).color, hero_message: message}));
+      markSetup(me, 'design');
+    }, 'Design saved.');
   }
   function upload(event) {
     event.preventDefault();
@@ -28,8 +33,19 @@ export default function GuestDesign({me, reload}) {
     {action.message && <p role="status">{action.message}</p>}
     <form className="card settings wide" onSubmit={save}>
       <fieldset className="design-presets">
-        <legend>Choose a design</legend>
-        <p>Choose a coordinated style for your entire guest page.</p>
+        <legend>Choose a layout</legend>
+        <p>How the page is laid out and how dishes are shown. Every layout works with every colour style below.</p>
+        <div className="preset-grid layout-grid">{guestLayouts.map(option => <button type="button" key={option.id} className={`preset-option ${layout === option.id ? 'selected' : ''}`} aria-pressed={layout === option.id} onClick={() => setLayout(option.id)}>
+          <span className={`layout-example layout-${option.id} theme-${style}`} aria-hidden="true">
+            <span className="layout-example-hero" style={{backgroundColor: presetFor(style).color}}><b>{me.name}</b></span>
+            <span className="layout-example-menu">{[1, 2, 3, 4].map(n => <span key={n}><i/><em/></span>)}</span>
+          </span>
+          <strong>{option.name}</strong><small>{option.description}</small>
+        </button>)}</div>
+      </fieldset>
+      <fieldset className="design-presets">
+        <legend>Choose colours</legend>
+        <p>A coordinated colour style for your entire guest page.</p>
         <div className="preset-grid">{guestPresets.map(preset => <button type="button" key={preset.id} className={`preset-option ${style === preset.id ? 'selected' : ''}`} aria-pressed={style === preset.id} onClick={() => setStyle(preset.id)}>
           <span className={`preset-example theme-${preset.id}`}>
             <span className={`preset-swatch hero-style-${preset.id}`} style={{backgroundColor: preset.color}}><span>WELCOME TO</span><strong>{me.name}</strong><small>View menu →</small></span>

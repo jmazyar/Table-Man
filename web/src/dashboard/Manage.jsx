@@ -38,6 +38,8 @@ export function SetupChecklist({me, compact = false}) {
     {id: 'hours', label: 'Set your opening hours', hint: 'Guests then book from free times only.', href: '#settings',
       done: !me.reservations_enabled || settings.data.hours.length > 0},
     {id: 'menu', label: 'Add your dishes', hint: 'With categories and prices; photos are optional.', href: '#menu', done: menu.data.length > 0},
+    {id: 'design', label: 'Choose a design for your guest page', hint: 'A layout (menu card, photo grid, bold, minimal…) and colours.', href: '#design',
+      done: Boolean(flags.design) || (me.guest_layout || 'classic') !== 'classic' || (me.hero_style || 'garden') !== 'garden'},
     {id: 'guest', label: 'Look at your guest page', hint: 'See what guests see when they scan a table code.', href: restaurantUrl(me.slug), external: true,
       done: Boolean(flags.guest)},
     {id: 'qr', label: 'Print the table QR codes', hint: 'Under Links & QR. Put one on each table.', href: '#tables', done: Boolean(flags.qr)},

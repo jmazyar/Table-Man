@@ -59,6 +59,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
 | `migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
 | `migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
+| `migration-8.sql` | The guest page layout. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -224,7 +225,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-7.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-8.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 

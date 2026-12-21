@@ -49,11 +49,14 @@ export default function GuestPage({slug, initialTable, reservationToken, waitTok
 
   if (!restaurant) return <div className="error-page"><h1>{error ? 'Unable to open menu' : 'Loading menu…'}</h1><p>{error}</p></div>;
   const style = restaurant.hero_style || 'garden';
+  const layout = restaurant.guest_layout || 'classic';
+  // The minimal layout has a plain title, with the title photo beside it rather than behind it.
+  const plain = layout === 'minimal';
   const languages = restaurant.menu_languages;
   const choose = code => { localStorage.setItem(LANGUAGE_KEY, code); setLang(code); };
   const tabs = restaurant.reservations_enabled || restaurant.waitlist_enabled;
-  return <div className={`guest theme-${style}`}>
-    <div className={`guest-hero hero-style-${style}`} style={{
+  return <div className={`guest theme-${style} layout-${layout}`}>
+    <div className={`guest-hero hero-style-${style}`} style={plain ? undefined : {
       backgroundColor: presetFor(style).color,
       backgroundImage: restaurant.hero_image_url ? `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")` : undefined,
     }}>
@@ -63,7 +66,8 @@ export default function GuestPage({slug, initialTable, reservationToken, waitTok
           {restaurant.address && <> · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${restaurant.name}, ${restaurant.address}`)}`} target="_blank" rel="noreferrer">Directions</a></>}
         </p>}
       </div>
-      <div className="guest-hero-mark" aria-hidden="true">✳</div>
+      {plain && restaurant.hero_image_url ? <img className="guest-hero-photo" src={restaurant.hero_image_url} alt=""/>
+        : <div className="guest-hero-mark" aria-hidden="true">✳</div>}
     </div>
     {languages.extra.length > 0 && <nav className="language-switch" aria-label="Menu language">
       {[languages.base, ...languages.extra].map(code => <button key={code} type="button" lang={code} className={code === lang ? '' : 'secondary'}

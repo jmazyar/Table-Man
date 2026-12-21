@@ -92,6 +92,9 @@ def main():
     call("PUT", "/me", {"name": "X", "tables_count": 4, "selected_providers": ["doordash"]}, token=token, expect=400)
     check(call("GET", "/providers?country=DE", token=token)["selected"] == ["stripe", "wolt"], "provider preferences saved")
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "coastal"}, token=token)
+    call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "guest_layout": "magazine"}, token=token, expect=400)
+    call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "coastal", "guest_layout": "gallery"}, token=token)
+    check(call("GET", f"/public/{me['slug']}")["guest_layout"] == "gallery", "the guest page layout is public")
 
     # Menu
     soup = call("POST", "/menu", {"name": "Soup", "price": 550, "category": "Starters"}, token=token)["id"]

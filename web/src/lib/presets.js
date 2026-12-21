@@ -14,3 +14,15 @@ export const guestPresets = [
 ];
 
 export const presetFor = id => guestPresets.find(preset => preset.id === id) || guestPresets[0];
+
+/** Guest page layouts. Each works with any colour style above: it changes the page's shape, type
+ * and how dishes are shown. */
+export const guestLayouts = [
+  {id: 'classic', name: 'Classic', description: 'Dish cards in two columns. Suits most restaurants.'},
+  {id: 'menu', name: 'Menu card', description: 'Like a printed menu: serif type, dotted lines to the prices. Bistros, wine bars, fine dining.'},
+  {id: 'gallery', name: 'Photo grid', description: 'Large dish photos in a grid. Cafés, bakeries, brunch, anywhere the food sells itself.'},
+  {id: 'bold', name: 'Bold', description: 'Big capitals, thick outlines, price tags. Street food, burgers, takeaway.'},
+  {id: 'minimal', name: 'Minimal', description: 'Plain text, thin lines and space. Coffee bars, ramen, modern kitchens.'},
+];
+
+export const layoutFor = id => guestLayouts.find(layout => layout.id === id) || guestLayouts[0];

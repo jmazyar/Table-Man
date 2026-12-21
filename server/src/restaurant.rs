@@ -25,9 +25,11 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout";
 
 const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
+/// Guest page layouts, each with any colour style: cards, a printed menu card, a photo grid, bold street food and minimal.
+const LAYOUTS: [&str; 5] = ["classic", "menu", "gallery", "bold", "minimal"];
 
 /// Restaurant details shared by the dashboard and the guest page. The title photo URL carries a
 /// hash, so it changes when the photo changes.
@@ -35,7 +37,7 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
     let slug = row.text("slug")?;
     let hero = row.text_opt("hero_image_hash")?.map(|hash| format!("/api/public/{slug}/hero?v={hash}"));
     let mut object = Map::new();
-    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "timezone", "address", "phone", "cuisine", "google_verification"] {
+    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "guest_layout", "timezone", "address", "phone", "cuisine", "google_verification"] {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
@@ -329,6 +331,7 @@ struct Design {
     hero_color: Option<String>,
     hero_message: Option<String>,
     hero_style: Option<String>,
+    guest_layout: Option<String>,
 }
 
 async fn design(State(st): State<St>, user: AuthUser, Body(d): Body<Design>) -> ApiResult {
@@ -336,13 +339,19 @@ async fn design(State(st): State<St>, user: AuthUser, Body(d): Body<Design>) -> 
     let color = required(&d.hero_color, 7)?;
     let hex_color = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
     let message = required(&d.hero_message, 200)?;
-    if !hex_color || d.hero_style.as_deref().is_some_and(|style| !STYLES.contains(&style)) {
+    if !hex_color
+        || d.hero_style.as_deref().is_some_and(|style| !STYLES.contains(&style))
+        || d.guest_layout.as_deref().is_some_and(|layout| !LAYOUTS.contains(&layout))
+    {
         return Err(invalid());
     }
     let mut sql = Sql::new("UPDATE owners SET hero_color=");
     sql.arg(color).push(", hero_message=").arg(message.trim());
     if let Some(style) = &d.hero_style {
         sql.push(", hero_style=").arg(style);
+    }
+    if let Some(layout) = &d.guest_layout {
+        sql.push(", guest_layout=").arg(layout.as_str());
     }
     sql.push(" WHERE id=").arg(owner);
     let mut c = st.db.acquire().await?;

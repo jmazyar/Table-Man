@@ -149,6 +149,7 @@ function profile() {
     delivery_enabled, accept_cash, accept_card, ordering_enabled = true, reservations_enabled = true} = r();
   return {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
     delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled, waitlist_enabled: Boolean(r().waitlist_enabled),
+    guest_layout: r().guest_layout || 'classic',
     menu_languages: languagesView(), hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false,
     tax_rate: r().tax_rate || 0, tax_label: r().tax_label || null, tips_enabled: Boolean(r().tips_enabled),
     // Email and backup folders belong to TableMan on the owner's own computer.
@@ -523,6 +524,10 @@ const routes = [
     if (!/^#[0-9a-f]{6}$/i.test(body.hero_color || '') || !trimmed(body.hero_message)) throw invalid();
     Object.assign(r(), {hero_color: body.hero_color, hero_message: body.hero_message.trim()});
     if (body.hero_style) r().hero_style = body.hero_style;
+    if (body.guest_layout) {
+      if (!['classic', 'menu', 'gallery', 'bold', 'minimal'].includes(body.guest_layout)) throw invalid();
+      r().guest_layout = body.guest_layout;
+    }
     return OK;
   }],
   ['PUT', /^\/design\/image$/, (m, body) => { photos.hero = photoUrl(body); return OK; }],

@@ -42,7 +42,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
 - Tax included in prices (VAT, GST) on receipts, the CSV export and the day report.
 - End of day: takings by cash, card, bank transfer and app payments, tips, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
-- Guest page designs with a title photo, shareable links and printable table QR codes.
+- Guest page designs: five layouts (classic cards, printed menu card, photo grid, bold street food, minimal), each with 12 colour styles and a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset. Email through a free Gmail, Brevo, Zoho or iCloud account, set up in the app with a test email.
 - Backup and restore of the whole restaurant as one file, daily copies that can also go to a Google Drive, OneDrive or Dropbox folder, and a list of connected tablets and phones to check that each device reaches TableMan.
 
