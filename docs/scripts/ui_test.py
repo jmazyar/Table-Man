@@ -93,6 +93,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Use this device").click()
     page.get_by_role("button", name="Save reservation settings").click()
     expect(page.get_by_text("Reservation settings saved.")).to_be_visible()
+    page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)  # the sticky tab bar stays at the top
     page.screenshot(path=f"{OUT}/settings.png", full_page=True)
 
     # Menu

@@ -55,7 +55,7 @@ export default function GuestPage({slug, initialTable, reservationToken, waitTok
   const languages = restaurant.menu_languages;
   const choose = code => { localStorage.setItem(LANGUAGE_KEY, code); setLang(code); };
   const tabs = restaurant.reservations_enabled || restaurant.waitlist_enabled;
-  return <div className={`guest theme-${style} layout-${layout}`}>
+  return <div className={`guest theme-${style} layout-${layout}${presetFor(style).dark ? ' guest-dark' : ''}`}>
     <div className={`guest-hero hero-style-${style}`} style={plain ? undefined : {
       backgroundColor: presetFor(style).color,
       backgroundImage: restaurant.hero_image_url ? `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")` : undefined,
@@ -220,7 +220,7 @@ function OrderView({slug, restaurant, table, lang}) {
           : 'Pay the restaurant directly when you receive your order.'}</p>
       </div>
     </section>}
-    {ordering && <div className="card checkout">
+    {ordering && <div className={`card checkout${cart.length ? ' has-items' : ''}`}>
       <div className="checkout-summary">
         <strong>Your order</strong>
         <p>{cart.length} {cart.length === 1 ? 'item' : 'items'} · {money(total, currency)}</p>
