@@ -13,7 +13,7 @@ use crate::{error::*, util::iso};
 pub type Conn = AnyConnection;
 
 /// Numbered schema changes, applied in order. Add new ones at the end; never edit an applied one.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql")), (7, include_str!("migration-7.sql"))];
 
 pub async fn connect(url: &str) -> Result<AnyPool, Box<dyn std::error::Error>> {
     sqlx::any::install_default_drivers();
@@ -134,8 +134,8 @@ enum Kind {
 /// Column naming conventions: `*_at` are times, `*_id`, `*_count`, `*_number` and `*_total` are
 /// numbers, `items` is JSON, and a few known yes/no and number columns are listed here.
 fn kind(name: &str) -> Kind {
-    const FLAGS: [&str; 9] = ["available", "delivery_enabled", "accept_cash", "accept_card", "auto_confirm", "ordering_enabled", "reservations_enabled", "online_enabled", "waitlist_enabled"];
-    const INTS: [&str; 10] = ["id", "total", "price", "position", "party_size", "weekday", "capacity", "token_version", "amount", "paid_part"];
+    const FLAGS: [&str; 10] = ["available", "delivery_enabled", "accept_cash", "accept_card", "auto_confirm", "ordering_enabled", "reservations_enabled", "online_enabled", "waitlist_enabled", "tips_enabled"];
+    const INTS: [&str; 12] = ["id", "total", "price", "position", "party_size", "weekday", "capacity", "token_version", "amount", "paid_part", "tax_rate", "tip"];
     if name.ends_with("_at") {
         Kind::Time
     } else if FLAGS.contains(&name) {

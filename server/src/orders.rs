@@ -1,12 +1,14 @@
-//! Orders: placement by guests and staff, the staff order queue, status changes and payments.
+//! Orders: placement by guests and staff, the staff order queue, status changes and payments, and
+//! kitchen tickets, printed on the kitchen's network printer when the kitchen accepts an order.
 
 use std::collections::HashMap;
 
 use axum::{
     extract::{Query, State},
-    routing::{get, put},
+    routing::{get, post, put},
     Json, Router,
 };
+use chrono::{TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -59,7 +61,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
 
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
-    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled FROM owners WHERE id=$1")
+    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled,tax_rate FROM owners WHERE id=$1")
         .bind(restaurant_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -129,7 +131,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     }
     let now = now_ms();
     let currency = restaurant.text("currency")?;
-    let mut sql = Sql::new("INSERT INTO orders (owner_id,table_number,items,total,currency,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,note,public_token,source,status,created_at,updated_at) VALUES (");
+    let mut sql = Sql::new("INSERT INTO orders (owner_id,table_number,items,total,currency,tax_rate,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,note,public_token,source,status,created_at,updated_at) VALUES (");
     sql.arg(restaurant_id)
         .push(",")
         .arg(order.table_number)
@@ -139,6 +141,9 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .arg(total)
         .push(",")
         .arg(currency.as_str())
+        .push(",")
+        // The tax rate in force when the order was placed, for receipts and reports.
+        .arg(restaurant.int("tax_rate")?)
         .push(",")
         .arg(fulfillment)
         .push(",")
@@ -173,6 +178,7 @@ pub fn routes() -> Router<St> {
         .route("/orders", get(list).post(add))
         .route("/orders/{id}", put(set_status))
         .route("/orders/{id}/payment", put(set_payment))
+        .route("/orders/{id}/ticket", post(reprint))
 }
 
 async fn list(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<String, String>>) -> ApiResult {
@@ -206,8 +212,13 @@ async fn set_status(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(bo
         return Err(bad("Invalid status"));
     }
     let mut c = st.db.acquire().await?;
+    let previous: Option<String> = sqlx::query_scalar("SELECT status FROM orders WHERE id=$1 AND owner_id=$2")
+        .bind(id)
+        .bind(user.restaurant_id)
+        .fetch_optional(&mut *c)
+        .await?;
     let updated = sqlx::query("UPDATE orders SET status=$1, updated_at=$2 WHERE id=$3 AND owner_id=$4")
-        .bind(status)
+        .bind(status.as_str())
         .bind(now_ms())
         .bind(id)
         .bind(user.restaurant_id)
@@ -217,7 +228,97 @@ async fn set_status(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(bo
     if updated == 0 {
         return Err(not_found("Order not found"));
     }
+    drop(c);
+    // The kitchen accepted it: its ticket prints in the background.
+    if status == "accepted" && previous.as_deref() == Some("new") {
+        let st = st.clone();
+        let owner = user.restaurant_id;
+        tokio::spawn(async move {
+            if let Err(error) = print_ticket(&st, owner, id, false).await {
+                tracing::warn!("Kitchen ticket for order {id} not printed: {}", error.detail);
+            }
+        });
+    }
     ok()
+}
+
+/// Prints an order's kitchen ticket again.
+async fn reprint(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResult {
+    print_ticket(&st, user.restaurant_id, id, true).await?;
+    ok()
+}
+
+/// Prints an order's kitchen ticket on the kitchen printer. Without one, nothing happens unless
+/// the ticket was asked for.
+async fn print_ticket(st: &St, owner: i64, id: i64, asked: bool) -> Result<(), ApiError> {
+    let (printer, data) = {
+        let mut c = st.db.acquire().await?;
+        let row = sqlx::query(
+            "SELECT o.id,o.table_number,o.items,o.fulfillment,o.note,o.created_at,r.kitchen_printer,r.timezone FROM orders o \
+             JOIN owners r ON r.id=o.owner_id WHERE o.id=$1 AND o.owner_id=$2",
+        )
+        .bind(id)
+        .bind(owner)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(|| not_found("Order not found"))?;
+        let Some(printer) = row.text_opt("kitchen_printer")? else {
+            return if asked { Err(bad("No kitchen printer is set up. Add one under More → Checkout screen.")) } else { Ok(()) };
+        };
+        (printer, ticket(&row)?)
+    };
+    crate::checkout::send_to_printer(&printer, &data).await
+}
+
+/// Words of `text` in lines at most `width` characters long.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/// The kitchen ticket: where it goes, the order number and time, the dishes and the note.
+fn ticket(row: &sqlx::any::AnyRow) -> Result<Vec<u8>, ApiError> {
+    let title = match row.int_opt("table_number")? {
+        Some(table) => format!("Table {table}"),
+        None => match row.text("fulfillment")?.as_str() {
+            "takeaway" => "Takeaway".to_string(),
+            "delivery" => "Delivery".to_string(),
+            "eat_in" => "Eat in".to_string(),
+            _ => "Order".to_string(),
+        },
+    };
+    let zone: chrono_tz::Tz = row.text("timezone")?.parse().unwrap_or(chrono_tz::UTC);
+    let time = Utc.timestamp_millis_opt(row.int("created_at")?).single().map(|t| t.with_timezone(&zone).format("%H:%M").to_string()).unwrap_or_default();
+    let heading = vec![format!("Order #{} - {time}", row.int("id")?)];
+    let items: Vec<Value> = serde_json::from_str(&row.text("items")?).unwrap_or_default();
+    let mut counts: Vec<(String, i64)> = Vec::new();
+    for item in &items {
+        let name = item["name"].as_str().unwrap_or("Item").to_string();
+        match counts.iter_mut().find(|(n, _)| *n == name) {
+            Some(entry) => entry.1 += 1,
+            None => counts.push((name, 1)),
+        }
+    }
+    let width = crate::checkout::RECEIPT_WIDTH;
+    let mut body: Vec<String> = counts.iter().flat_map(|(name, count)| wrap(&format!("{count} x {name}"), width)).collect();
+    if let Some(note) = row.text_opt("note")? {
+        body.push(String::new());
+        body.extend(wrap(&format!("NOTE: {note}"), width));
+    }
+    Ok(crate::checkout::escpos_document(&title, &heading, &body))
 }
 
 #[derive(Deserialize)]
@@ -250,4 +351,16 @@ async fn set_payment(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(b
         return Err(not_found("Order not found"));
     }
     ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap;
+
+    #[test]
+    fn notes_are_wrapped_to_the_paper() {
+        let lines = wrap("NOTE: one risotto without cheese and the soup very hot please", 20);
+        assert!(lines.iter().all(|l| l.chars().count() <= 20), "{lines:?}");
+        assert_eq!(lines.join(" "), "NOTE: one risotto without cheese and the soup very hot please");
+    }
 }

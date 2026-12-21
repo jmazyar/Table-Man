@@ -56,8 +56,8 @@ pub fn sha256_hex(value: &[u8]) -> String {
 // Input rules
 
 /// The currencies a restaurant can use. All have two decimals (hundredths), as amounts are stored.
-pub const CURRENCIES: [&str; 19] = [
-    "EUR", "USD", "GBP", "CHF", "CNY", "CAD", "AUD", "INR", "HKD", "SGD", "BRL", "MXN", "ARS", "COP", "PEN", "NGN", "GHS", "ZAR", "KES",
+pub const CURRENCIES: [&str; 20] = [
+    "EUR", "USD", "GBP", "CHF", "CNY", "CAD", "AUD", "INR", "HKD", "SGD", "BRL", "MXN", "ARS", "COP", "PEN", "NGN", "GHS", "ZAR", "KES", "THB",
 ];
 
 /// Text length as browsers and the previous server counted it (UTF-16 code units).
@@ -337,43 +337,95 @@ pub async fn uploaded_photo(request: Request, st: &St) -> Result<Photo, ApiError
 // ---------------------------------------------------------------------------------------------
 // Email
 
-/// Sends plain-text email in the background. Without MAIL_HOST the message is written to the log
-/// instead, which keeps a local installation working without a mail server.
+/// Sends plain-text email in the background. The account comes from the MAIL_ settings, or
+/// else from the one saved in the dashboard (install.rs). Without either, the message is written
+/// to the log instead, which keeps a local installation working without a mail server.
 pub struct Mailer {
-    transport: Option<AsyncSmtpTransport<Tokio1Executor>>,
+    sender: std::sync::RwLock<Option<Sender>>,
+    from_environment: bool,
+}
+
+#[derive(Clone)]
+struct Sender {
+    transport: AsyncSmtpTransport<Tokio1Executor>,
     from: String,
 }
 
-impl Mailer {
-    pub fn new(cfg: &Config) -> Self {
-        let transport = if cfg.mail_host.is_empty() {
+/// An SMTP connection: "starttls" upgrades a plain connection (usually port 587), "tls" is
+/// encrypted from the start (port 465), "none" is for a mail server on the local network.
+fn transport(host: &str, port: u16, security: &str, username: &str, password: &str) -> Result<AsyncSmtpTransport<Tokio1Executor>, String> {
+    let builder = match security {
+        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host).map_err(|e| e.to_string())?,
+        "none" => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host),
+        _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host).map_err(|e| e.to_string())?,
+    };
+    let mut builder = builder.port(port).timeout(Some(std::time::Duration::from_secs(20)));
+    if !username.is_empty() {
+        builder = builder.credentials(Credentials::new(username.to_string(), password.to_string()));
+    }
+    Ok(builder.build())
+}
+
+fn sender(mail: &crate::install::Mail) -> Option<Sender> {
+    match transport(&mail.host, mail.port, &mail.security, &mail.username, &mail.password) {
+        Ok(transport) => Some(Sender { transport, from: mail.from() }),
+        Err(error) => {
+            tracing::warn!("Email is turned off because the mail server {} could not be used: {error}", mail.host);
             None
-        } else {
-            let builder = if cfg.mail_starttls {
-                AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.mail_host)
-            } else {
-                Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.mail_host))
-            };
-            match builder {
-                Ok(builder) => {
-                    let mut builder = builder.port(cfg.mail_port);
-                    if cfg.mail_auth && !cfg.mail_username.is_empty() {
-                        builder = builder.credentials(Credentials::new(cfg.mail_username.clone(), cfg.mail_password.clone()));
-                    }
-                    Some(builder.build())
-                }
-                Err(error) => {
-                    tracing::warn!("Email is turned off because MAIL_HOST could not be used: {error}");
-                    None
-                }
+        }
+    }
+}
+
+impl Mailer {
+    pub fn new(cfg: &Config, saved: Option<&crate::install::Mail>) -> Self {
+        if cfg.mail_host.is_empty() {
+            let mailer = Self { sender: std::sync::RwLock::new(None), from_environment: false };
+            mailer.use_settings(saved);
+            return mailer;
+        }
+        let security = if cfg.mail_starttls { "starttls" } else { "none" };
+        let username = if cfg.mail_auth { cfg.mail_username.as_str() } else { "" };
+        let sender = match transport(&cfg.mail_host, cfg.mail_port, security, username, &cfg.mail_password) {
+            Ok(transport) => Some(Sender { transport, from: cfg.mail_from.clone() }),
+            Err(error) => {
+                tracing::warn!("Email is turned off because MAIL_HOST could not be used: {error}");
+                None
             }
         };
-        Self { transport, from: cfg.mail_from.clone() }
+        Self { sender: std::sync::RwLock::new(sender), from_environment: true }
+    }
+
+    /// Uses the email account saved in the dashboard, or none. The MAIL_ settings, when given,
+    /// stay in use instead.
+    pub fn use_settings(&self, mail: Option<&crate::install::Mail>) {
+        if self.from_environment {
+            return;
+        }
+        *self.sender.write().unwrap_or_else(|e| e.into_inner()) = mail.filter(|m| !m.host.is_empty()).and_then(sender);
+    }
+
+    /// Whether the account comes from the MAIL_ settings.
+    pub fn from_environment(&self) -> bool {
+        self.from_environment
+    }
+
+    fn current(&self) -> Option<Sender> {
+        self.sender.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Whether emails are really sent, rather than written to the log.
     pub fn enabled(&self) -> bool {
-        self.transport.is_some()
+        self.current().is_some()
+    }
+
+    fn message(from: &str, to: &str, subject: &str, text: String) -> Result<Message, String> {
+        Message::builder()
+            .from(from.parse().map_err(|e| format!("the sender address is not valid ({e})"))?)
+            .to(to.parse().map_err(|e| format!("the address {to} is not valid ({e})"))?)
+            .subject(subject)
+            .header(ContentType::TEXT_PLAIN)
+            .body(text)
+            .map_err(|e| e.to_string())
     }
 
     pub fn send(&self, to: &str, subject: &str, text: String) {
@@ -381,29 +433,28 @@ impl Mailer {
         if to.is_empty() {
             return;
         }
-        let Some(transport) = self.transport.clone() else {
-            tracing::info!("Email not sent because MAIL_HOST is not set.\nTo: {to}\nSubject: {subject}\n{text}");
+        let Some(sender) = self.current() else {
+            tracing::info!("Email not sent because no email account is set up.\nTo: {to}\nSubject: {subject}\n{text}");
             return;
         };
-        let message = (|| -> Result<Message, Box<dyn std::error::Error>> {
-            Ok(Message::builder()
-                .from(self.from.parse()?)
-                .to(to.parse()?)
-                .subject(subject)
-                .header(ContentType::TEXT_PLAIN)
-                .body(text)?)
-        })();
         let to = to.to_string();
-        match message {
+        match Self::message(&sender.from, &to, subject, text) {
             Ok(message) => {
                 tokio::spawn(async move {
-                    if let Err(error) = transport.send(message).await {
+                    if let Err(error) = sender.transport.send(message).await {
                         tracing::warn!("Could not send email to {to}: {error}");
                     }
                 });
             }
             Err(error) => tracing::warn!("Could not send email to {to}: {error}"),
         }
+    }
+
+    /// Sends now and reports what went wrong, for the test email.
+    pub async fn send_now(&self, to: &str, subject: &str, text: String) -> Result<(), String> {
+        let sender = self.current().ok_or("no email account is set up")?;
+        let message = Self::message(&sender.from, to, subject, text)?;
+        sender.transport.send(message).await.map(|_| ()).map_err(|e| e.to_string())
     }
 }
 

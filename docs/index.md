@@ -18,15 +18,15 @@ description: Menus, table orders, reservations and team tools for small restaura
 ## What it does
 
 - **Tables.** See every table at a glance: free, occupied, reserved or being cleaned, with open orders, waiting requests and the unpaid total. Take an order at the table and settle the bill in cash or by card.
-- **Kitchen.** New orders appear on a kitchen board with a sound alert. Cooks move tickets from received to preparing to ready. A full-screen view suits a screen on the kitchen wall.
+- **Kitchen.** New orders appear on a kitchen board with a sound alert. Cooks move tickets from received to preparing to ready, and a kitchen printer can print each accepted order. A full-screen view suits a screen on the kitchen wall.
 - **Guest ordering.** Print a QR code for each table. Guests scan it, browse the menu with photos and allergens in their own language, order, follow their order and call for water, help or the bill.
 - **Takeaway and delivery.** The same guest page takes takeaway orders and, if you offer it, your own delivery.
-- **Paying.** Charge the bill on a card reader at the table, or let guests pay online with your own Stripe, Mollie, PayPal or local provider account. A checkout screen at the counter lets guests check their bill, split it in equal shares or by dish, and pay by card, WeChat Pay, Alipay, PayNow, other local methods or cash, with a printed receipt.
-- **Reservations.** Set opening hours and seats. Guests see free times and book; you confirm, seat or decline them. Guests get emails and can cancel online.
+- **Paying.** Charge the bill on a card reader at the table, or let guests pay online with your own Stripe, Mollie, PayPal or local provider account. A checkout screen at the counter lets guests check their bill, split it in equal shares or by dish, add a tip, and pay by card, WeChat Pay, Alipay, PayNow, other local methods or cash, with a printed receipt. Bank transfer codes (SEPA GiroCode, PayNow, UPI, Pix, PromptPay) take money straight to your account with no provider and no fees.
+- **Reservations.** Set opening hours and seats. Guests see free times and book; you confirm, seat or decline them. Guests get emails, from a free Gmail or Brevo account, and can cancel online. Bookings also show in your Google, Apple or Outlook calendar.
 - **Waitlist.** When every table is taken, walk-ins join a waitlist from a QR code at the door and their phone tells them when their table is ready.
-- **Menu.** Categories, prices, photos, allergens and a quick "sold out" switch for the evening.
+- **Menu.** Categories, prices, photos, allergens, a quick "sold out" switch for the evening, and a paper menu to print or save as PDF.
 - **Team.** Give managers and staff their own sign-in. Staff see what they need for service; managers also edit the menu and see reports.
-- **Reports.** Revenue, best-selling dishes, busy days, reservations and no-shows, and a spreadsheet export for your accountant. At closing time, the end-of-day report shows takings by cash, card and app, checks the cash in the drawer and prints a day report.
+- **Reports.** Revenue, best-selling dishes, busy days, reservations and no-shows, and a spreadsheet export for your accountant. At closing time, the end-of-day report shows takings by cash, card, bank transfer and app, with tips and the tax included, checks the cash in the drawer and prints a day report.
 
 ![The kitchen board](screenshots/kitchen.png)
 

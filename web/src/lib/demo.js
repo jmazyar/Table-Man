@@ -149,7 +149,10 @@ function profile() {
     delivery_enabled, accept_cash, accept_card, ordering_enabled = true, reservations_enabled = true} = r();
   return {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
     delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled, waitlist_enabled: Boolean(r().waitlist_enabled),
-    menu_languages: languagesView(), hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false};
+    menu_languages: languagesView(), hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false,
+    tax_rate: r().tax_rate || 0, tax_label: r().tax_label || null, tips_enabled: Boolean(r().tips_enabled),
+    // Email and backup folders belong to TableMan on the owner's own computer.
+    installation_owner: false};
 }
 
 // Menu languages, as menu.rs keeps them.
@@ -376,6 +379,11 @@ const DEMO_READER = {id: 'stripe:demo', provider: 'stripe', label: 'Counter read
 const PAID_AFTER_MS = 6000;
 const CHECKOUT_METHODS = [
   ['card', 'Card', 'reader', [], 'Tap, insert or swipe your card, phone or watch on the card reader.'],
+  ['bank:epc', 'Bank transfer', 'transfer', ['EUR'], 'Scan this code in your banking app. The account, amount and reference are filled in.'],
+  ['bank:paynow', 'PayNow', 'transfer', ['SGD'], "Scan this code with PayLah!, your bank's app or any PayNow app."],
+  ['bank:upi', 'UPI', 'transfer', ['INR'], "Scan this code with any UPI app: Google Pay, PhonePe, Paytm or your bank's app."],
+  ['bank:pix', 'Pix', 'transfer', ['BRL'], "Scan this code with your bank's app to pay with Pix."],
+  ['bank:promptpay', 'PromptPay', 'transfer', ['THB'], 'Scan this code with your banking app to pay with PromptPay.'],
   ['stripe:wechat_pay', 'WeChat Pay', 'scan', ['AUD', 'CAD', 'CHF', 'CNY', 'EUR', 'GBP', 'HKD', 'SGD', 'USD'], 'Open WeChat, tap + and Scan, and scan this code.'],
   ['stripe:alipay', 'Alipay', 'phone', ['AUD', 'CAD', 'CNY', 'EUR', 'GBP', 'HKD', 'SGD', 'USD'], "Scan this code with your phone's camera; the page that opens continues in Alipay."],
   ['stripe:paynow', 'PayNow · PayLah!', 'scan', ['SGD'], "Scan this code with PayLah!, your bank's app or any PayNow app."],
@@ -393,12 +401,20 @@ const CHECKOUT_METHODS = [
 ];
 const PHONE_HINT = "Scan this code with your phone's camera and pay on the page that opens.";
 
+const BANK_SCHEMES = {EUR: 'epc', SGD: 'paynow', INR: 'upi', BRL: 'pix', THB: 'promptpay'};
+const staffConfirmed = method => method === 'cash' || method?.startsWith('bank:');
+
 function checkoutView() {
   const hidden = db.checkoutHidden || [];
-  const methods = CHECKOUT_METHODS.filter(([, , , currencies]) => !currencies.length || currencies.includes(r().currency))
+  const scheme = BANK_SCHEMES[r().currency] || null;
+  const bank = db.bank?.scheme === scheme ? db.bank : null;
+  const methods = CHECKOUT_METHODS.filter(([id, , kind, currencies]) => (!currencies.length || currencies.includes(r().currency)) && (kind !== 'transfer' || (bank && id === `bank:${scheme}`)))
     .map(([id, label, kind, , hint]) => ({id, label, kind, hint: hint || PHONE_HINT, hidden: hidden.includes(id)}));
-  return {currency: r().currency, methods, receipt_printer: null};
+  return {currency: r().currency, methods, receipt_printer: null, kitchen_printer: null, tips_enabled: Boolean(r().tips_enabled), bank_scheme: scheme, bank: db.bank || null};
 }
+
+/** The demo's included tax, as checkout.rs works it out. */
+const includedTax = (amount, rate) => rate > 0 ? Math.floor((amount * rate * 2 + 10000 + rate) / (2 * (10000 + rate))) : 0;
 
 /** Unpaid orders of a table or one order. */
 function owing(table, order) {
@@ -438,21 +454,21 @@ function splitPart(orders, people, picks) {
 }
 
 function paymentView(p) {
-  if (p.status === 'pending' && p.method !== 'cash' && Date.now() - p.started > PAID_AFTER_MS) payDemo(p);
-  const {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id, split = null} = p;
-  return {id, status, message, amount, currency, provider, reader, method, qr, receipt_token, table_number, order_id, split};
+  if (p.status === 'pending' && !staffConfirmed(p.method) && Date.now() - p.started > PAID_AFTER_MS) payDemo(p);
+  const {id, status, message, amount, tip = 0, currency, provider, reader, method, qr, receipt_token, table_number, order_id, split = null} = p;
+  return {id, status, message, amount, tip, currency, provider, reader, method, qr, receipt_token, table_number, order_id, split};
 }
 
 function payDemo(p) {
   const now = iso(Date.now());
-  const paidWith = p.method === 'card' ? 'card' : p.method === 'cash' ? 'cash' : 'online';
+  const paidWith = p.method === 'card' ? 'card' : p.method === 'cash' ? 'cash' : p.method.startsWith('bank:') ? 'transfer' : 'online';
   const open = db.orders.filter(o => p.order_ids.includes(o.id) && o.payment_status === 'unpaid').sort((a, b) => a.id - b.id);
   if (p.split?.items) p.split.items.forEach(([id, index]) => {
     const o = open.find(order => order.id === id), item = o?.items[index];
     if (item && !item.paid) { item.paid = true; o.paid_part = (o.paid_part || 0) + item.price; }
   });
   else if (p.split?.people) {
-    let rest = p.amount;
+    let rest = p.amount - (p.tip || 0);
     open.forEach(o => { const share = Math.max(0, Math.min(rest, o.total - (o.paid_part || 0))); o.paid_part = (o.paid_part || 0) + share; rest -= share; });
   }
   open.filter(o => !p.split || (o.paid_part || 0) >= o.total)
@@ -493,7 +509,13 @@ const routes = [
     Object.assign(r(), {name, tables_count: tables});
     if (body.google_review_url !== undefined) r().google_review_url = review;
     if (body.country_code !== undefined) r().country_code = body.country_code || null;
-    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled', 'waitlist_enabled']) if (body[key] !== undefined) r()[key] = body[key];
+    for (const key of ['currency', 'delivery_enabled', 'accept_cash', 'accept_card', 'ordering_enabled', 'reservations_enabled', 'waitlist_enabled', 'tips_enabled']) if (body[key] !== undefined) r()[key] = body[key];
+    if (body.tax_rate !== undefined) {
+      const rate = int(body.tax_rate);
+      if (!(rate >= 0 && rate <= 5000)) throw bad('Enter a tax rate from 0 to 50 %.');
+      r().tax_rate = rate;
+    }
+    if (body.tax_label !== undefined) r().tax_label = trimmed(body.tax_label);
     return OK;
   }],
   ['DELETE', /^\/me$/, () => { throw bad('The demo restaurant cannot be deleted. Use "Reset demo" at the top to start over.'); }],
@@ -519,7 +541,12 @@ const routes = [
   ['PUT', /^\/payments\/(stripe|mollie|paypal|razorpay|mercadopago|paystack|sumup)$/, () => { throw bad('Online payments work in TableMan on your own computer, not in this demo.'); }],
   ['GET', /^\/checkout$/, () => checkoutView()],
   ['PUT', /^\/checkout$/, (m, body) => {
-    if (body.receipt_printer) throw bad('Receipt printers work in TableMan on your own computer, not in this demo.');
+    if (body.receipt_printer || body.kitchen_printer) throw bad('Printers work in TableMan on your own computer, not in this demo.');
+    if (body.bank) {
+      const scheme = BANK_SCHEMES[r().currency];
+      if (!scheme) throw bad('TableMan has no bank payment codes for this currency yet.');
+      db.bank = Object.keys(body.bank).length ? {...body.bank, scheme} : null;
+    }
     if (Array.isArray(body.hidden)) db.checkoutHidden = body.hidden.filter(id => CHECKOUT_METHODS.some(([known]) => known === id));
     return checkoutView();
   }],
@@ -540,13 +567,18 @@ const routes = [
     const known = CHECKOUT_METHODS.find(([id]) => id === method);
     if (!known) throw bad('Unknown payment method');
     db.payments ||= [];
-    const {amount, split} = splitPart(orders, int(body.people), body.items);
+    const {amount: part, split} = splitPart(orders, int(body.people), body.items);
+    const tip = int(body.tip) || 0;
+    if (tip < 0 || tip > part) throw bad('The tip cannot be more than the bill.');
+    const amount = part + tip;
     if (db.payments.some(other => other.status === 'pending' && (split || other.split) && other.order_ids.some(id => orders.some(o => o.id === id)))) {
       throw new Fail(409, 'Another payment for this bill is in progress. Finish or cancel it first.');
     }
-    const p = {id: nextId(), status: 'pending', message: null, amount, split, currency: orders[0].currency,
-      provider: method === 'cash' ? 'cash' : method.split(':')[0], reader: body.reader || null, method, receipt_token: token(), started: Date.now(),
-      qr: ['scan', 'phone'].includes(known[2]) ? `https://example.com/tableman-demo-payment/${method}` : null,
+    const id = nextId();
+    const qr = known[2] === 'transfer' ? `BCD\n002\n1\nSCT\n\n${db.bank?.name || ''}\n${db.bank?.iban || ''}\nEUR${(amount / 100).toFixed(2)}\n\n\nTM${id}`
+      : ['scan', 'phone'].includes(known[2]) ? `https://example.com/tableman-demo-payment/${method}` : null;
+    const p = {id, status: 'pending', message: null, amount, tip, split, currency: orders[0].currency,
+      provider: method === 'cash' ? 'cash' : method.split(':')[0], reader: body.reader || null, method, receipt_token: token(), started: Date.now(), qr,
       table_number: table, order_id: order, order_ids: orders.map(o => o.id)};
     db.payments.push(p);
     return paymentView(p);
@@ -575,10 +607,11 @@ const routes = [
       .filter(item => p.split?.items ? p.split.items.some(([id, i]) => id === item.order && i === item.index) : !(p.split == null && item.paid))
       .map(item => ({...item, paid: false}));
     const sum = items.reduce((total, item) => total + item.price, 0);
+    const tip = p.tip || 0, rate = r().tax_rate || 0;
     return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null},
       table_number: p.table_number, order_id: p.order_id, lines: lines(items),
-      split: p.split?.people || (!p.split && sum !== p.amount) ? 'equal' : p.split?.items ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
-      amount: p.amount, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
+      split: p.split?.people || (!p.split && sum !== p.amount - tip) ? 'equal' : p.split?.items ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
+      amount: p.amount, tip, tax: rate ? {label: r().tax_label || 'Tax', rate, amount: includedTax(p.amount - tip, rate)} : null, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
       paid_at: iso(paidAt), local_time: new Date(paidAt).toLocaleString()};
   }],
   ['GET', /^\/backup$/, () => ({tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db})],
@@ -644,6 +677,9 @@ const routes = [
     return db.orders.filter(o => !status || o.status === status).sort((a, b) => b.id - a.id).slice(0, 200).map(orderView);
   }],
   ['POST', /^\/orders$/, (m, body) => placeOrder(body, 'staff')],
+  ['POST', /^\/orders\/\d+\/ticket$/, () => { throw bad('Kitchen printers work in TableMan on your own computer, not in this demo.'); }],
+  ['GET', /^\/reservations\/calendar$/, () => { throw bad('The bookings calendar works in TableMan on your own computer, not in this demo.'); }],
+  ['POST', /^\/reservations\/calendar$/, () => { throw bad('The bookings calendar works in TableMan on your own computer, not in this demo.'); }],
   ['PUT', /^\/orders\/(\d+)$/, (m, body) => {
     const order = findBy(db.orders, m[1], 'Order');
     if (![...ACTIVE, 'completed', 'cancelled'].includes(body.status)) throw bad('Invalid status');
@@ -920,21 +956,27 @@ function dayReport(date) {
   const takings = {};
   const add = (method, amount) => { takings[method] ||= {amount: 0, payments: 0}; takings[method].amount += amount; takings[method].payments += 1; };
   db.orders.filter(o => o.payment_status === 'paid' && o.paid_at && within(o.paid_at) && o.total - (o.paid_part || 0) > 0)
-    .forEach(o => add(['cash', 'card', 'online', 'other'].includes(o.payment_method) ? o.payment_method : 'unrecorded', o.total - (o.paid_part || 0)));
-  (db.payments || []).filter(p => p.split && p.status === 'paid' && within(iso(p.paid)))
-    .forEach(p => add(p.method === 'cash' ? 'cash' : p.method === 'card' ? 'card' : 'online', p.amount));
+    .forEach(o => add(['cash', 'card', 'transfer', 'online', 'other'].includes(o.payment_method) ? o.payment_method : 'unrecorded', o.total - (o.paid_part || 0)));
+  const taking = p => p.method === 'cash' ? 'cash' : p.method === 'card' ? 'card' : p.method.startsWith('bank:') ? 'transfer' : 'online';
+  const paidToday = (db.payments || []).filter(p => p.status === 'paid' && within(iso(p.paid)));
+  paidToday.filter(p => p.split).forEach(p => add(taking(p), p.amount));
+  // Tips of whole-bill payments come on top of their orders.
+  paidToday.filter(p => !p.split && p.tip > 0).forEach(p => { add(taking(p), p.tip); takings[taking(p)].payments -= 1; });
+  const tips = paidToday.reduce((sum, p) => sum + (p.tip || 0), 0);
+  const taxed = Object.values(takings).reduce((sum, t) => sum + t.amount, 0) - tips;
   const placed = db.orders.filter(o => within(o.created_at) && o.status !== 'awaiting_payment');
   const live = placed.filter(o => o.status !== 'cancelled');
   const unpaid = live.filter(o => o.payment_status === 'unpaid');
   const counts = {};
   live.flatMap(o => o.items).forEach(item => { counts[item.name] ||= {name: item.name, quantity: 0, revenue: 0}; counts[item.name].quantity += 1; counts[item.name].revenue += item.price; });
-  const labels = {cash: 'Cash', card: 'Card', online: 'Online and app payments', other: 'Other', unrecorded: 'Not recorded'};
+  const labels = {cash: 'Cash', card: 'Card', transfer: 'Bank transfer', online: 'Online and app payments', other: 'Other', unrecorded: 'Not recorded'};
   const close = db.closes?.[day];
   return {
     day, today: day === dayKey(Date.now()), timezone: localZone(), currency: r().currency,
     takings: Object.keys(labels).filter(method => takings[method]).map(method => ({method, label: labels[method], ...takings[method]})),
     takings_total: Object.values(takings).reduce((sum, t) => sum + t.amount, 0),
     expected_cash: takings.cash?.amount || 0,
+    tips, tax: {label: r().tax_label || 'Tax', amount: includedTax(taxed, r().tax_rate || 0)},
     orders: {count: live.length, cancelled: placed.length - live.length, sales: live.reduce((sum, o) => sum + o.total, 0), unpaid_count: unpaid.length,
       unpaid_total: unpaid.reduce((sum, o) => sum + o.total - (o.paid_part || 0), 0), other_currency: 0},
     top_items: Object.values(counts).sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue).slice(0, 10),

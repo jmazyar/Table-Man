@@ -8,11 +8,13 @@
 mod auth;
 mod autobackup;
 mod backup;
+mod bankqr;
 mod checkout;
 mod config;
 mod countries;
 mod db;
 mod error;
+mod install;
 mod mdns;
 mod menu;
 mod orders;
@@ -48,6 +50,8 @@ pub struct AppState {
     pub jwt: auth::Jwt,
     pub limiter: util::RateLimiter,
     pub mailer: util::Mailer,
+    /// Settings of this installation: the email account and the extra backup folder.
+    pub install: install::Store,
     pub devices: util::Devices,
     /// Serialises changes that read and then write (orders, bookings, settings), as row locks would.
     pub lock: tokio::sync::Mutex<()>,
@@ -155,9 +159,11 @@ async fn run(ready: Option<mpsc::Sender<Result<Ready, String>>>) -> Result<(), B
     open_log(&cfg.data_dir);
     let db = db::connect(&cfg.database_url).await?;
     let announcement = mdns::announce(&cfg);
+    let install = install::Store::load(&cfg.data_dir);
     let state = Arc::new(AppState {
         jwt: auth::Jwt::new(&cfg.jwt_secret),
-        mailer: util::Mailer::new(&cfg),
+        mailer: util::Mailer::new(&cfg, install.get().mail.as_ref()),
+        install,
         limiter: util::RateLimiter::default(),
         devices: util::Devices::default(),
         lock: tokio::sync::Mutex::new(()),
@@ -237,6 +243,7 @@ fn api() -> Router<St> {
         .merge(terminals::routes())
         .merge(checkout::routes())
         .merge(waitlist::routes())
+        .merge(install::routes())
         .merge(public::routes())
         .fallback(|| async { error::not_found("Not found") })
 }

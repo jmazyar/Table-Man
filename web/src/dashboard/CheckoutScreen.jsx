@@ -12,6 +12,10 @@ const IDLE_MS = 120 * 1000;
 
 /** One equal share of `total` among `people`, rounded up as the server does. */
 const shareOf = (total, people) => Math.ceil(total / people);
+/** Tip buttons, in percent of what the guest pays. */
+const TIPS = [5, 10, 15];
+/** Paid once staff confirm it: cash, or a bank transfer code. */
+const staffConfirmed = method => method === 'cash' || method?.startsWith('bank:');
 
 /** A − n + stepper for touch screens. */
 function Stepper({value, min, max, onChange, label}) {
@@ -57,6 +61,7 @@ export default function CheckoutScreen() {
   const [people, setPeople] = useState(2);
   const [picked, setPicked] = useState({});
   const [left, setLeft] = useState(0);
+  const [tip, setTip] = useState(0);
   const lastTouch = useRef(Date.now());
 
   useEffect(() => {
@@ -71,13 +76,13 @@ export default function CheckoutScreen() {
 
   const reset = () => {
     setStep('start'); setTarget(null); setBill(null); setPayment(null); setReceipt(null); setMessage(''); setOrderNumber('');
-    setSplit(null); setPeople(2); setPicked({}); setLeft(0);
+    setSplit(null); setPeople(2); setPicked({}); setLeft(0); setTip(0);
   };
 
   // An unattended screen goes back to the start; a finished one sooner.
   usePolling(() => {
     const idle = Date.now() - lastTouch.current;
-    if (['review', 'split', 'methods'].includes(step) && idle > IDLE_MS) reset();
+    if (['review', 'split', 'tip', 'methods'].includes(step) && idle > IDLE_MS) reset();
     if (step === 'done' && idle > IDLE_MS / 2) reset();
   }, 5000, [step]);
 
@@ -101,8 +106,11 @@ export default function CheckoutScreen() {
   const lineKey = line => `${line.name}|${line.price}`;
   const pickedTotal = bill ? bill.lines.reduce((sum, line) => sum + (picked[lineKey(line)] || 0) * line.price, 0) : 0;
   const due = !bill ? 0 : split?.people ? shareOf(bill.total, split.people) : split?.items ? pickedTotal : bill.total;
-  const chooseShare = () => { setSplit({people}); setStep('methods'); };
-  const chooseItems = () => { setSplit({items: picked}); setStep('methods'); };
+  const tips = !!settings.data?.tips_enabled;
+  // After choosing what to pay: a tip, if the restaurant offers tips, then how to pay.
+  const toPaying = () => { setTip(0); setStep(tips ? 'tip' : 'methods'); };
+  const chooseShare = () => { setSplit({people}); toPaying(); };
+  const chooseItems = () => { setSplit({items: picked}); toPaying(); };
 
   const readerList = readers.data?.readers || [];
   const reader = readerList.find(r => r.id === localStorage.getItem(READER)) || readerList[0];
@@ -112,6 +120,7 @@ export default function CheckoutScreen() {
   const pay = chosen => act(async () => {
     setMessage('');
     const body = chosen.kind === 'reader' ? {reader: reader.id} : {method: chosen.id, receipt_base: shareBase()};
+    if (tip > 0) body.tip = tip;
     if (split?.people) body.people = split.people;
     if (split?.items) body.items = bill.lines.filter(line => split.items[lineKey(line)] > 0)
       .map(line => ({name: line.name, price: line.price, count: split.items[lineKey(line)]}));
@@ -153,7 +162,8 @@ export default function CheckoutScreen() {
   const cancel = () => act(async () => update(await api(`/terminal-payments/${payment.id}/cancel`, send('POST', {}))));
   const simulate = () => act(async () => update(await api(`/terminal-payments/${payment.id}/simulate`, send('POST', {}))));
   const confirmCash = () => act(async () => {
-    const password = await ask('Staff: enter your password to confirm the cash was received.', {action: 'Confirm', input: {type: 'password', label: 'Password'}});
+    const what = payment.method === 'cash' ? 'the cash was received' : 'the money arrived in your bank account';
+    const password = await ask(`Staff: enter your password to confirm ${what}.`, {action: 'Confirm', input: {type: 'password', label: 'Password'}});
     if (password) update(await api(`/terminal-payments/${payment.id}/cash`, send('POST', {password})));
   });
   const printOnPrinter = () => act(async () => {
@@ -218,7 +228,7 @@ export default function CheckoutScreen() {
       <div className="checkout-actions">
         <button type="button" className="secondary" onClick={reset}>Back</button>
         <button type="button" className="secondary" onClick={() => { setPicked({}); setStep('split'); }}>Split the bill</button>
-        <button type="button" onClick={() => { setSplit(null); setStep('methods'); }}>Pay {money(bill.total, bill.currency)}</button>
+        <button type="button" onClick={() => { setSplit(null); toPaying(); }}>Pay {money(bill.total, bill.currency)}</button>
       </div>
     </section>}
 
@@ -249,15 +259,31 @@ export default function CheckoutScreen() {
       <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep('review')}>Back</button></div>
     </section>}
 
+    {step === 'tip' && bill && <section className="checkout-step">
+      <h2>Would you like to add a tip?</h2>
+      <p>To {money(due, bill.currency)}. Thank you, it goes to the team.</p>
+      <div className="checkout-tiles checkout-tips">
+        {TIPS.map(percent => {
+          const amount = Math.round(due * percent / 100);
+          return <button type="button" key={percent} onClick={() => { setTip(amount); setStep('methods'); }}>
+            <span>{percent} %</span><small>{money(amount, bill.currency)}</small>
+          </button>;
+        })}
+        <button type="button" className="secondary" onClick={() => { setTip(0); setStep('methods'); }}><span>No tip</span></button>
+      </div>
+      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep(split ? 'split' : 'review')}>Back</button></div>
+    </section>}
+
     {step === 'methods' && bill && <section className="checkout-step">
-      <h2>How would you like to pay {money(due, bill.currency)}?</h2>
+      <h2>How would you like to pay {money(due + tip, bill.currency)}?</h2>
+      {tip > 0 && <p>{money(due, bill.currency)} and a tip of {money(tip, bill.currency)}.</p>}
       {methods.length ? <div className="checkout-tiles checkout-methods">
         {methods.map(m => <button type="button" key={m.id} className={`method-${m.kind}`} disabled={busy} onClick={() => pay(m)}>
           <span>{m.label}</span>
-          <small>{({reader: 'Card reader', scan: 'Scan with the app', phone: 'Pay on your phone', cash: 'At the counter'})[m.kind]}</small>
+          <small>{({reader: 'Card reader', scan: 'Scan with the app', phone: 'Pay on your phone', cash: 'At the counter', transfer: 'With your bank app'})[m.kind]}</small>
         </button>)}
       </div> : <p>No payment methods are set up. Staff set them up under More → Payments.</p>}
-      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep(split ? 'split' : 'review')}>Back</button></div>
+      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep(tips ? 'tip' : split ? 'split' : 'review')}>Back</button></div>
     </section>}
 
     {step === 'paying' && payment && <section className="checkout-step checkout-paying">
@@ -267,6 +293,7 @@ export default function CheckoutScreen() {
       <p role="status">Waiting for the payment…</p>
       <div className="checkout-actions">
         {payment.method === 'cash' && <button type="button" disabled={busy} onClick={confirmCash}>Staff: cash received</button>}
+        {staffConfirmed(payment.method) && payment.method !== 'cash' && <button type="button" disabled={busy} onClick={confirmCash}>Staff: payment received</button>}
         {payment.method === 'card' && reader?.simulated && reader?.test_mode && reader?.provider === 'stripe' &&
           <button type="button" disabled={busy} onClick={simulate}>Simulate card tap</button>}
         <button type="button" className="secondary" disabled={busy} onClick={cancel}>Cancel</button>

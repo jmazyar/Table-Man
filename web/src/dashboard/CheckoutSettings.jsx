@@ -3,7 +3,51 @@ import {api, send} from '../lib/api';
 import {base} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 
-const KIND = {reader: 'on the card reader', scan: 'code scanned with the app', phone: 'code opens a payment page on the phone', cash: 'confirmed by staff'};
+const KIND = {reader: 'on the card reader', scan: 'code scanned with the app', phone: 'code opens a payment page on the phone', cash: 'confirmed by staff',
+  transfer: 'bank app code, confirmed by staff'};
+
+/** The bank details each bank code scheme needs, by the scheme of the restaurant's currency. */
+const BANK = {
+  epc: {title: 'Bank transfer code (SEPA)', about: 'A "GiroCode" that most banking apps in Germany, Austria, the Netherlands, Belgium, Finland and other euro countries scan: it fills in your account, the amount and a reference.',
+    fields: [['name', 'Account holder', 'Garden Table GmbH'], ['iban', 'IBAN', 'DE89 3704 0044 0532 0130 00'], ['bic', 'BIC (optional)', '']]},
+  paynow: {title: 'PayNow code', about: 'An SGQR PayNow code with the amount, for any Singapore banking app or PayLah!. Free, straight to your bank account.',
+    fields: [['name', 'Name shown to guests', 'Garden Table'], ['id', 'Mobile number or UEN', '9123 4567 or 201912345K']]},
+  upi: {title: 'UPI code', about: 'A UPI code with the amount for Google Pay, PhonePe, Paytm or any bank app.',
+    fields: [['name', 'Name shown to guests', 'Garden Table'], ['vpa', 'UPI ID', 'gardentable@okhdfcbank']]},
+  pix: {title: 'Pix code', about: 'A Pix code (BR Code) with the amount, for any Brazilian banking app.',
+    fields: [['name', 'Account holder (no accents)', 'Garden Table'], ['city', 'City (no accents)', 'Sao Paulo'], ['key', 'Pix key', 'CPF, CNPJ, phone, email or random key']]},
+  promptpay: {title: 'PromptPay code', about: 'A Thai QR Payment code with the amount, for any Thai banking app.',
+    fields: [['id', 'Mobile number or 13-digit ID', '081 234 5678']]},
+};
+
+/** Bank details for transfer codes: no provider, no fees; staff confirm the money arrived. */
+function BankSettings({data, setData}) {
+  const action = useAction();
+  const scheme = BANK[data.bank_scheme];
+  if (!scheme) return <div className="card settings">
+    <h3>Bank transfer codes</h3>
+    <p>Bank transfer codes are available in euros, Singapore dollars, Indian rupees, Brazilian reais and Thai baht. Your currency is {data.currency}.</p>
+  </div>;
+  const saved = data.bank?.scheme === data.bank_scheme ? data.bank : {};
+  function save(event) {
+    event.preventDefault();
+    const bank = Object.fromEntries(new FormData(event.currentTarget));
+    action.run(async () => setData(await api('/checkout', send('PUT', {bank}))), 'Saved. The checkout screen now offers this code.');
+  }
+  const remove = () => action.run(async () => setData(await api('/checkout', send('PUT', {bank: {}}))), 'Bank details removed.');
+  return <form className="card settings" onSubmit={save} key={JSON.stringify(saved)}>
+    <h3>{scheme.title}</h3>
+    <p>{scheme.about} There is no provider and no fee: the money goes straight to your account. Check your banking app, then tap
+      <strong> Staff: payment received</strong> and enter your password, as with cash.</p>
+    {scheme.fields.map(([name, label, placeholder]) => <label key={name}>{label}
+      <input name={name} defaultValue={saved[name] || ''} placeholder={placeholder} required={!label.includes('optional')} autoComplete="off"/></label>)}
+    <p role="status">{action.message}</p>
+    <div className="guest-actions">
+      <button disabled={action.busy}>Save</button>
+      {data.bank && <button type="button" className="text danger" disabled={action.busy} onClick={remove}>Remove</button>}
+    </div>
+  </form>;
+}
 
 /** Sets up the checkout screen: which payment methods it offers, and the receipt printer. */
 export default function CheckoutSettings({me}) {
@@ -17,9 +61,8 @@ export default function CheckoutSettings({me}) {
   }
   function savePrinter(event) {
     event.preventDefault();
-    const {receipt_printer} = Object.fromEntries(new FormData(event.currentTarget));
-    action.run(async () => setData(await api('/checkout', send('PUT', {receipt_printer}))),
-      receipt_printer.trim() ? 'Receipt printer saved.' : 'Receipt printer removed. Receipts print through the browser.');
+    const {receipt_printer, kitchen_printer} = Object.fromEntries(new FormData(event.currentTarget));
+    action.run(async () => setData(await api('/checkout', send('PUT', {receipt_printer, kitchen_printer}))), 'Printers saved.');
   }
 
   return <section>
@@ -46,15 +89,20 @@ export default function CheckoutSettings({me}) {
         <input type="checkbox" checked={!m.hidden} disabled={action.busy} onChange={event => toggle(m.id, event.target.checked)}/>
         {' '}<strong>{m.label}</strong> · {KIND[m.kind]}{m.id.includes(':') ? ` · ${m.id.split(':')[0][0].toUpperCase()}${m.id.split(':')[0].slice(1)}` : ''}
       </label>)}
-      {data && methods.every(m => m.kind === 'cash') && <p>Connect Stripe, Mollie, PayPal or SumUp under More → Payments for cards and apps.</p>}
+      {data && methods.every(m => m.kind === 'cash' || m.kind === 'transfer') && <p>Connect Stripe, Mollie, PayPal or SumUp under More → Payments for cards and apps.</p>}
     </div>
+    {data && <BankSettings data={data} setData={setData}/>}
     <form className="card settings" onSubmit={savePrinter}>
-      <h3>Receipt printer</h3>
+      <h3>Printers</h3>
       <p>Receipts print through the tablet's print dialog. A network receipt printer (most thermal printers with a network
         port, using ESC/POS) can also print straight from TableMan: enter its address. Letters other than A–Z print best
         through the print dialog.</p>
-      <label>Printer address<input name="receipt_printer" defaultValue={data?.receipt_printer || ''} key={data?.receipt_printer || ''}
+      <label>Receipt printer<input name="receipt_printer" defaultValue={data?.receipt_printer || ''} key={`r${data?.receipt_printer || ''}`}
         placeholder="192.168.1.50 or 192.168.1.50:9100" autoComplete="off"/></label>
+      <label>Kitchen printer <span className="optional">(optional, can be the same printer)</span>
+        <input name="kitchen_printer" defaultValue={data?.kitchen_printer || ''} key={`k${data?.kitchen_printer || ''}`}
+          placeholder="192.168.1.51" autoComplete="off"/></label>
+      <small>With a kitchen printer, each order prints as a kitchen ticket when the kitchen accepts it.</small>
       <p role="status">{action.message}</p>
       <button disabled={action.busy}>Save</button>
     </form>

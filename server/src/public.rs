@@ -42,6 +42,7 @@ pub fn routes() -> Router<St> {
         .route("/public/{slug}/waitlist", get(waiting).post(join_waitlist))
         .route("/public/{slug}/waitlist/{token}", get(waitlist_place))
         .route("/public/{slug}/waitlist/{token}/leave", post(leave_waitlist))
+        .route("/public/{slug}/calendar/{file}", get(calendar))
 }
 
 async fn restaurant(State(st): State<St>, P(slug): P<String>) -> ApiResult {
@@ -269,4 +270,14 @@ async fn waitlist_place(State(st): State<St>, P((slug, token)): P<(String, Strin
 
 async fn leave_waitlist(State(st): State<St>, P((slug, token)): P<(String, String)>) -> ApiResult {
     waitlist::leave(&st, &slug, &token).await
+}
+
+/// The bookings calendar that the restaurant's calendar app subscribes to, at its private address.
+async fn calendar(State(st): State<St>, P((slug, file)): P<(String, String)>) -> ApiResult<Response> {
+    let text = reservations::calendar(&st, &slug, &file).await?;
+    Ok((
+        [(header::CONTENT_TYPE, "text/calendar; charset=utf-8".to_string()), (header::CACHE_CONTROL, "no-store".to_string())],
+        text,
+    )
+        .into_response())
 }

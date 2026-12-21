@@ -5,13 +5,17 @@
 //! (payments.rs): a card reader, WeChat Pay or PayNow codes that the guest's app scans straight
 //! from the screen, a code that opens a payment page on the guest's phone (Alipay, GrabPay,
 //! iDEAL, TWINT, PayPal, UPI through Razorpay, Mercado Pago, Paystack and more), or cash that a
-//! member of staff confirms. The payments
+//! member of staff confirms, or a bank transfer code for the restaurant's own account (bankqr.rs)
+//! that staff confirm the same way, with no provider fees. The payments
 //! themselves are bill payments of terminals.rs. Receipts are printed through the browser or sent
 //! to a network receipt printer, and every payment has a receipt page the guest can open by QR.
 //!
 //! A bill can be split: each guest pays an equal share of what is left, or the items they had.
 //! A part payment's `split` says what it covers, and `orders.paid_part` keeps what each order has
 //! received in parts until it is paid off.
+//!
+//! Receipts show the tax included in the prices and any tip, which is added to what the guest
+//! pays but not to the bill.
 
 use std::time::Duration;
 
@@ -45,6 +49,8 @@ pub enum Kind {
     Phone,
     /// At the counter; staff confirm it.
     Cash,
+    /// A bank transfer code for the restaurant's own account; staff confirm the money arrived.
+    Transfer,
 }
 
 impl Kind {
@@ -54,6 +60,7 @@ impl Kind {
             Kind::Scan => "scan",
             Kind::Phone => "phone",
             Kind::Cash => "cash",
+            Kind::Transfer => "transfer",
         }
     }
 }
@@ -76,6 +83,12 @@ const PHONE: &str = "Scan this code with your phone's camera and pay on the page
 /// providers (such as iDEAL through Stripe and Mollie) is shown once.
 pub const METHODS: &[Method] = &[
     Method { id: "card", label: "Card", kind: Kind::Reader, currencies: ALL, hint: "Tap, insert or swipe your card, phone or watch on the card reader." },
+    // Codes for the restaurant's own bank account: free of fees, confirmed by staff.
+    Method { id: "bank:epc", label: "Bank transfer", kind: Kind::Transfer, currencies: &["EUR"], hint: "Scan this code in your banking app. The account, amount and reference are filled in." },
+    Method { id: "bank:paynow", label: "PayNow", kind: Kind::Transfer, currencies: &["SGD"], hint: "Scan this code with PayLah!, your bank's app or any PayNow app." },
+    Method { id: "bank:upi", label: "UPI", kind: Kind::Transfer, currencies: &["INR"], hint: "Scan this code with any UPI app: Google Pay, PhonePe, Paytm or your bank's app." },
+    Method { id: "bank:pix", label: "Pix", kind: Kind::Transfer, currencies: &["BRL"], hint: "Scan this code with your bank's app to pay with Pix." },
+    Method { id: "bank:promptpay", label: "PromptPay", kind: Kind::Transfer, currencies: &["THB"], hint: "Scan this code with your banking app to pay with PromptPay." },
     Method { id: "stripe:wechat_pay", label: "WeChat Pay", kind: Kind::Scan, currencies: &["AUD", "CAD", "CHF", "CNY", "EUR", "GBP", "HKD", "SGD", "USD"], hint: "Open WeChat, tap + and Scan, and scan this code." },
     Method { id: "stripe:alipay", label: "Alipay", kind: Kind::Phone, currencies: &["AUD", "CAD", "CNY", "EUR", "GBP", "HKD", "SGD", "USD"], hint: "Scan this code with your phone's camera; the page that opens continues in Alipay." },
     Method { id: "stripe:paynow", label: "PayNow · PayLah!", kind: Kind::Scan, currencies: &["SGD"], hint: "Scan this code with PayLah!, your bank's app or any PayNow app." },
@@ -115,9 +128,10 @@ pub fn routes() -> Router<St> {
         .route("/receipts/{token}", get(public_receipt))
 }
 
-/// The methods this restaurant can offer: (method, hidden by the restaurant).
-async fn offered(c: &mut Conn, owner: i64) -> Result<(String, Vec<(&'static Method, bool)>, Option<String>), ApiError> {
-    let restaurant = sqlx::query("SELECT currency,checkout_hidden,receipt_printer FROM owners WHERE id=$1")
+/// The restaurant's checkout settings: currency, the methods it can offer (each with whether the
+/// restaurant hides it), and its row for the other settings.
+async fn offered(c: &mut Conn, owner: i64) -> Result<(String, Vec<(&'static Method, bool)>, sqlx::any::AnyRow), ApiError> {
+    let restaurant = sqlx::query("SELECT currency,checkout_hidden,receipt_printer,kitchen_printer,bank_details,tips_enabled FROM owners WHERE id=$1")
         .bind(owner)
         .fetch_optional(&mut *c)
         .await?
@@ -134,9 +148,12 @@ async fn offered(c: &mut Conn, owner: i64) -> Result<(String, Vec<(&'static Meth
         }
         connected.push(provider);
     }
+    let bank: Option<Value> = restaurant.text_opt("bank_details")?.and_then(|text| serde_json::from_str(&text).ok());
+    let bank_scheme = bank.as_ref().and_then(|b| b["scheme"].as_str().map(crate::bankqr::method_id));
     let usable = |m: &Method| -> bool {
         let provider_ok = match m.kind {
             Kind::Cash => true,
+            Kind::Transfer => bank_scheme.as_deref() == Some(m.id),
             Kind::Reader => connected.iter().any(|p| p == "stripe" || p == "sumup"),
             _ => m.id.split_once(':').is_some_and(|(p, _)| connected.iter().any(|c| c == p)),
         };
@@ -154,23 +171,33 @@ async fn offered(c: &mut Conn, owner: i64) -> Result<(String, Vec<(&'static Meth
         }
         list.push((m, hidden.iter().any(|h| h == m.id)));
     }
-    Ok((currency, list, restaurant.text_opt("receipt_printer")?))
+    Ok((currency, list, restaurant))
 }
 
 async fn settings(State(st): State<St>, user: AuthUser) -> ApiResult {
     let mut c = st.db.acquire().await?;
-    let (currency, list, printer) = offered(&mut c, user.restaurant_id).await?;
+    let (currency, list, restaurant) = offered(&mut c, user.restaurant_id).await?;
     let methods: Vec<Value> = list
         .iter()
         .map(|(m, hidden)| json!({"id": m.id, "label": m.label, "kind": m.kind.id(), "hint": m.hint, "hidden": hidden}))
         .collect();
-    Ok(Json(json!({"currency": currency, "methods": methods, "receipt_printer": printer})))
+    let bank: Option<Value> = restaurant.text_opt("bank_details")?.and_then(|text| serde_json::from_str(&text).ok());
+    Ok(Json(json!({
+        "currency": currency, "methods": methods,
+        "receipt_printer": restaurant.text_opt("receipt_printer")?, "kitchen_printer": restaurant.text_opt("kitchen_printer")?,
+        "tips_enabled": restaurant.flag("tips_enabled")?,
+        // Bank transfer codes: the scheme of the restaurant's currency, and the saved details.
+        "bank_scheme": crate::bankqr::scheme(&currency), "bank": bank,
+    })))
 }
 
 #[derive(Deserialize)]
 struct Save {
     hidden: Option<Vec<String>>,
     receipt_printer: Option<String>,
+    kitchen_printer: Option<String>,
+    /// Bank details for transfer codes; an empty object removes them.
+    bank: Option<Value>,
 }
 
 /// The receipt printer's address: a name or IP address, with an optional port (9100 if none).
@@ -186,10 +213,28 @@ fn printer_address(value: &str) -> Result<String, ApiError> {
     Ok(if has_port { value.to_string() } else { format!("{value}:9100") })
 }
 
-/// The methods to leave off the screen, and the receipt printer. Managers and owners.
+/// The methods to leave off the screen, the printers and the bank details. Managers and owners.
 async fn save(State(st): State<St>, user: AuthUser, Body(body): Body<Save>) -> ApiResult {
     let owner = user.require(Role::Manager)?;
     let mut sql = Sql::new("UPDATE owners SET id=id");
+    if let Some(bank) = &body.bank {
+        let empty = bank.as_object().is_some_and(|o| o.is_empty()) || bank.is_null();
+        let value = if empty {
+            None
+        } else {
+            let currency: String = {
+                let mut c = st.db.acquire().await?;
+                sqlx::query_scalar("SELECT currency FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?
+            };
+            Some(crate::bankqr::clean(&currency, bank)?.to_string())
+        };
+        sql.push(", bank_details=").arg(value);
+    }
+    if let Some(printer) = &body.kitchen_printer {
+        let printer = printer.trim();
+        let value = if printer.is_empty() { None } else { Some(printer_address(printer)?) };
+        sql.push(", kitchen_printer=").arg(value);
+    }
     if let Some(hidden) = &body.hidden {
         let known: Vec<&str> = hidden.iter().filter_map(|h| method(h).map(|m| m.id)).collect();
         sql.push(", checkout_hidden=").arg(json!(known).to_string());
@@ -419,13 +464,15 @@ async fn unlock(State(st): State<St>, user: AuthUser, Body(body): Body<Password>
 /// A payment's receipt: the restaurant, what was paid for and how.
 async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, ApiError> {
     let owner = payment.int("owner_id")?;
-    let restaurant = sqlx::query("SELECT name,address,phone,timezone,google_review_url FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let restaurant = sqlx::query("SELECT name,address,phone,timezone,google_review_url,tax_label FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
     let ids: Vec<i64> = serde_json::from_str(&payment.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
     let split: Option<Split> = payment.text_opt("split")?.and_then(|text| serde_json::from_str(&text).ok());
     let mut items: Vec<Value> = Vec::new();
     let mut bill_total = 0;
+    // The orders' tax rates, weighted by their totals.
+    let mut taxed = 0;
     if !ids.is_empty() {
-        let mut sql = Sql::new("SELECT id,items,total FROM orders WHERE owner_id=");
+        let mut sql = Sql::new("SELECT id,items,total,tax_rate FROM orders WHERE owner_id=");
         sql.arg(owner).push(" AND id IN (");
         for (i, id) in ids.iter().enumerate() {
             if i > 0 {
@@ -437,6 +484,7 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
         for row in sql.query().fetch_all(&mut *c).await? {
             let id = row.int("id")?;
             bill_total += row.int("total")?;
+            taxed += row.int("total")? * row.int("tax_rate")?;
             let list: Vec<Value> = serde_json::from_str(&row.text("items")?).unwrap_or_default();
             for (index, mut item) in list.into_iter().enumerate() {
                 // A guest who paid for their items gets those items on the receipt.
@@ -451,6 +499,16 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
             }
         }
     }
+    let tip = payment.int("tip")?;
+    let paid_for = payment.int("amount")? - tip;
+    let rate = if bill_total > 0 { (taxed + bill_total / 2) / bill_total } else { 0 };
+    let tax = (rate > 0).then(|| {
+        json!({
+            "label": restaurant.text_opt("tax_label").ok().flatten().unwrap_or_else(|| "Tax".into()),
+            "rate": rate,
+            "amount": included_tax(paid_for, rate),
+        })
+    });
     let zone: Tz = restaurant.text("timezone")?.parse().unwrap_or(chrono_tz::UTC);
     let when = payment.int("updated_at")?;
     let local = Utc.timestamp_millis_opt(when).single().map(|t| t.with_timezone(&zone).format("%Y-%m-%d %H:%M").to_string());
@@ -469,11 +527,14 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
         "split": match split {
             Some(Split::People(_)) => Some("equal"),
             Some(Split::Items(_)) => Some("items"),
-            None if items.iter().map(price).sum::<i64>() != payment.int("amount")? => Some("equal"),
+            None if items.iter().map(price).sum::<i64>() != paid_for => Some("equal"),
             None => None,
         },
         "bill_total": bill_total,
+        // What the guest paid, with the tip; the tax is the part of the rest that is tax.
         "amount": payment.int("amount")?,
+        "tip": tip,
+        "tax": tax,
         "currency": payment.text("currency")?,
         "method": method_label(payment.text_opt("method")?.as_deref()),
         "paid_at": iso(when),
@@ -481,7 +542,21 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
     }))
 }
 
-const RECEIPT_COLUMNS: &str = "id,owner_id,order_ids,status,table_number,order_id,amount,currency,method,split,updated_at";
+const RECEIPT_COLUMNS: &str = "id,owner_id,order_ids,status,table_number,order_id,amount,tip,currency,method,split,updated_at";
+
+/// The tax included in a price, for a rate in hundredths of a percent.
+pub(crate) fn included_tax(amount: i64, rate: i64) -> i64 {
+    if rate <= 0 {
+        return 0;
+    }
+    (amount * rate * 2 + 10000 + rate) / (2 * (10000 + rate))
+}
+
+/// A rate in hundredths of a percent as people write it: 19 %, 7.5 %.
+pub(crate) fn percent(rate: i64) -> String {
+    let text = format!("{}.{:02}", rate / 100, rate % 100);
+    format!("{} %", text.trim_end_matches('0').trim_end_matches('.'))
+}
 
 async fn find_receipt(c: &mut Conn, token: &str) -> Result<sqlx::any::AnyRow, ApiError> {
     sqlx::query(&format!("SELECT {RECEIPT_COLUMNS} FROM payments WHERE receipt_token=$1 AND kind='terminal'"))
@@ -528,14 +603,24 @@ fn receipt_text(receipt: &Value, width: usize) -> Vec<String> {
     }
     out.push("-".repeat(width));
     let currency = receipt["currency"].as_str().unwrap_or("");
+    let tip = receipt["tip"].as_i64().unwrap_or(0);
+    let amount = receipt["amount"].as_i64().unwrap_or(0);
     if receipt["split"] == "equal" {
         out.push(row("Bill total", &money(receipt["bill_total"].as_i64().unwrap_or(0))));
-        out.push(row(&format!("YOUR SHARE {currency}"), &money(receipt["amount"].as_i64().unwrap_or(0))));
-        out.push(row("Paid by", receipt["method"].as_str().unwrap_or("")));
-        return out;
     }
-    out.push(row(&format!("TOTAL {currency}"), &money(receipt["amount"].as_i64().unwrap_or(0))));
+    if tip > 0 {
+        out.push(row(if receipt["split"] == "equal" { "Your share" } else { "Subtotal" }, &money(amount - tip)));
+    }
+    if tip > 0 {
+        out.push(row("Tip", &money(tip)));
+    }
+    let label = if receipt["split"] == "equal" && tip == 0 { "YOUR SHARE" } else { "TOTAL" };
+    out.push(row(&format!("{label} {currency}"), &money(amount)));
     out.push(row("Paid by", receipt["method"].as_str().unwrap_or("")));
+    if let Some(rate) = receipt["tax"]["rate"].as_i64() {
+        let name = receipt["tax"]["label"].as_str().unwrap_or("Tax");
+        out.push(row(&format!("incl. {name} {}", percent(rate)), &money(receipt["tax"]["amount"].as_i64().unwrap_or(0))));
+    }
     out
 }
 
@@ -653,6 +738,30 @@ mod tests {
         assert!(lines.iter().all(|l| l.chars().count() <= 42));
         assert!(lines[0].ends_with("25.00"));
         assert_eq!(printable("Café 面"), b"Caf? ?".to_vec());
+    }
+
+    #[test]
+    fn receipts_show_tips_and_included_tax() {
+        let receipt = json!({
+            "lines": [{"name": "Risotto", "price": 1400, "count": 2}], "amount": 3080, "tip": 280, "currency": "EUR",
+            "method": "Cash", "tax": {"label": "VAT", "rate": 1900, "amount": 447},
+        });
+        let lines = receipt_text(&receipt, 42);
+        assert!(lines.iter().any(|l| l.starts_with("Subtotal") && l.ends_with("28.00")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Tip") && l.ends_with("2.80")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("TOTAL EUR") && l.ends_with("30.80")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("incl. VAT 19 %") && l.ends_with("4.47")), "{lines:?}");
+    }
+
+    #[test]
+    fn included_tax_is_rounded_to_the_cent() {
+        assert_eq!(included_tax(2800, 1900), 447);
+        assert_eq!(included_tax(1190, 1900), 190);
+        assert_eq!(included_tax(1000, 0), 0);
+        assert_eq!(included_tax(107, 700), 7);
+        assert_eq!(percent(1900), "19 %");
+        assert_eq!(percent(750), "7.5 %");
+        assert_eq!(percent(1025), "10.25 %");
     }
 
     fn bill() -> Vec<OpenOrder> {

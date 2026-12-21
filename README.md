@@ -24,7 +24,8 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Found on Google, for free: menu, prices, opening hours and booking and ordering links in a format Google reads, a sitemap, Search Console verification, step-by-step linking of the Google Business Profile, directions, and review prompts after paying and on receipts.
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
 - Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
-- Checkout screen at the counter: guests find their bill, check the items, split it in equal shares or pay for their own dishes, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
+- Checkout screen at the counter: guests find their bill, check the items, split it in equal shares or pay for their own dishes, add a tip, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
+- Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, PayNow, UPI, Pix and PromptPay, confirmed by staff like cash.
 - The menu in up to eight more languages, chosen by the guest, with right-to-left scripts such as Arabic and Hebrew.
 - Walk-in waitlist: guests join from a QR code at the door, see how many parties are ahead and are told on their phone when their table is ready.
 - Live order status: received, accepted, being prepared, ready.
@@ -35,14 +36,15 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Made for a tablet at the counter: four large service buttons (Tables, Kitchen, Orders, Bookings), everything else under More, and a checklist that walks a new restaurant to its first service.
 - Turn guest ordering, online booking and delivery on or off; with ordering off, the guest page is a menu to read.
 - Tables view with status, waiting table requests, open bills, quick dish search when adding to a bill, and settling the bill by cash, card or other method.
-- Kitchen board by stage with late-ticket highlighting, a full-screen kitchen display, and sound and browser alerts for new orders and requests.
-- Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff.
-- Menu editing with photos, ordering and availability.
+- Kitchen board by stage with late-ticket highlighting, a full-screen kitchen display, kitchen tickets on a network printer, and sound and browser alerts for new orders and requests.
+- Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff. The bookings also appear in Google Calendar, Apple Calendar or Outlook through a private calendar address.
+- Menu editing with photos, ordering and availability, and a printable paper menu in any of the menu's languages.
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
-- End of day: takings by cash, card and app payments, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
+- Tax included in prices (VAT, GST) on receipts, the CSV export and the day report.
+- End of day: takings by cash, card, bank transfer and app payments, tips, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
 - Guest page designs with a title photo, shareable links and printable table QR codes.
-- Team accounts with owner, manager and staff roles, password change and email password reset.
-- Backup and restore of the whole restaurant as one file, and a list of connected tablets and phones to check that each device reaches TableMan.
+- Team accounts with owner, manager and staff roles, password change and email password reset. Email through a free Gmail, Brevo, Zoho or iCloud account, set up in the app with a test email.
+- Backup and restore of the whole restaurant as one file, daily copies that can also go to a Google Drive, OneDrive or Dropbox folder, and a list of connected tablets and phones to check that each device reaches TableMan.
 
 ## Screenshots
 

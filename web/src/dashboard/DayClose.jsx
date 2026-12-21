@@ -53,7 +53,11 @@ export default function DayClose({restaurant}) {
             {data.takings.length ? data.takings.map(t => <tr key={t.method}><td>{t.label}</td><td>{t.payments}</td><td>{money(t.amount, currency)}</td></tr>)
               : <tr><td colSpan="3">Nothing was paid on this day.</td></tr>}
           </tbody>
-          <tfoot><tr><th>Total taken</th><th/><th>{money(data.takings_total, currency)}</th></tr></tfoot>
+          <tfoot>
+            <tr><th>Total taken</th><th/><th>{money(data.takings_total, currency)}</th></tr>
+            {data.tips > 0 && <tr><td>Tips included</td><td/><td>{money(data.tips, currency)}</td></tr>}
+            {data.tax?.amount > 0 && <tr><td>{data.tax.label} included</td><td/><td>{money(data.tax.amount, currency)}</td></tr>}
+          </tfoot>
         </table>
         {data.takings.some(t => t.method === 'unrecorded') && <p className="qr-notice">“Not recorded” are orders marked paid without saying how. Choose cash or card when you mark an order paid.</p>}
         <div className="stats day-stats">

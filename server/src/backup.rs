@@ -43,7 +43,8 @@ const RESTAURANT: &[(&str, T)] = &[
     ("hero_image_hash", OptText), ("timezone", Text), ("reservation_duration_minutes", Int), ("reservation_capacity", OptInt),
     ("reservation_auto_confirm", Int), ("ordering_enabled", Int), ("reservations_enabled", Int),
     ("address", OptText), ("phone", OptText), ("cuisine", OptText), ("google_verification", OptText), ("checkout_hidden", OptText), ("receipt_printer", OptText),
-    ("waitlist_enabled", Int), ("menu_languages", OptText),
+    ("waitlist_enabled", Int), ("menu_languages", OptText), ("bank_details", OptText), ("tax_rate", Int), ("tax_label", OptText),
+    ("tips_enabled", Int), ("kitchen_printer", OptText), ("calendar_token", OptText),
 ];
 
 /// The restaurant's own tables, in the order they are restored. Row ids are not kept, except the
@@ -58,7 +59,7 @@ const TABLES: &[(&str, &[(&str, T)])] = &[
         ("table_number", OptInt), ("items", Text), ("total", Int), ("currency", Text), ("status", Text), ("fulfillment", Text),
         ("payment_method", OptText), ("payment_status", Text), ("paid_at", OptInt), ("delivery_name", OptText),
         ("delivery_phone", OptText), ("delivery_address", OptText), ("note", OptText), ("public_token", Text), ("source", Text),
-        ("created_at", Int), ("updated_at", Int), ("paid_part", Int),
+        ("created_at", Int), ("updated_at", Int), ("paid_part", Int), ("tax_rate", Int),
     ]),
     ("service_requests", &[("table_number", Int), ("request_type", Text), ("status", Text), ("created_at", Int), ("completed_at", OptInt)]),
     ("restaurant_tables", &[("table_number", Int), ("status", Text)]),

@@ -2,6 +2,8 @@ import React, {useEffect, useState} from 'react';
 import {api, send} from '../lib/api';
 import {currencies} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
+import BookingCalendar from './BookingCalendar';
+import EmailSettings from './EmailSettings';
 import ReservationSettings from './ReservationSettings';
 
 export default function Settings({me, reload}) {
@@ -9,7 +11,11 @@ export default function Settings({me, reload}) {
     <p className="eyebrow">YOUR RESTAURANT</p><h2>Settings</h2>
     <div className="settings-columns">
       <RestaurantSettings me={me} reload={reload}/>
-      <ReservationSettings key={me.tables_count}/>
+      <div className="settings-stack">
+        <ReservationSettings key={me.tables_count}/>
+        <BookingCalendar/>
+        {me.installation_owner && <EmailSettings me={me}/>}
+      </div>
     </div>
   </section>;
 }
@@ -47,6 +53,8 @@ function RestaurantSettings({me, reload}) {
     d.ordering_enabled = d.ordering_enabled === 'on';
     d.reservations_enabled = d.reservations_enabled === 'on';
     d.waitlist_enabled = d.waitlist_enabled === 'on';
+    d.tips_enabled = d.tips_enabled === 'on';
+    d.tax_rate = Math.round(Number(String(d.tax_rate || '0').replace(',', '.')) * 100);
     if (listed) d.selected_providers = selected;
     run(async () => { await api('/me', send('PUT', d)); await reload(); }, 'Settings saved.');
   }
@@ -74,6 +82,15 @@ function RestaurantSettings({me, reload}) {
       <label className="delivery-toggle"><input name="delivery_enabled" type="checkbox" defaultChecked={me.delivery_enabled}/> Order restaurant-managed delivery</label>
       <label className="delivery-toggle"><input name="waitlist_enabled" type="checkbox" defaultChecked={me.waitlist_enabled}/> Join a waitlist when all tables are taken, from a QR code at the door</label>
       <p>Switch off what you don't use. Guests still see your menu, and staff can still take orders and phone bookings.</p>
+    </fieldset>
+    <fieldset className="payment-settings">
+      <legend>Tax and tips</legend>
+      <div className="form-row">
+        <label>Tax included in prices (%)<input name="tax_rate" inputMode="decimal" defaultValue={me.tax_rate ? me.tax_rate / 100 : ''} placeholder="0, or e.g. 19"/></label>
+        <label>Name on receipts<input name="tax_label" maxLength="20" defaultValue={me.tax_label || ''} placeholder="VAT, GST, Tax"/></label>
+      </div>
+      <small>Menu prices are what guests pay. Receipts and the end-of-day report show how much of that is tax. Leave it empty if you do not charge tax.</small>
+      <label className="delivery-toggle"><input name="tips_enabled" type="checkbox" defaultChecked={me.tips_enabled}/> Offer tips on the checkout screen (5, 10 or 15 %)</label>
     </fieldset>
     <details className="provider-details">
     <summary>Payment and delivery services (optional)</summary>

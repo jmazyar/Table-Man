@@ -1,16 +1,62 @@
 import React, {useState} from 'react';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
-import {money} from '../lib/format';
+import {direction, money, translator} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import MenuEditor from './MenuEditor';
 import MenuLanguages from './MenuLanguages';
+
+/** Prints only the paper menu on the page. */
+function printMenu() {
+  const done = () => { document.body.classList.remove('printing-menu'); window.removeEventListener('afterprint', done); };
+  document.body.classList.add('printing-menu');
+  window.addEventListener('afterprint', done);
+  window.print();
+}
+
+/** A paper menu from the same dishes, in any of the menu's languages, to print or save as PDF. */
+function PaperMenu({restaurant, items, languages, onClose}) {
+  const [lang, setLang] = useState(languages?.base || 'en');
+  const [soldOut, setSoldOut] = useState(false);
+  const t = translator(languages, lang);
+  const shown = items.filter(item => soldOut || item.available);
+  const categories = [...new Set(shown.map(item => item.category?.trim() || ''))];
+  const codes = languages ? [languages.base, ...languages.extra] : [];
+  return <div className="card paper-menu-panel">
+    <div className="sectionhead">
+      <h3>Print the menu</h3>
+      <div className="guest-actions">
+        {codes.length > 1 && <label>Language<select value={lang} onChange={e => setLang(e.target.value)}>
+          {codes.map(code => <option key={code} value={code}>{languages.names[code] || code}</option>)}
+        </select></label>}
+        <label className="delivery-toggle"><input type="checkbox" checked={soldOut} onChange={e => setSoldOut(e.target.checked)}/> Include sold-out dishes</label>
+        <button type="button" onClick={printMenu}>Print or save as PDF</button>
+        <button type="button" className="secondary" onClick={onClose}>Close</button>
+      </div>
+    </div>
+    <article className="paper-menu" lang={lang} dir={direction(lang)}>
+      <h1>{restaurant.name}</h1>
+      {categories.map(category => <section key={category}>
+        {category && <h2>{t.category(category)}</h2>}
+        {shown.filter(item => (item.category?.trim() || '') === category).map(item => <div className="paper-dish" key={item.id}>
+          <div>
+            <strong>{t.name(item)}</strong>
+            {t.description(item) && <p>{t.description(item)}</p>}
+            {t.allergens(item) && <small>{t.allergens(item)}</small>}
+          </div>
+          <span>{money(item.price, restaurant.currency)}</span>
+        </div>)}
+      </section>)}
+    </article>
+  </div>;
+}
 
 /** Menu management. Staff can only mark dishes available or sold out. */
 export default function Menu({restaurant, canEdit}) {
   const menu = useResource('/menu');
   const languages = useResource('/menu/languages');
   const [editing, setEditing] = useState(null);
+  const [paper, setPaper] = useState(false);
   const {busy, message, run} = useAction();
   const act = (action, success) => run(async () => { await action(); await menu.reload(); }, success);
   const uploadPhoto = (id, file) => {
@@ -39,6 +85,9 @@ export default function Menu({restaurant, canEdit}) {
     {!canEdit && <p>Mark dishes as sold out or available again. A manager or the owner can change the menu.</p>}
     {(message || menu.error) && <p role="status">{message || menu.error}</p>}
     {canEdit && languages.data && <MenuLanguages languages={languages.data} categories={categories} onSaved={languages.setData}/>}
+    {items.length > 0 && (paper
+      ? <PaperMenu restaurant={restaurant} items={items} languages={languages.data} onClose={() => setPaper(false)}/>
+      : <p><button type="button" className="secondary" onClick={() => setPaper(true)}>Print the menu</button></p>)}
     <div className={canEdit ? 'grid' : ''}>
       <div className="card">
         {!menu.data ? <p role="status">Loading menu…</p> : items.length ? items.map((item, index) => <div className="item" key={item.id}>

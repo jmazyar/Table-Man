@@ -703,3 +703,29 @@ dialog.ask input { width: 100%; margin-bottom: 16px; }
   body.printing-day .day-report, body.printing-day .day-report * { visibility: visible; }
   body.printing-day .day-report { position: absolute; left: 0; top: 0; width: 100%; border: 0; box-shadow: none; font-family: sans-serif; color: #000; }
 }
+
+/* Settings: a column of cards */
+.settings-stack { display: grid; gap: 20px; align-items: start; }
+.email-settings .hint { color: var(--muted); font-size: .9rem; margin-top: -4px; }
+
+/* Checkout screen: tips and the tax line on receipts */
+.checkout-tips button span { font-size: 1.7rem; }
+.receipt .receipt-tax td { color: var(--muted); font-size: .85rem; }
+
+/* The paper menu: shown on the page, and alone when printed */
+.paper-menu-panel .sectionhead { align-items: center; }
+.paper-menu-panel .guest-actions { align-items: center; flex-wrap: wrap; }
+.paper-menu-panel label { margin: 0; }
+.paper-menu { max-width: 720px; margin: 18px auto 0; padding: 28px 32px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.paper-menu h1 { text-align: center; font-size: 2rem; margin: 0 0 18px; }
+.paper-menu h2 { margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 1.2rem; text-transform: uppercase; letter-spacing: .06em; }
+.paper-dish { display: flex; justify-content: space-between; gap: 18px; padding: 7px 0; break-inside: avoid; }
+.paper-dish p { margin: 2px 0 0; color: var(--muted); }
+.paper-dish small { color: var(--muted); font-style: italic; }
+.paper-dish span { white-space: nowrap; font-weight: 600; }
+@media print {
+  body.printing-menu * { visibility: hidden; }
+  body.printing-menu .paper-menu, body.printing-menu .paper-menu * { visibility: visible; }
+  body.printing-menu .paper-menu { position: absolute; left: 0; top: 0; width: 100%; max-width: none; margin: 0; border: 0; padding: 0; font-family: Georgia, serif; color: #000; }
+  body.printing-menu .paper-dish p, body.printing-menu .paper-dish small { color: #333; }
+}

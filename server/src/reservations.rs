@@ -390,6 +390,7 @@ pub fn routes() -> Router<St> {
     Router::new()
         .route("/reservations", get(list).post(staff_booking))
         .route("/reservations/{id}", put(update))
+        .route("/reservations/calendar", get(calendar_link).post(new_calendar_link))
         .route("/reservation-settings", get(settings).put(save_settings))
         .route("/timezones", get(timezones))
 }
@@ -601,11 +602,142 @@ async fn timezones() -> Json<Value> {
     Json(json!(names))
 }
 
+// ---------------------------------------------------------------------------------------------
+// The bookings calendar: a private address that Google Calendar, Apple Calendar or Outlook
+// subscribe to, showing the restaurant's bookings. Anyone with the address can read it, so it
+// holds a random token that managers can replace.
+
+/// The calendar's address, made the first time it is asked for.
+async fn calendar_link(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let mut c = st.db.acquire().await?;
+    let row = sqlx::query("SELECT slug,calendar_token FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let token = match row.text_opt("calendar_token")? {
+        Some(token) => token,
+        None => {
+            let token = random_token(24);
+            sqlx::query("UPDATE owners SET calendar_token=$1 WHERE id=$2").bind(token.as_str()).bind(owner).execute(&mut *c).await?;
+            token
+        }
+    };
+    Ok(Json(calendar_view(&st, &row.text("slug")?, &token)))
+}
+
+/// A new address: calendars subscribed to the old one stop updating.
+async fn new_calendar_link(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let mut c = st.db.acquire().await?;
+    let token = random_token(24);
+    sqlx::query("UPDATE owners SET calendar_token=$1 WHERE id=$2").bind(token.as_str()).bind(owner).execute(&mut *c).await?;
+    let slug: String = sqlx::query_scalar("SELECT slug FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    Ok(Json(calendar_view(&st, &slug, &token)))
+}
+
+fn calendar_view(st: &St, slug: &str, token: &str) -> Value {
+    let online = crate::tunnel::address();
+    let base = online.clone().or_else(|| st.cfg.network_url()).unwrap_or_else(|| st.cfg.public_url.clone());
+    json!({"url": format!("{}/api/public/{slug}/calendar/{token}.ics", base.trim_end_matches('/')), "online": online.is_some()})
+}
+
+/// Text in a calendar field: backslashes, commas, semicolons and line breaks escaped.
+fn ics_text(text: &str) -> String {
+    text.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace(['\n', '\r'], "\\n")
+}
+
+/// Calendar lines are at most 75 bytes; longer ones continue on lines starting with a space.
+fn ics_fold(line: &str) -> String {
+    let mut out = String::new();
+    let mut length = 0;
+    for c in line.chars() {
+        if length + c.len_utf8() > 75 {
+            out.push_str("\r\n ");
+            length = 1;
+        }
+        out.push(c);
+        length += c.len_utf8();
+    }
+    out.push_str("\r\n");
+    out
+}
+
+fn ics_time(ms: i64) -> String {
+    datetime(ms).format("%Y%m%dT%H%M%SZ").to_string()
+}
+
+/// The restaurant's bookings from the last 30 days on, as an iCalendar file.
+pub async fn calendar(st: &St, slug: &str, file: &str) -> Result<String, ApiError> {
+    let token = file.strip_suffix(".ics").unwrap_or(file);
+    if token.len() < 16 || token.len() > 64 {
+        return Err(not_found("Calendar not found"));
+    }
+    let mut c = st.db.acquire().await?;
+    let restaurant = sqlx::query("SELECT id,name,reservation_duration_minutes FROM owners WHERE slug=$1 AND calendar_token=$2")
+        .bind(slug)
+        .bind(token)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(|| not_found("Calendar not found"))?;
+    let now = now_ms();
+    let rows = sqlx::query(
+        "SELECT id,guest_name,contact,party_size,starts_at,status,note,table_number FROM reservations \
+         WHERE owner_id=$1 AND status IN ('pending','confirmed','seated') AND starts_at >= $2 AND starts_at < $3 ORDER BY starts_at LIMIT 2000",
+    )
+    .bind(restaurant.int("id")?)
+    .bind(now - 30 * 86_400_000)
+    .bind(now + 366 * 86_400_000)
+    .fetch_all(&mut *c)
+    .await?;
+    let name = restaurant.text("name")?;
+    let minutes = restaurant.int("reservation_duration_minutes")?;
+    let mut out = String::new();
+    for line in ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TableMan//Bookings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"] {
+        out.push_str(&ics_fold(line));
+    }
+    out.push_str(&ics_fold(&format!("X-WR-CALNAME:{}", ics_text(&format!("{name} bookings")))));
+    out.push_str(&ics_fold("REFRESH-INTERVAL;VALUE=DURATION:PT15M"));
+    for row in &rows {
+        let starts = row.int("starts_at")?;
+        let pending = row.text("status")? == "pending";
+        let mut summary = format!("{} · {}", row.int("party_size")?, row.text("guest_name")?);
+        if pending {
+            summary.push_str(" (to confirm)");
+        }
+        let mut details = vec![format!("Contact: {}", row.text("contact")?)];
+        if let Some(table) = row.int_opt("table_number")? {
+            details.push(format!("Table {table}"));
+        }
+        if let Some(note) = row.text_opt("note")? {
+            details.push(format!("Note: {note}"));
+        }
+        out.push_str("BEGIN:VEVENT\r\n");
+        out.push_str(&ics_fold(&format!("UID:booking-{}@tableman", row.int("id")?)));
+        out.push_str(&ics_fold(&format!("DTSTAMP:{}", ics_time(now))));
+        out.push_str(&ics_fold(&format!("DTSTART:{}", ics_time(starts))));
+        out.push_str(&ics_fold(&format!("DTEND:{}", ics_time(starts + minutes * 60_000))));
+        out.push_str(&ics_fold(&format!("SUMMARY:{}", ics_text(&summary))));
+        out.push_str(&ics_fold(&format!("DESCRIPTION:{}", ics_text(&details.join("\n")))));
+        out.push_str(&ics_fold(if pending { "STATUS:TENTATIVE" } else { "STATUS:CONFIRMED" }));
+        out.push_str("END:VEVENT\r\n");
+    }
+    out.push_str("END:VCALENDAR\r\n");
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const BERLIN: Tz = chrono_tz::Europe::Berlin;
+
+    #[test]
+    fn calendar_text_is_escaped_and_folded() {
+        assert_eq!(ics_text("Ann, table 3; window\nseat"), "Ann\\, table 3\\; window\\nseat");
+        assert_eq!(ics_text("a\nb"), "a\\nb");
+        let long = format!("SUMMARY:{}", "é".repeat(60));
+        let folded = ics_fold(&long);
+        assert!(folded.split("\r\n").all(|line| line.len() <= 75), "{folded}");
+        assert_eq!(folded.replace("\r\n ", ""), format!("{long}\r\n"));
+    }
 
     fn monday() -> NaiveDate {
         NaiveDate::from_ymd_opt(2030, 6, 3).unwrap() // a Monday

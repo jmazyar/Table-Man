@@ -156,6 +156,8 @@ export PUBLIC_URL=http://192.168.1.20:8080
 
 ### Email
 
+The easiest way is in the app: **More → Settings → Email**, with presets for Gmail, Brevo, Zoho and iCloud and a test email (see [Email in the guide](guide.md#email)). The settings below are for servers set up without the window; when `MAIL_HOST` is set, it is used instead of the account chosen in the app.
+
 Without email settings TableMan works normally, but sends no emails. Instead, each message is written to **`tableman.log`** in the data folder (open it with Notepad or TextEdit). That is also where you find a password reset link if someone forgets their password.
 
 With email, guests get booking confirmations and you get an email for each new reservation. Use the SMTP settings from your email provider. They usually look like this:

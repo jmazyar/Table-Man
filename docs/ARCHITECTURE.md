@@ -47,7 +47,8 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `main.rs` | Startup, shared state, routing, middleware and the log (console and `tableman.log` in the data folder). With the control panel, the server runs on a background thread. |
 | `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups, going online and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build and Docker leave the feature out. |
 | `../assets/` | The app icon as PNG and ICO (made by `docs/scripts/make_icons.py` from the web app's `icon.svg`): window and tray icon, the Windows program icon (`build.rs`) and the Mac app icon (Publish). |
-| `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". |
+| `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". Each copy also goes to the backup folder chosen in `install.rs`, if any, where the last 14 are kept too. |
+| `install.rs` | Settings of the installation rather than of one restaurant, in `settings.json` in the data folder (readable only by the user running TableMan): the email account TableMan sends from, with a test email, and the folder that receives copies of the daily backups, such as a cloud drive folder. Only the owner of the first restaurant changes them. |
 | `config.rs` | Environment settings, data folder, the stored secret and the computer's network address. |
 | `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number. |
 | `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |
@@ -57,20 +58,22 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
 | `migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
 | `migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
+| `migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
-| `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer. |
+| `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
 | `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the provider catalog (`countries.rs`). |
 | `menu.rs` | Menu items, photos, availability, display order, and the menu's languages with each dish's translations. |
-| `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment. |
+| `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment, and kitchen tickets printed on the kitchen printer when an order is accepted. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
-| `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash confirmed by staff. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
+| `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash and bank transfer codes confirmed by staff, each with an optional tip. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
 | `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders. |
-| `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, splitting it (equal shares or by item), leaving the screen with a password, receipts (public by token) and ESC/POS receipt printing over the network. |
+| `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, splitting it (equal shares or by item), leaving the screen with a password, receipts with tips and the tax included (public by token) and ESC/POS receipt printing over the network. |
+| `bankqr.rs` | Payment codes for the restaurant's own bank account, with no provider: SEPA "GiroCode" (EPC QR) in euros, PayNow (SGQR) in Singapore dollars, UPI in rupees, Pix in reais and PromptPay in baht. Checks the bank details (IBAN check digits and the like) and builds each code. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
-| `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings and guest bookings with emails. |
-| `reports.rs` | Sales and activity report for a date range, the CSV order export, and the end-of-day report with the cash count. |
+| `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings, guest bookings with emails, and the bookings calendar (iCalendar) at a private address for calendar apps. |
+| `reports.rs` | Sales and activity report for a date range, the CSV order export with the tax included, and the end-of-day report with the cash count, tips and tax. |
 | `waitlist.rs` | The walk-in waitlist: staff list, calling a party to its table, and the guest's join, status and leave. |
 | `backup.rs` | Backup and restore of one restaurant as a JSON file (photos in base64), the same for SQLite and PostgreSQL. Restore replaces the restaurant's rows in one transaction and renumbers menu ids inside orders. |
 | `staff.rs` | Team accounts managed by the owner. |
@@ -221,7 +224,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-6.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-7.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 
@@ -230,7 +233,8 @@ Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql
 - Every query is parameterised. Every owner query is scoped to the signed-in restaurant. Guests reach orders and reservations only through unguessable tokens.
 - Uploaded images are decoded before they are stored. Google review links must be HTTPS on a Google host.
 - Unexpected errors are logged on the server and return a generic message.
-- Behind the Cloudflare tunnel, guests' requests arrive from this computer, so rate limits use the guest address Cloudflare reports (`CF-Connecting-IP`), trusted only on requests from this computer itself. The tunnel token is kept in `tunnel.json` in the data folder, readable only by the user running TableMan, and passed to `cloudflared` in its environment rather than on the command line.
+- Behind the Cloudflare tunnel, guests' requests arrive from this computer, so rate limits use the guest address Cloudflare reports (`CF-Connecting-IP`), trusted only on requests from this computer itself. The tunnel token is kept in `tunnel.json` in the data folder, readable only by the user running TableMan, and passed to `cloudflared` in its environment rather than on the command line. The email password in `settings.json` is kept the same way and never sent back to the browser.
+- The bookings calendar is public to anyone with its address, which holds a random token; managers can replace it, which stops the old address.
 
 ## Deploying beyond one machine
 

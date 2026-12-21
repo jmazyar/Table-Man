@@ -254,6 +254,7 @@ def main():
     menu_languages(token, slug, menu)
     waitlist(token, manager_token, slug)
     split_bill(manager_token, menu)
+    small_business(token, manager_token, menu)
 
     # Online payments, against the stand-in Stripe of fake_providers.py (STRIPE_STAND_IN is its address)
     if os.environ.get("STRIPE_STAND_IN"):
@@ -517,6 +518,146 @@ def split_bill(manager_token, menu):
     closed = call("POST", "/reports/day/close", {"counted_cash": after["expected_cash"]}, token=manager_token)
     check(closed["close"]["difference"] == 0 and closed["close"]["note"] is None, "counting again replaces the count")
     call("POST", "/reports/day/print", {}, token=manager_token, expect=400)  # no receipt printer yet
+
+
+def included_tax(amount, rate):
+    """The tax included in a price, as checkout.rs rounds it."""
+    return (amount * rate * 2 + 10000 + rate) // (2 * (10000 + rate)) if rate > 0 else 0
+
+
+def printer_listener():
+    """A stand-in network printer: returns the socket, its address and the list that receives what is printed."""
+    printer = socket.socket()
+    printer.bind(("127.0.0.1", 0))
+    printer.listen(1)
+    printed = []
+
+    def receive():
+        connection, _ = printer.accept()
+        with connection:
+            data = b""
+            while chunk := connection.recv(4096):
+                data += chunk
+            printed.append(data)
+    listener = threading.Thread(target=receive, daemon=True)
+    listener.start()
+    return printer, listener, printed
+
+
+def small_business(token, manager_token, menu):
+    """Free tools for a small restaurant: tax and tips, bank transfer codes, kitchen tickets, the bookings calendar,
+    the email account and cloud copies of backups."""
+    soup = next(i for i in menu if i["name"] == "Soup")
+    me = call("GET", "/me", token=token)
+
+    # Tax included in prices, and tips
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 9000}, token=token, expect=400)
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 1900, "tax_label": "VAT", "tips_enabled": True}, token=token)
+    me = call("GET", "/me", token=token)
+    check(me["tax_rate"] == 1900 and me["tax_label"] == "VAT" and me["tips_enabled"] is True, "tax and tips saved")
+    check(call("GET", "/checkout", token=manager_token)["tips_enabled"] is True, "the checkout screen offers tips")
+
+    # Bank transfer codes for the restaurant's own account: no provider, staff confirm them
+    settings = call("GET", "/checkout", token=manager_token)
+    check(settings["bank_scheme"] == "epc" and settings["bank"] is None and "bank:epc" not in [m["id"] for m in settings["methods"]], "no bank code before the details")
+    call("PUT", "/checkout", {"bank": {"name": "Smoke Test Bistro", "iban": "DE89 3704 0044 0532 0130 01"}}, token=manager_token, expect=400)
+    settings = call("PUT", "/checkout", {"bank": {"name": "Smoke Test Bistro", "iban": "de89 3704 0044 0532 0130 00"}}, token=manager_token)
+    check(settings["bank"]["iban"] == "DE89370400440532013000" and "bank:epc" in [m["id"] for m in settings["methods"]], "bank details checked and saved")
+    before = call("GET", "/reports/day", token=manager_token)
+    order = call("POST", "/orders", {"table_number": 3, "items": [soup["id"], soup["id"]]}, token=manager_token)
+    call("POST", "/terminal-payments", {"method": "bank:epc", "order_id": order["id"], "tip": order["total"] + 1}, token=manager_token, expect=400)
+    started = call("POST", "/terminal-payments", {"method": "bank:epc", "order_id": order["id"], "tip": 100}, token=manager_token)
+    amount = order["total"] + 100
+    check(started["status"] == "pending" and started["amount"] == amount and started["tip"] == 100
+          and started["qr"].startswith("BCD\n002\n1\nSCT\n") and "\nDE89370400440532013000\n" in started["qr"]
+          and f"\nEUR{amount // 100}.{amount % 100:02d}\n" in started["qr"] and f"TM{started['id']}" in started["qr"], "a SEPA transfer code with the amount and a reference")
+    check(call("GET", f"/terminal-payments/{started['id']}", token=manager_token)["status"] == "pending", "the transfer waits for staff")
+    call("POST", f"/terminal-payments/{started['id']}/cash", {"password": "wrong"}, token=manager_token, expect=400)
+    paid = call("POST", f"/terminal-payments/{started['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+    check(paid["status"] == "paid" and next(o for o in call("GET", "/orders", token=token) if o["id"] == order["id"])["payment_method"] == "transfer", "transfer confirmed by staff")
+    receipt = call("GET", f"/receipts/{paid['receipt_token']}")
+    check(receipt["amount"] == amount and receipt["tip"] == 100 and receipt["method"] == "Bank transfer"
+          and receipt["tax"] == {"label": "VAT", "rate": 1900, "amount": included_tax(order["total"], 1900)}, "the receipt shows the tip and the VAT included")
+    after = call("GET", "/reports/day", token=manager_token)
+    transfer = next((t for t in after["takings"] if t["method"] == "transfer"), None)
+    check(transfer and transfer["amount"] == amount and transfer["label"] == "Bank transfer" and after["tips"] - before["tips"] == 100
+          and after["tax"]["label"] == "VAT" and after["tax"]["amount"] - before["tax"]["amount"] == included_tax(order["total"], 1900), "the day's bank transfers, tips and tax")
+    settings = call("PUT", "/checkout", {"bank": {}}, token=manager_token)
+    check(settings["bank"] is None and "bank:epc" not in [m["id"] for m in settings["methods"]], "bank details removed")
+    call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 0, "tax_label": "", "tips_enabled": False}, token=token)
+
+    # Kitchen tickets on a network printer, printed when the kitchen accepts an order
+    printer, listener, printed = printer_listener()
+    call("PUT", "/checkout", {"kitchen_printer": "printer/../x"}, token=manager_token, expect=400)
+    settings = call("PUT", "/checkout", {"kitchen_printer": f"127.0.0.1:{printer.getsockname()[1]}"}, token=manager_token)
+    check(settings["kitchen_printer"].startswith("127.0.0.1:"), "kitchen printer saved")
+    order = call("POST", "/orders", {"table_number": 1, "items": [soup["id"], soup["id"]], "note": "No onions, please"}, token=manager_token)
+    call("PUT", f"/orders/{order['id']}", {"status": "accepted"}, token=manager_token)
+    listener.join(10)
+    printer.close()
+    check(printed and b"Table 1" in printed[0] and b"2 x Soup" in printed[0] and b"NOTE: No onions, please" in printed[0]
+          and printed[0].endswith(b"\x1dVB\x00"), "kitchen ticket printed")
+    call("PUT", "/checkout", {"kitchen_printer": ""}, token=manager_token)
+    call("POST", f"/orders/{order['id']}/ticket", token=manager_token, expect=400)  # no printer now
+    call("PUT", f"/orders/{order['id']}", {"status": "cancelled"}, token=manager_token)
+
+    # The bookings calendar: a private address for Google Calendar, Apple Calendar or Outlook
+    when = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3)).replace(hour=18, minute=0, second=0, microsecond=0)
+    call("POST", "/reservations", {"guest_name": "Calendar, Ann", "contact": "ann@example.com", "party_size": 2,
+                                   "starts_at": when.strftime("%Y-%m-%dT%H:%M:%SZ")}, token=manager_token)
+    link = call("GET", "/reservations/calendar", token=manager_token)
+    check(link["url"].endswith(".ics") and call("GET", "/reservations/calendar", token=manager_token)["url"] == link["url"], "the calendar address stays the same")
+    path = link["url"].split("/api", 1)[1]
+    calendar = call("GET", path, raw=True).decode()
+    check(calendar.startswith("BEGIN:VCALENDAR\r\n") and calendar.endswith("END:VCALENDAR\r\n") and "SUMMARY:2 · Calendar\\, Ann" in calendar
+          and f"DTSTART:{when.strftime('%Y%m%dT%H%M%SZ')}" in calendar and "STATUS:CONFIRMED" in calendar, "the booking is in the calendar")
+    renewed = call("POST", "/reservations/calendar", {}, token=manager_token)
+    check(renewed["url"] != link["url"], "a new calendar address")
+    call("GET", path, expect=404)
+    call("GET", path.replace(".ics", "x.ics"), expect=404)
+
+    # Settings of the installation: only the person who set TableMan up changes them
+    other = call("POST", "/register", {"email": f"installer-{uuid.uuid4().hex[:8]}@example.com", "password": "other-pass-1", "name": "Other"})["token"]
+    check(call("GET", "/me", token=other)["installation_owner"] is False, "a second restaurant does not set up the installation")
+    call("GET", "/installation/email", token=other, expect=403)
+    call("PUT", "/installation/backup-folder", {"folder": ""}, token=other, expect=403)
+    call("DELETE", "/me", {"password": "other-pass-1"}, token=other)
+    call("GET", "/installation/email", token=manager_token, expect=403)
+    if not me["installation_owner"]:
+        return  # another restaurant set this TableMan up
+
+    # The email account, with a test email
+    email = call("GET", "/installation/email", token=token)
+    check(email["from_environment"] is False and email["enabled"] is False, "no email account yet")
+    call("PUT", "/installation/email", {"host": "smtp example", "port": 587, "username": "bookings@example.com"}, token=token, expect=400)
+    unused = socket.socket()
+    unused.bind(("127.0.0.1", 0))
+    port = unused.getsockname()[1]
+    unused.close()
+    email = call("PUT", "/installation/email", {"host": "127.0.0.1", "port": port, "security": "none", "username": "",
+                                              "from_name": "Smoke Test Bistro", "from_address": "bookings@example.com"}, token=token)
+    check(email["enabled"] is True and email["password_set"] is False and email["from_address"] == "bookings@example.com", "email account saved")
+    failed = call("POST", "/installation/email/test", {"to": "owner@example.com"}, token=token, expect=400)
+    check(failed["detail"].startswith("The test email was not sent"), "a failed test email says why")
+    check(call("DELETE", "/installation/email", token=token)["enabled"] is False, "email account removed")
+
+    # Copies of the daily backups in a folder that a cloud drive app keeps in the cloud
+    folder = call("GET", "/installation/backup-folder", token=token)
+    copies = os.path.join(os.environ.get("RUNNER_TEMP") or os.path.dirname(os.path.abspath(__file__)), f"cloud-{uuid.uuid4().hex[:8]}")
+    os.makedirs(copies)
+    try:
+        if not folder["sqlite"]:
+            call("PUT", "/installation/backup-folder", {"folder": copies}, token=token, expect=400)
+            return
+        call("PUT", "/installation/backup-folder", {"folder": "relative/folder"}, token=token, expect=400)
+        call("PUT", "/installation/backup-folder", {"folder": os.path.join(copies, "missing")}, token=token, expect=400)
+        folder = call("PUT", "/installation/backup-folder", {"folder": copies}, token=token)
+        check(folder["folder"] == copies and any(name.startswith("tableman-") and name.endswith(".db") for name in os.listdir(copies)), "the latest backup copied to the folder")
+        check(call("PUT", "/installation/backup-folder", {"folder": ""}, token=token)["folder"] is None, "copies stopped")
+    finally:
+        for name in os.listdir(copies):
+            os.remove(os.path.join(copies, name))
+        os.rmdir(copies)
 
 
 def google_details(token, slug):

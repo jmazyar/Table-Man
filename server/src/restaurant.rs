@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled";
 
 const STYLES: [&str; 12] = ["garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose"];
 
@@ -39,12 +39,15 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
-    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled", "waitlist_enabled"] {
+    for column in ["delivery_enabled", "accept_cash", "accept_card", "ordering_enabled", "reservations_enabled", "waitlist_enabled", "tips_enabled"] {
         object.insert(column.into(), json!(row.flag(column)?));
     }
     object.insert("hero_image_url".into(), json!(hero));
     object.insert("reservation_duration".into(), json!(row.int("reservation_duration_minutes")?));
     object.insert("menu_languages".into(), crate::menu::languages_json(row.text_opt("menu_languages")?));
+    // Tax included in menu prices, in hundredths of a percent.
+    object.insert("tax_rate".into(), json!(row.int("tax_rate")?));
+    object.insert("tax_label".into(), json!(row.text_opt("tax_label")?));
     Ok(object)
 }
 
@@ -71,6 +74,8 @@ async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
     object.insert("slug".into(), json!(row.text("slug")?));
     object.insert("role".into(), json!(user.role.id()));
     object.insert("email_enabled".into(), json!(st.mailer.enabled()));
+    // The person who set TableMan up: they set its email account and backup folder.
+    object.insert("installation_owner".into(), json!(crate::install::is_installer(&st, user).await?));
     match user.staff_id {
         Some(staff_id) => {
             let staff = sqlx::query("SELECT name,email FROM staff WHERE id=$1").bind(staff_id).fetch_optional(&mut *c).await?.ok_or_else(|| not_found("Not found"))?;
@@ -107,6 +112,12 @@ struct Settings {
     reservations_enabled: Option<bool>,
     #[serde(default, deserialize_with = "de::flag")]
     waitlist_enabled: Option<bool>,
+    /// Tax included in prices, in hundredths of a percent (1900 is 19 %).
+    #[serde(default, deserialize_with = "de::int")]
+    tax_rate: Option<i64>,
+    tax_label: Option<String>,
+    #[serde(default, deserialize_with = "de::flag")]
+    tips_enabled: Option<bool>,
     selected_providers: Option<Vec<Option<String>>>,
     address: Option<String>,
     phone: Option<String>,
@@ -142,6 +153,10 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     optional(&s.address, 300)?;
     optional(&s.phone, 40)?;
     optional(&s.cuisine, 80)?;
+    optional(&s.tax_label, 20)?;
+    if s.tax_rate.is_some_and(|rate| !(0..=5000).contains(&rate)) {
+        return Err(bad("Enter a tax rate from 0 to 50 %."));
+    }
     let verification = verification_code(&s.google_verification)?;
     let selected: Option<Vec<String>> = match &s.selected_providers {
         None => None,
@@ -215,6 +230,15 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     }
     if let Some(value) = s.waitlist_enabled {
         sql.push(", waitlist_enabled=").arg(value);
+    }
+    if let Some(value) = s.tips_enabled {
+        sql.push(", tips_enabled=").arg(value);
+    }
+    if let Some(rate) = s.tax_rate {
+        sql.push(", tax_rate=").arg(rate);
+    }
+    if s.tax_label.is_some() {
+        sql.push(", tax_label=").arg(trim_to_none(&s.tax_label));
     }
     // Details for Google: an empty field clears it.
     for (column, value) in [("address", &s.address), ("phone", &s.phone), ("cuisine", &s.cuisine)] {

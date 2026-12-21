@@ -1,8 +1,16 @@
 //! Automatic daily copies of the SQLite database in the data folder's "backups" folder, and the
 //! control panel's "Back up now". Each copy is a complete database file made with VACUUM INTO,
 //! which is consistent even while TableMan is in use. PostgreSQL is backed up with pg_dump instead.
+//!
+//! When the owner chose a backup folder (install.rs), each copy also goes there, such as into a
+//! Google Drive, OneDrive or Dropbox folder that their free desktop apps keep in the cloud. The
+//! last copies are kept there too.
 
-use std::{fs, path::PathBuf, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use chrono::Local;
 
@@ -50,13 +58,39 @@ async fn copy(st: &St, path: PathBuf) -> Result<PathBuf, String> {
     fs::create_dir_all(folder(st)).map_err(|e| failed(&e))?;
     let target = path.to_string_lossy().replace('\'', "''");
     sqlx::query(&format!("VACUUM INTO '{target}'")).execute(&st.db).await.map_err(|e| failed(&e))?;
-    prune(st);
+    prune(&folder(st));
+    if let Err(error) = mirror(st, &path) {
+        tracing::warn!("{error}");
+    }
     Ok(path)
 }
 
-/// The backup files, oldest first (their names sort by date).
-fn files(st: &St) -> Vec<PathBuf> {
-    let mut list: Vec<PathBuf> = fs::read_dir(folder(st))
+/// Copies a backup to the chosen backup folder, if there is one.
+fn mirror(st: &St, path: &Path) -> Result<(), String> {
+    let Some(extra) = st.install.get().backup_folder else { return Ok(()) };
+    let extra = PathBuf::from(extra);
+    let name = path.file_name().ok_or("Backup without a name")?;
+    fs::copy(path, extra.join(name)).map_err(|e| format!("Could not copy the backup to {}: {e}", extra.display()))?;
+    prune(&extra);
+    Ok(())
+}
+
+/// Copies the latest backup to the chosen backup folder now, making today's first if needed.
+pub async fn copy_latest(st: &St) -> Result<(), String> {
+    if !sqlite(st) {
+        return Err("TableMan uses PostgreSQL here: back it up with pg_dump.".into());
+    }
+    let today = folder(st).join(format!("tableman-{}.db", Local::now().format("%Y-%m-%d")));
+    if !today.exists() {
+        // Making it copies it as well.
+        return copy(st, today).await.map(|_| ());
+    }
+    mirror(st, &today)
+}
+
+/// The backup files in a folder, oldest first (their names sort by date).
+fn files(folder: &Path) -> Vec<PathBuf> {
+    let mut list: Vec<PathBuf> = fs::read_dir(folder)
         .map(|entries| entries.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
     list.retain(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("tableman-")) && p.extension().is_some_and(|e| e == "db"));
@@ -64,8 +98,8 @@ fn files(st: &St) -> Vec<PathBuf> {
     list
 }
 
-fn prune(st: &St) {
-    let list = files(st);
+fn prune(folder: &Path) {
+    let list = files(folder);
     for old in list.iter().take(list.len().saturating_sub(KEEP)) {
         let _ = fs::remove_file(old);
     }
@@ -77,11 +111,15 @@ pub fn note(st: &St) -> String {
     if !sqlite(st) {
         return "PostgreSQL: back it up with pg_dump.".into();
     }
-    match files(st).last() {
+    let copies = match st.install.get().backup_folder {
+        Some(extra) => format!(" A copy goes to {extra}."),
+        None => String::new(),
+    };
+    match files(&folder(st)).last() {
         Some(latest) => format!(
-            "Backups are made every day in the \"backups\" folder; the last {KEEP} are kept. Latest: {}.",
+            "Backups are made every day in the \"backups\" folder; the last {KEEP} are kept. Latest: {}.{copies}",
             latest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         ),
-        None => "Backups are made every day in the \"backups\" folder of the data folder.".into(),
+        None => format!("Backups are made every day in the \"backups\" folder of the data folder.{copies}"),
     }
 }

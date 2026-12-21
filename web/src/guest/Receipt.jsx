@@ -11,9 +11,14 @@ export function printReceipt() {
   window.print();
 }
 
-/** A paid bill: the restaurant, what was paid for and how. */
+/** A rate in hundredths of a percent: 19 %, 7.5 %. */
+const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximumFractionDigits: 2})} %`;
+
+/** A paid bill: the restaurant, what was paid for and how, with any tip and the tax included. */
 export function ReceiptView({receipt}) {
   const {restaurant} = receipt;
+  const tip = receipt.tip || 0;
+  const equal = receipt.split === 'equal';
   return <article className="receipt" aria-label="Receipt">
     <div className="receipt-head">
       <h2>{restaurant.name}</h2>
@@ -29,11 +34,14 @@ export function ReceiptView({receipt}) {
         </tr>)}
       </tbody>
       <tfoot>
-        {receipt.split === 'equal' ? <>
-          <tr><td>Bill total</td><td>{money(receipt.bill_total, receipt.currency)}</td></tr>
-          <tr><th>Your share</th><th>{money(receipt.amount, receipt.currency)}</th></tr>
-        </> : <tr><th>Total</th><th>{money(receipt.amount, receipt.currency)}</th></tr>}
+        {equal && <tr><td>Bill total</td><td>{money(receipt.bill_total, receipt.currency)}</td></tr>}
+        {tip > 0 && <>
+          <tr><td>{equal ? 'Your share' : 'Subtotal'}</td><td>{money(receipt.amount - tip, receipt.currency)}</td></tr>
+          <tr><td>Tip</td><td>{money(tip, receipt.currency)}</td></tr>
+        </>}
+        <tr><th>{equal && !tip ? 'Your share' : 'Total'}</th><th>{money(receipt.amount, receipt.currency)}</th></tr>
         <tr><td>Paid by</td><td>{receipt.method}</td></tr>
+        {receipt.tax && <tr className="receipt-tax"><td>incl. {receipt.tax.label} {percent(receipt.tax.rate)}</td><td>{money(receipt.tax.amount, receipt.currency)}</td></tr>}
       </tfoot>
     </table>
     <p className="receipt-thanks">Thank you!</p>

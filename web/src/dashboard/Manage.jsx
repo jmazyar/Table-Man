@@ -69,6 +69,6 @@ export function SetupChecklist({me, compact = false}) {
         <span className="visually-hidden">{step.done ? 'Done' : 'Not done yet'}</span>
       </li>)}
     </ol>
-    {!me.email_enabled && <p className="qr-notice">Email is not set up, so guests get no confirmation emails and password resets appear in the TableMan window. To send email, set the MAIL_ settings described in the install guide.</p>}
+    {!me.email_enabled && <p className="qr-notice">Email is not set up, so guests get no confirmation emails and password resets appear in the TableMan window. {me.installation_owner ? <>Set up a free email account under <a href="#settings">Settings → Email</a>.</> : 'The person who set up TableMan can turn on email under Settings.'}</p>}
   </div>;
 }

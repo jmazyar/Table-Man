@@ -17,6 +17,9 @@ Sign in and open the dashboard. The four buttons along the top (**Tables**, **Ki
 4. **Guest page.** Choose a colour style, a welcome message and an optional title photo. Click **View guest page** to see it as guests will.
 5. **More → Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
 6. **More → Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
+7. **More → Settings → Email** (the owner who set TableMan up). Choose a free email account, such as Gmail or Brevo, so guests get booking emails and team members can reset their passwords. See [Email](#email).
+
+If you charge tax that is included in your prices, such as VAT or GST, enter the rate and its name under **More → Settings → Tax and tips**. Receipts and the end-of-day report then show how much of the money is tax. Prices stay what guests pay: TableMan does not add tax on top.
 
 ### Who can do what
 
@@ -47,6 +50,8 @@ Tap a table to:
 ![The kitchen board](screenshots/kitchen.png)
 
 The **Kitchen** board lists tickets by stage. Tap the button on a ticket to move it on: **Accept**, **Start preparing**, **Mark ready**, **Mark served**. Tickets older than 20 minutes are highlighted. New orders can be rejected while they are still new.
+
+**Kitchen tickets on paper:** with a network kitchen printer (ESC/POS, the same kind as receipt printers) set under **More → Checkout screen → Printers**, each order prints as a ticket when the kitchen taps **Accept**: the table, the order number and time, the dishes and the note. **Print ticket** prints one again. The kitchen printer can be the receipt printer.
 
 For a screen in the kitchen, open the address with `/?kitchen=1` on the end, for example `http://192.168.1.20:8080/?kitchen=1`, or click **Kitchen screen** in the dashboard.
 
@@ -125,6 +130,7 @@ A touch screen at the counter where guests pay by themselves, like a supermarket
    - **Card**: the amount goes to the card reader (see [Card readers](#card-readers)); they tap, insert or swipe the card, phone or watch.
    - **WeChat Pay**, **PayNow · PayLah!**: a code on the screen, which they scan with WeChat, PayLah! or their bank's app.
    - **Alipay**, **GrabPay**, **iDEAL**, **Bancontact**, **TWINT**, **Klarna**, **PayPal**, **UPI** (Razorpay), **Mercado Pago**, **card, bank or mobile money** (Paystack), **Card on your phone**: a code that opens the payment page on their phone. After paying, the phone shows their receipt.
+   - **Bank transfer**, **PayNow**, **UPI**, **Pix**, **PromptPay**: a code for your own bank account (see below); they scan it with their banking app, and staff tap **Staff: payment received** once the money shows in your banking app.
    - **Cash**: they pay at the counter, and a member of staff taps **Staff: cash received** and enters their password. Settling the table on another tablet works too.
 4. The screen shows **Paid. Thank you!** with the receipt: **Print receipt**, or scan the code for the receipt on the phone.
 
@@ -140,6 +146,20 @@ After each payment the screen shows what is still to pay; the next guest taps **
 The ways to pay depend on the restaurant's currency and the accounts connected under **Payments**; for example PayNow and GrabPay need Singapore dollars and a Singapore Stripe account, TWINT Swiss francs, iDEAL and Bancontact euros, Razorpay rupees, Mercado Pago Latin American currencies, Paystack naira, cedis, rand or shillings. Methods from Stripe must also be turned on in the Stripe dashboard (**Settings → Payment methods**). Untick the ones you do not want on the screen.
 
 **Receipts:** **Print receipt** uses the tablet's print dialog, with a layout for narrow receipt paper. A network receipt printer (most thermal printers with a network port, ESC/POS) can print straight from TableMan: enter its address, such as `192.168.1.50`, under **Receipt printer**. Such printers print letters A–Z best; use the print dialog for names in other scripts.
+
+**Bank transfer codes, free:** with no payment provider at all, the screen can show a code for your own bank account, with the amount and a reference such as `TM42` filled in. The money goes straight to your account with no fees. Enter your account under **More → Checkout screen**; the kind of code depends on your currency:
+
+| Currency | Code | Guests pay with |
+| --- | --- | --- |
+| Euro | SEPA transfer ("GiroCode", EPC QR) | Most banking apps in Germany, Austria, the Netherlands, Belgium, Finland and other euro countries |
+| Singapore dollar | PayNow (SGQR) | Any Singapore banking app, PayLah! |
+| Indian rupee | UPI | Google Pay, PhonePe, Paytm, any bank app |
+| Brazilian real | Pix | Any Brazilian banking app |
+| Thai baht | PromptPay (Thai QR Payment) | Any Thai banking app |
+
+TableMan cannot see your bank account, so a member of staff checks that the money arrived (look for the reference) and confirms it with their password, as with cash. SEPA transfers can take a day unless the bank sends them as instant transfers; PayNow, UPI, Pix and PromptPay arrive within seconds.
+
+**Tips:** tick **Offer tips on the checkout screen** under **More → Settings → Tax and tips**. Before choosing how to pay, guests then pick 5, 10 or 15 % or no tip. The tip is added to what they pay, shown on the receipt, and listed on the end-of-day report; it does not count toward the bill.
 
 The screen goes back to the start after two minutes without a touch. To leave it, tap **Staff** and enter your password.
 
@@ -164,6 +184,8 @@ New requests appear under **Bookings** in the dashboard as **pending**, unless a
 
 Use **Add a booking** for bookings taken by phone or in person. These are saved as confirmed.
 
+**Bookings in your calendar:** under **More → Settings → Bookings in your calendar**, tap **Show the calendar address** and subscribe to it in Google Calendar (**Other calendars → + → From URL**), Apple Calendar or Outlook. The team then sees the bookings on their own phones. Calendar apps check for changes every few hours. Google Calendar fetches the address over the internet, so it needs the online link ([Guests outside the restaurant](online.md)); anyone with the address sees the bookings, so **Make a new address** if it gets out.
+
 If the guest gave an email address and email is set up, they receive an email when they book and when you confirm, decline or cancel. Each email has a private link where they can see the booking and cancel it. You receive an email for each new request and each cancellation.
 
 ## After service: reports
@@ -180,7 +202,8 @@ Click **Export orders (CSV)** to download every order in the range as a spreadsh
 
 **More → End of day** (managers and owners) shows one day's takings:
 
-- Sales by way of payment: cash, card, online and app payments, other, and paid orders without a recorded method. Split bills count each share under its own method.
+- Sales by way of payment: cash, card, bank transfer, online and app payments, other, and paid orders without a recorded method. Split bills count each share under its own method.
+- Tips taken at the checkout screen, and the tax included in the day's takings, when a tax rate is set.
 - Bills still open, and the best-selling dishes of the day.
 - **Expected cash**: the cash taken that day.
 
@@ -191,6 +214,10 @@ Count the cash in the drawer (minus the float you started with), enter it under 
 Under **Menu → Menu in other languages**, choose the language your menu is written in and up to eight more. Then each dish in the menu editor has a section per language for its name, description and allergens, and the language table gives each category a name. Dishes still to translate are marked in the menu list.
 
 Guests see a language switch at the top of the menu, and get their phone's language first when the menu has it. Anything not yet translated shows in your own language. Arabic, Hebrew, Persian and Urdu menus read from right to left.
+
+## Paper menu
+
+Under **Menu**, **Print the menu** shows a printable menu with your dishes and prices by category, in any of your menu's languages. Choose whether to include sold-out dishes, then **Print or save as PDF**: for a menu by the door, a takeaway leaflet, or a PDF for your website or social media.
 
 ## Google
 
@@ -207,13 +234,27 @@ With an address filled in, the guest page also has a **Directions** link that op
 
 All of this is free and needs no approval. Booking and ordering *inside* Google, without leaving Google, and changing the profile from TableMan, need approval from Google as a partner; TableMan does not use them.
 
+## Email
+
+TableMan sends booking emails to guests, new-booking emails to you, "your table is ready" messages and password reset links. Without an email account it works normally but sends nothing; the messages are written to `tableman.log` in the data folder instead.
+
+Under **More → Settings → Email**, the owner who set TableMan up chooses the account. Free options:
+
+- **Gmail**: your Gmail address with an app password (turn on 2-Step Verification in your Google Account, then **Security → App passwords**).
+- **Brevo**: a free account sends 300 emails a day from your own address, after you confirm it as a sender.
+- **Zoho Mail**, **iCloud Mail**, or any other provider's SMTP settings.
+
+Save, then **Send a test email**: it says what went wrong if the email does not arrive. The account is the same for every restaurant on this TableMan and is kept in `settings.json` in the data folder.
+
 ## Your account
 
 Under **More → Account**, change your password. Changing it signs you out on every other device. The owner can also delete the restaurant and all its data there (**Delete account**). This cannot be undone, so save a backup first (**More → Backup**).
 
 ## Backup
 
-Under **More → Backup**, the owner saves the whole restaurant to one file: settings, guest page, menu and photos, team, orders, bookings and opening hours. Do it every week and keep the file away from the TableMan computer. **Restore a backup** on the same page replaces everything in the restaurant with a saved file, for example on a new computer. Team members then sign in again; your own sign-in stays as it is.
+Under **More → Backup**, the owner saves the whole restaurant to one file: settings, guest page, menu and photos, team, orders, bookings and opening hours. Do it every week and keep the file away from the TableMan computer.
+
+TableMan also saves a copy of the database every day on its own computer, in the `backups` folder of the data folder (the last 14). To keep those in the cloud too, for free, install the Google Drive, OneDrive or Dropbox app on the TableMan computer, make a folder there, and enter its full path under **More → Backup → Keep copies in the cloud** (the owner who set TableMan up). Each daily copy then also goes there, and the app uploads it. This is the one place TableMan writes outside its own folder, and only because you chose the folder. **Restore a backup** on the same page replaces everything in the restaurant with a saved file, for example on a new computer. Team members then sign in again; your own sign-in stays as it is.
 
 ## Tips for tablets
 

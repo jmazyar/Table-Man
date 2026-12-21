@@ -179,7 +179,7 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
     let mut c = st.db.acquire().await?;
     let r = range(&mut c, owner, &query).await?;
     let rows = sqlx::query(
-        "SELECT id,created_at,fulfillment,table_number,status,payment_status,payment_method,currency,total,items,note \
+        "SELECT id,created_at,fulfillment,table_number,status,payment_status,payment_method,currency,total,tax_rate,items,note \
          FROM orders WHERE owner_id=$1 AND created_at >= $2 AND created_at < $3 ORDER BY id",
     )
     .bind(owner)
@@ -187,7 +187,7 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
     .bind(r.end)
     .fetch_all(&mut *c)
     .await?;
-    let mut out = String::from("order_id,created_at,type,table,status,payment_status,payment_method,currency,total,items,note\r\n");
+    let mut out = String::from("order_id,created_at,type,table,status,payment_status,payment_method,currency,total,tax_rate,tax_included,items,note\r\n");
     for row in &rows {
         let created = datetime(row.int("created_at")?).with_timezone(&r.zone).format("%Y-%m-%dT%H:%M:%S").to_string();
         let lines: Vec<Value> = serde_json::from_str(&row.text("items")?).unwrap_or_default();
@@ -202,6 +202,8 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
             cell(row.text_opt("payment_method")?),
             cell(Some(row.text("currency")?)),
             cell(Some(format!("{:.2}", row.int("total")? as f64 / 100.0))),
+            cell(Some(format!("{:.2}", row.int("tax_rate")? as f64 / 100.0))),
+            cell(Some(format!("{:.2}", crate::checkout::included_tax(row.int("total")?, row.int("tax_rate")?) as f64 / 100.0))),
             cell((!names.is_empty()).then(|| names.join("; "))),
             cell(row.text_opt("note")?),
         ];
@@ -222,15 +224,28 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
 // End of day
 
 /// How money was taken, in the order the report lists them, with their printed names.
-const TAKINGS: [(&str, &str); 5] = [("cash", "Cash"), ("card", "Card"), ("online", "Online and app payments"), ("other", "Other"), ("unrecorded", "Not recorded")];
+const TAKINGS: [(&str, &str); 6] = [
+    ("cash", "Cash"), ("card", "Card"), ("transfer", "Bank transfer"), ("online", "Online and app payments"), ("other", "Other"), ("unrecorded", "Not recorded"),
+];
 
 fn taking(method: Option<&str>) -> &'static str {
     match method {
         Some("cash") => "cash",
         Some("card") => "card",
+        Some("transfer") => "transfer",
         Some("online") => "online",
         Some("other") => "other",
         _ => "unrecorded",
+    }
+}
+
+/// How a bill payment of the checkout screen or a card reader counts in the takings.
+fn payment_taking(method: Option<&str>) -> &'static str {
+    match method {
+        None | Some("card") => "card",
+        Some("cash") => "cash",
+        Some(m) if m.starts_with("bank:") => "transfer",
+        Some(_) => "online",
     }
 }
 
@@ -242,7 +257,7 @@ struct DayQuery {
 /// One day in the restaurant's time zone: what was taken and how, the orders, and the cash count
 /// if the day was closed. Money paid off on the day counts on that day, whenever it was ordered.
 async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiError> {
-    let restaurant = sqlx::query("SELECT timezone,currency FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let restaurant = sqlx::query("SELECT timezone,currency,tax_rate,tax_label FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
     let zone = zone(&restaurant.text("timezone")?);
     let currency = restaurant.text("currency")?;
     let today = Utc::now().with_timezone(&zone).date_naive();
@@ -259,7 +274,9 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     // (amount, payments) by method.
     let mut takings: HashMap<&str, (i64, i64)> = HashMap::new();
     // Orders paid off on the day, less what part payments of a split bill paid before.
-    let paid = sqlx::query("SELECT total,paid_part,payment_method FROM orders WHERE owner_id=$1 AND payment_status='paid' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
+    // The tax included in what was taken, and the tips on top.
+    let mut tax = 0;
+    let paid = sqlx::query("SELECT total,paid_part,payment_method,tax_rate FROM orders WHERE owner_id=$1 AND payment_status='paid' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
         .bind(owner)
         .bind(start)
         .bind(end)
@@ -269,14 +286,15 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     for row in &paid {
         let amount = row.int("total")? - row.int("paid_part")?;
         if amount > 0 {
+            tax += crate::checkout::included_tax(amount, row.int("tax_rate")?);
             let entry = takings.entry(taking(row.text_opt("payment_method")?.as_deref())).or_default();
             entry.0 += amount;
             entry.1 += 1;
         }
     }
-    // Each guest's part of a split bill, on the day they paid it.
+    // Each guest's part of a split bill, on the day they paid it, and the tips of all bill payments.
     let parts = sqlx::query(
-        "SELECT amount,method FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='paid' AND split IS NOT NULL \
+        "SELECT amount,tip,method,split FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='paid' AND (split IS NOT NULL OR tip > 0) \
          AND updated_at >= $2 AND updated_at < $3 AND currency=$4",
     )
     .bind(owner)
@@ -285,15 +303,19 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     .bind(currency.as_str())
     .fetch_all(&mut *c)
     .await?;
+    let mut tips = 0;
     for row in &parts {
-        let method = match row.text_opt("method")?.as_deref() {
-            None | Some("card") => "card",
-            Some("cash") => "cash",
-            Some(_) => "online",
-        };
-        let entry = takings.entry(method).or_default();
-        entry.0 += row.int("amount")?;
-        entry.1 += 1;
+        let entry = takings.entry(payment_taking(row.text_opt("method")?.as_deref())).or_default();
+        let tip = row.int("tip")?;
+        tips += tip;
+        if row.text_opt("split")?.is_some() {
+            entry.0 += row.int("amount")?;
+            entry.1 += 1;
+            tax += crate::checkout::included_tax(row.int("amount")? - tip, restaurant.int("tax_rate")?);
+        } else {
+            // The bill itself counts with its orders above; the tip is on top.
+            entry.0 += tip;
+        }
     }
 
     let orders = sqlx::query("SELECT status,total,paid_part,payment_status,items,currency FROM orders WHERE owner_id=$1 AND created_at >= $2 AND created_at < $3")
@@ -358,6 +380,8 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
         }))).collect::<Vec<_>>(),
         "takings_total": takings.values().map(|t| t.0).sum::<i64>(),
         "expected_cash": expected_cash,
+        "tips": tips,
+        "tax": {"label": restaurant.text_opt("tax_label")?.unwrap_or_else(|| "Tax".into()), "amount": tax},
         "orders": {"count": count, "cancelled": cancelled, "sales": sales, "unpaid_count": unpaid_count, "unpaid_total": unpaid_total, "other_currency": other_currency},
         "top_items": top.iter().map(|(name, (quantity, revenue))| json!({"name": name, "quantity": quantity, "revenue": revenue})).collect::<Vec<_>>(),
         "close": close,
@@ -420,6 +444,12 @@ fn day_lines(report: &Value, width: usize) -> Vec<String> {
     }
     out.push("-".repeat(width));
     out.push(row("Total taken", money(amount(&report["takings_total"]))));
+    if amount(&report["tips"]) > 0 {
+        out.push(row("Tips included", money(amount(&report["tips"]))));
+    }
+    if amount(&report["tax"]["amount"]) > 0 {
+        out.push(row(&format!("{} included", report["tax"]["label"].as_str().unwrap_or("Tax")), money(amount(&report["tax"]["amount"]))));
+    }
     out.push(String::new());
     let orders = &report["orders"];
     out.push(row("Orders", orders["count"].to_string()));

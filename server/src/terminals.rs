@@ -1,5 +1,8 @@
 //! Bill payments: a table's bill or one order, paid on a card reader, with a code the guest scans
-//! (WeChat Pay, PayNow, or a payment page on the phone; checkout.rs lists the methods), or in cash.
+//! (WeChat Pay, PayNow, or a payment page on the phone; checkout.rs lists the methods), in cash, or
+//! by bank transfer to the restaurant's own account with a code from bankqr.rs. Cash and bank
+//! transfers are paid once staff confirm them. A payment may include a tip, which is added to
+//! what the guest pays but does not count toward the bill.
 //!
 //! Card terminals: Stripe Terminal smart readers and SumUp Solo, driven from the server. Staff
 //! charge a table's bill or one order on a reader; the guest taps, inserts or swipes the card on
@@ -172,6 +175,9 @@ struct Charge {
     people: Option<i64>,
     /// or the guest's own items.
     items: Option<Vec<checkout::Pick>>,
+    /// A tip on top, in hundredths.
+    #[serde(default, deserialize_with = "de::int")]
+    tip: Option<i64>,
 }
 
 /// How a bill payment is made.
@@ -179,6 +185,13 @@ enum Way {
     Reader { reader: String, reader_id: String },
     Code(&'static checkout::Method),
     Cash,
+    /// A code for the restaurant's own bank account; staff confirm the money arrived.
+    Transfer(&'static checkout::Method),
+}
+
+/// Paid once staff confirm it: cash, or a bank transfer to the restaurant's own account.
+fn staff_confirmed(method: &str) -> bool {
+    method == "cash" || method.starts_with("bank:")
 }
 
 /// Where a guest who paid on the phone comes back to: the payment's receipt page, at the public
@@ -202,6 +215,7 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
         (None, Some(method)) if method == "cash" => Way::Cash,
         (None, Some(method)) => match checkout::method(&method) {
             Some(m) if matches!(m.kind, Kind::Scan | Kind::Phone) => Way::Code(m),
+            Some(m) if m.kind == Kind::Transfer => Way::Transfer(m),
             Some(_) => return Err(bad("Choose a card reader.")),
             None => return Err(bad("Unknown payment method")),
         },
@@ -211,15 +225,21 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
         Way::Reader { reader, .. } => reader.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_default(),
         Way::Code(m) => m.id.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_default(),
         Way::Cash => "cash".to_string(),
+        Way::Transfer(_) => "bank".to_string(),
     };
+    let tip = body.tip.unwrap_or(0);
+    if !(0..=10_000_000).contains(&tip) {
+        return Err(invalid());
+    }
     let account = match &way {
-        Way::Cash => None,
+        Way::Cash | Way::Transfer(_) => None,
         _ => Some(account(&st, owner, &provider).await?),
     };
     let (method_id, reader_column) = match &way {
         Way::Reader { reader, .. } => ("card", Some(reader.clone())),
         Way::Code(m) => (m.id, None),
         Way::Cash => ("cash", None),
+        Way::Transfer(m) => (m.id, None),
     };
     let token = random_token(18);
     let back = match &way {
@@ -231,7 +251,7 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
     let (ids, amount, currency, title, email, payment) = {
         let _guard = st.lock.lock().await;
         let mut c = st.db.acquire().await?;
-        let mut sql = Sql::new("SELECT o.id,o.total,o.paid_part,o.items,o.currency,r.name,r.email FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
+        let mut sql = Sql::new("SELECT o.id,o.total,o.paid_part,o.items,o.currency,r.name,r.email,r.bank_details FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
         sql.arg(owner).push(" AND o.payment_status='unpaid' AND o.status NOT IN ('cancelled','awaiting_payment')");
         let title = match (body.table_number, body.order_id) {
             (Some(table), None) => {
@@ -258,7 +278,11 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             orders.push(checkout::OpenOrder::from_row(row)?);
         }
         let ids: Vec<i64> = orders.iter().map(|o| o.id).collect();
-        let (amount, split) = checkout::part(&orders, body.people, body.items.as_deref())?;
+        let (part, split) = checkout::part(&orders, body.people, body.items.as_deref())?;
+        if tip > part {
+            return Err(bad("The tip cannot be more than the bill."));
+        }
+        let amount = part + tip;
         // Guests splitting a bill pay one after the other, so two never pay for the same part.
         let open = sqlx::query("SELECT order_ids,split FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='pending' AND created_at > $2")
             .bind(owner)
@@ -283,14 +307,24 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             }
         }
         let now = now_ms();
-        let reference = if matches!(way, Way::Cash) { "cash" } else { "" };
+        let reference = match way {
+            Way::Cash => "cash",
+            Way::Transfer(_) => "bank",
+            _ => "",
+        };
         let split = split.map(|split| serde_json::to_string(&split)).transpose().map_err(internal)?;
-        let mut sql = Sql::new("INSERT INTO payments (owner_id,order_id,table_number,order_ids,split,kind,provider,reference,reader,method,receipt_token,amount,currency,created_at,updated_at) VALUES (");
+        let mut sql = Sql::new("INSERT INTO payments (owner_id,order_id,table_number,order_ids,split,kind,provider,reference,reader,method,receipt_token,amount,tip,currency,created_at,updated_at) VALUES (");
         sql.arg(owner).push(",").arg(body.order_id).push(",").arg(body.table_number).push(",").arg(json!(ids).to_string()).push(",").arg(split);
         sql.push(",'terminal',").arg(provider.as_str()).push(",").arg(reference).push(",").arg(reader_column.clone()).push(",").arg(method_id);
-        sql.push(",").arg(token.as_str()).push(",").arg(amount).push(",").arg(currency.as_str());
+        sql.push(",").arg(token.as_str()).push(",").arg(amount).push(",").arg(tip).push(",").arg(currency.as_str());
         sql.push(",").arg(now).push(",").arg(now).push(") RETURNING id");
         let payment = sql.query().fetch_one(&mut *c).await?.int("id")?;
+        if matches!(way, Way::Transfer(_)) {
+            // The code carries the amount and a reference staff look for in their bank app.
+            let details: Value = serde_json::from_str(&rows[0].text_opt("bank_details")?.unwrap_or_default()).unwrap_or(Value::Null);
+            let code = crate::bankqr::payload(&details, amount, &format!("TM{payment}"), &title)?;
+            sqlx::query("UPDATE payments SET qr=$1 WHERE id=$2").bind(code).bind(payment).execute(&mut *c).await?;
+        }
         let title = format!("{title} · {}", rows[0].text("name")?);
         (ids, amount, currency, title, rows[0].text("email")?, payment)
     };
@@ -299,6 +333,10 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
     let started: Result<(String, Option<String>), ApiError> = match (&way, &account) {
         (Way::Cash, _) => {
             tracing::info!("Cash payment {payment} waits for staff to confirm it");
+            return payment_view(&st, owner, payment).await;
+        }
+        (Way::Transfer(_), _) => {
+            tracing::info!("Bank transfer {payment} waits for staff to confirm it");
             return payment_view(&st, owner, payment).await;
         }
         (Way::Reader { reader_id, .. }, Some(account)) => match provider.as_str() {
@@ -425,8 +463,8 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
         return Ok(());
     }
     let method = row.text_opt("method")?.unwrap_or_else(|| "card".into());
-    let outcome = if method == "cash" && row.text_opt("split")?.is_some() {
-        // A guest's share in cash is paid once staff confirm it here.
+    let outcome = if staff_confirmed(&method) && (row.text_opt("split")?.is_some() || method != "cash") {
+        // A guest's share in cash, and any bank transfer, is paid once staff confirm it here.
         Outcome::Waiting
     } else if method == "cash" {
         // Paid once staff confirm it, here or by settling the table.
@@ -462,6 +500,7 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
             let message = match method.as_str() {
                 "card" => "No answer from the card reader. Check the reader, then charge again.",
                 "cash" => "Nobody confirmed the cash payment.",
+                m if m.starts_with("bank:") => "Nobody confirmed that the bank transfer arrived.",
                 _ => "The code was not paid in time.",
             };
             finish(st, payment, "failed", message).await
@@ -558,12 +597,13 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
     if changed == 0 {
         return Ok(());
     }
-    let row = sqlx::query("SELECT owner_id,table_number,order_ids,method,split,amount FROM payments WHERE id=$1").bind(payment).fetch_one(&mut *tx).await?;
+    let row = sqlx::query("SELECT owner_id,table_number,order_ids,method,split,amount,tip FROM payments WHERE id=$1").bind(payment).fetch_one(&mut *tx).await?;
     let owner = row.int("owner_id")?;
     let ids: Vec<i64> = serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
     let paid_with = match row.text_opt("method")?.as_deref() {
         None | Some("card") => "card",
         Some("cash") => "cash",
+        Some(m) if m.starts_with("bank:") => "transfer",
         Some(_) => "online",
     };
     let split: Option<checkout::Split> = row.text_opt("split")?.and_then(|text| serde_json::from_str(&text).ok());
@@ -581,7 +621,7 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
         sql.push(") ORDER BY id");
         let rows = sql.query().fetch_all(&mut *tx).await?;
         let mut orders = rows.iter().map(checkout::OpenOrder::from_row).collect::<Result<Vec<_>, _>>()?;
-        let extra = checkout::apply(&mut orders, split, row.int("amount")?);
+        let extra = checkout::apply(&mut orders, split, row.int("amount")? - row.int("tip")?);
         if extra > 0 {
             tracing::warn!("Bill payment {payment} paid {extra} more than was left on the bill: refund it to the guest.");
         }
@@ -642,7 +682,7 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
 async fn payment_view(st: &St, owner: i64, payment: i64) -> ApiResult {
     let mut c = st.db.acquire().await?;
     let row = sqlx::query(
-        "SELECT id,status,message,amount,currency,provider,reader,method,qr,receipt_token,table_number,order_id,split FROM payments WHERE id=$1 AND owner_id=$2 AND kind='terminal'",
+        "SELECT id,status,message,amount,tip,currency,provider,reader,method,qr,receipt_token,table_number,order_id,split FROM payments WHERE id=$1 AND owner_id=$2 AND kind='terminal'",
     )
         .bind(payment)
         .bind(owner)
@@ -670,7 +710,7 @@ async fn cancel(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResul
     let provider = view["provider"].as_str().unwrap_or("").to_string();
     let method = view["method"].as_str().unwrap_or("card").to_string();
     if method != "card" {
-        if method != "cash" {
+        if !staff_confirmed(&method) {
             cancel_code(&st, user.restaurant_id, id, &provider, &method).await?;
         }
         finish(&st, id, "cancelled", "Cancelled.").await?;
@@ -735,11 +775,12 @@ struct CashBody {
     password: Option<String>,
 }
 
-/// A member of staff confirms with their password that the guest paid in cash.
+/// A member of staff confirms with their password that the guest paid in cash, or that their
+/// bank transfer arrived.
 async fn confirm_cash(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body): Body<CashBody>) -> ApiResult {
     let Json(view) = payment_view(&st, user.restaurant_id, id).await?;
-    if view["method"] != "cash" {
-        return Err(bad("This is not a cash payment."));
+    if !staff_confirmed(view["method"].as_str().unwrap_or("")) {
+        return Err(bad("This is not a cash payment or bank transfer."));
     }
     crate::auth::confirm_password(&st, user, &body.password).await?;
     if view["status"] == "pending" {

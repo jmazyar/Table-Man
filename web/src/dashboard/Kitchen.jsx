@@ -2,19 +2,29 @@ import React, {useState} from 'react';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {fulfillmentLabel, minutesAgo, orderStatusLabel, summarizeItems, time} from '../lib/format';
+import {useResource} from '../lib/hooks';
 import {useLive} from './live';
 
 const next = {new: ['accepted', 'Accept'], accepted: ['preparing', 'Start preparing'], preparing: ['ready', 'Mark ready'], ready: ['completed', 'Mark served']};
 const columns = [['new', 'New'], ['accepted', 'Accepted'], ['preparing', 'Preparing'], ['ready', 'Ready']];
 
-/** Order tickets grouped by stage. Tickets older than 20 minutes are highlighted. */
+/** Order tickets grouped by stage. Tickets older than 20 minutes are highlighted. With a kitchen
+ * printer, accepted orders print as tickets, and any ticket can be printed again. */
 export default function Kitchen({standalone = false}) {
   const {orders, reload, error} = useLive();
+  const printers = useResource('/checkout');
+  const printer = printers.data?.kitchen_printer;
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(null);
   async function advance(id, status) {
     setBusy(id);
     try { await api(`/orders/${id}`, send('PUT', {status})); await reload(); setMessage(''); }
+    catch (e) { setMessage(e.message); }
+    finally { setBusy(null); }
+  }
+  async function reprint(id) {
+    setBusy(id);
+    try { await api(`/orders/${id}/ticket`, send('POST', {})); setMessage(`Ticket #${id} is printing.`); }
     catch (e) { setMessage(e.message); }
     finally { setBusy(null); }
   }
@@ -24,7 +34,7 @@ export default function Kitchen({standalone = false}) {
       <div><p className="eyebrow">ORDER QUEUE</p><Heading>Kitchen display</Heading><p>{orders.length} active orders. Updates every 10 seconds.</p></div>
       <button className="secondary" onClick={reload}>Refresh</button>
     </div>
-    {(message || error) && <p role="alert">{message || error}</p>}
+    {(message || error) && <p role="status">{message || error}</p>}
     <div className="kitchen-board">
       {columns.map(([status, label]) => {
         const tickets = orders.filter(order => order.status === status);
@@ -39,6 +49,7 @@ export default function Kitchen({standalone = false}) {
               {order.note && <p className="ticket-note">Note: {order.note}</p>}
               <div className="guest-actions">
                 <button disabled={busy === order.id} onClick={() => advance(order.id, next[status][0])}>{next[status][1]}</button>
+                {printer && status !== 'new' && <button className="text" disabled={busy === order.id} onClick={() => reprint(order.id)}>Print ticket</button>}
                 {status === 'new' && <button className="secondary" disabled={busy === order.id} onClick={async () => { if (await ask(`Reject order #${order.id}?`, {action: 'Reject order', danger: true})) advance(order.id, 'cancelled'); }}>Reject</button>}
               </div>
             </article>;
