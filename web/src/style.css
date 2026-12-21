@@ -671,11 +671,17 @@ dialog.ask input { width: 100%; margin-bottom: 16px; }
 .receipt td:last-child, .receipt th:last-child { text-align: right; white-space: nowrap; padding-left: 12px; }
 .receipt tfoot tr:first-child th { border-top: 1px dashed #999; padding-top: 10px; font-size: 1.15rem; }
 .receipt-thanks { text-align: center; margin: 14px 0 0; }
+.printed-bill { display: grid; gap: 12px; margin: 12px 0; }
+.printed-bill .receipt { margin: 0; }
+.bill-code { margin: 16px 0 0; text-align: center; }
+.bill-code img, .bill-code-space { width: 200px; aspect-ratio: 1; display: block; margin: 0 auto 6px; }
+.bill-code figcaption { font-size: .95rem; }
 @media print {
   body.printing-receipt * { visibility: hidden; }
   body.printing-receipt .receipt, body.printing-receipt .receipt * { visibility: visible; }
   body.printing-receipt .receipt { position: absolute; left: 0; top: 0; width: 72mm; border: 0; border-radius: 0; padding: 0; font-family: sans-serif; font-size: 11pt; color: #000; }
   body.printing-receipt .receipt .receipt-head p { color: #000; }
+  body.printing-receipt .bill-code img { width: 40mm; }
 }
 
 /* Split bill at the checkout screen */

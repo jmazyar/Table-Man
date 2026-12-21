@@ -25,7 +25,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
 - Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
 - Checkout screen at the counter: guests find their bill, check the items, split it in equal shares or pay for their own dishes, add a tip, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
-- Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, PayNow, UPI, Pix and PromptPay, confirmed by staff like cash.
+- Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, PayNow, UPI, Pix and PromptPay, on the checkout screen or printed on the bill, confirmed by staff like cash.
 - The menu in up to eight more languages, chosen by the guest, with right-to-left scripts such as Arabic and Hebrew.
 - Walk-in waitlist: guests join from a QR code at the door, see how many parties are ahead and are told on their phone when their table is ready.
 - Live order status: received, accepted, being prepared, ready.

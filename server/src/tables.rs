@@ -161,7 +161,7 @@ struct Settle {
 /// the table's open requests and marks the table for cleaning.
 async fn settle(State(st): State<St>, user: AuthUser, P(number): P<i64>, Body(body): Body<Settle>) -> ApiResult {
     let method = required(&body.payment_method, usize::MAX)?;
-    if !["cash", "card", "other"].contains(&method.as_str()) {
+    if !["cash", "card", "transfer", "other"].contains(&method.as_str()) {
         return Err(bad("Invalid payment method"));
     }
     let owner = user.restaurant_id;

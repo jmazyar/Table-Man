@@ -6,8 +6,10 @@ import {useAction, useResource} from '../lib/hooks';
 import {useLive} from './live';
 import Service from './Service';
 import CardReader from '../components/CardReader';
+import PrintedBill from './PrintedBill';
 
 const statuses = ['available', 'occupied', 'reserved', 'cleaning'];
+const METHOD_NAMES = {cash: 'cash', card: 'card', transfer: 'bank transfer', other: 'another way'};
 
 /** Table grid with status, open bill and a panel to take orders and settle the bill. */
 export default function Floor({restaurant}) {
@@ -51,6 +53,8 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
   const [category, setCategory] = useState('');
   const {busy, message, run} = useAction();
   const bill = useResource(`/tables/${number}/bill`, {poll: 15000});
+  const checkout = useResource('/checkout');
+  const [printing, setPrinting] = useState(false);
   const available = menu.filter(item => item.available);
   const categoryOf = item => item.category?.trim() || 'Other';
   const categories = [...new Set(available.map(categoryOf))];
@@ -63,12 +67,13 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
   const changeStatus = status => run(async () => { await api(`/tables/${number}`, send('PUT', {status})); await onChange(); });
   const placeOrder = () => run(async () => {
     const result = await api('/orders', send('POST', {table_number: number, items: cart, fulfillment: 'table', note}));
-    setCart([]); setNote('');
+    setCart([]); setNote(''); setPrinting(false);
     await Promise.all([onChange(), bill.reload()]);
     return result;
   }, 'Order sent to the kitchen.');
-  const settle = async method => await ask(`Record payment by ${method} for table ${number} and mark it for cleaning?`, {action: 'Settle bill'}) && run(async () => {
+  const settle = async method => await ask(`Record payment by ${METHOD_NAMES[method]} for table ${number} and mark it for cleaning?`, {action: 'Settle bill'}) && run(async () => {
     await api(`/tables/${number}/settle`, send('POST', {payment_method: method}));
+    setPrinting(false);
     await Promise.all([onChange(), bill.reload()]);
   }, 'Bill settled. The table is marked for cleaning.');
   const remove = id => setCart(previous => { const next = [...previous]; next.splice(next.indexOf(id), 1); return next; });
@@ -116,9 +121,12 @@ function TablePanel({table, restaurant, menu, onClose, onChange}) {
             <span>{money(order.total, order.currency)}</span>
           </div>)}
           {bill.data.totals.map(t => <p className="bill-total" key={t.currency}>Total <strong>{money(t.total, t.currency)}</strong></p>)}
+          {printing ? <PrintedBill number={number} printer={checkout.data?.receipt_printer} onClose={() => setPrinting(false)}/>
+            : <button className="secondary" onClick={() => setPrinting(true)}>Print bill</button>}
           <div className="guest-actions">
             {restaurant.accept_cash && <button disabled={busy} onClick={() => settle('cash')}>Paid in cash</button>}
             {restaurant.accept_card && <button disabled={busy} onClick={() => settle('card')}>Paid by card</button>}
+            {checkout.data?.bank && <button disabled={busy} onClick={() => settle('transfer')}>Paid by bank transfer</button>}
             <button className="secondary" disabled={busy} onClick={() => settle('other')}>Paid (other)</button>
           </div>
           <small>Settling records payment, completes served orders and closes the table's requests. It does not process a payment; a card reader below does.</small>

@@ -585,8 +585,22 @@ def small_business(token, manager_token, menu):
     transfer = next((t for t in after["takings"] if t["method"] == "transfer"), None)
     check(transfer and transfer["amount"] == amount and transfer["label"] == "Bank transfer" and after["tips"] - before["tips"] == 100
           and after["tax"]["label"] == "VAT" and after["tax"]["amount"] - before["tax"]["amount"] == included_tax(order["total"], 1900), "the day's bank transfers, tips and tax")
+    # The printed bill carries a transfer code for what is left at the table
+    order = call("POST", "/orders", {"table_number": 3, "items": [soup["id"]]}, token=manager_token)
+    bill = call("GET", "/checkout/bill?table=3", token=manager_token)
+    check(bill["total"] == order["total"] and bill["restaurant"] == me["name"] and bill["bank_reference"] == f"TB{order['id']}"
+          and bill["bank_code"].startswith("BCD\n002\n1\nSCT\n") and "\nDE89370400440532013000\n" in bill["bank_code"]
+          and f"\nEUR{order['total'] // 100}.{order['total'] % 100:02d}\n" in bill["bank_code"] and f"TB{order['id']} Table 3" in bill["bank_code"]
+          and bill["tax"] == {"label": "VAT", "rate": 1900, "amount": included_tax(order["total"], 1900), "added": False}, "the bill's bank transfer code")
+    call("POST", "/checkout/bill/print?table=3", {}, token=manager_token, expect=400)
+    call("POST", "/tables/3/settle", {"payment_method": "wire"}, token=manager_token, expect=400)
+    check(call("POST", "/tables/3/settle", {"payment_method": "transfer"}, token=manager_token)["orders_paid"] == 1
+          and next(o for o in call("GET", "/orders", token=token) if o["id"] == order["id"])["payment_method"] == "transfer", "table settled by bank transfer")
     settings = call("PUT", "/checkout", {"bank": {}}, token=manager_token)
     check(settings["bank"] is None and "bank:epc" not in [m["id"] for m in settings["methods"]], "bank details removed")
+    order = call("POST", "/orders", {"table_number": 3, "items": [soup["id"]]}, token=manager_token)
+    check(call("GET", "/checkout/bill?table=3", token=manager_token)["bank_code"] is None, "no transfer code without bank details")
+    call("POST", "/tables/3/settle", {"payment_method": "cash"}, token=manager_token)
 
     # Tax added on top of menu prices, as sales tax in the United States
     call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 888, "tax_label": "Sales tax", "tax_added": True}, token=token)

@@ -266,6 +266,17 @@ with sync_playwright() as p:
     expect(co.get_by_role("heading", name="Paid. Thank you!")).to_be_visible()
     co.close()
 
+    # A bill printed at the table carries the bank transfer code; staff settle it as a transfer
+    api(page, "POST", "/orders", {"table_number": 4, "items": [dishes["Tomato soup"]["id"]]})
+    page.goto(f"{BASE}/?owner=1#floor"); page.reload()
+    page.get_by_role("button", name=re.compile("^Table 4,")).click()
+    page.get_by_role("button", name="Print bill").click()
+    expect(page.get_by_label("Bill", exact=True)).to_contain_text("Reference TB")
+    expect(page.get_by_alt_text("Bank transfer code")).to_be_visible()
+    page.get_by_role("button", name="Paid by bank transfer").click()
+    page.get_by_role("button", name="Settle bill").click()
+    expect(page.get_by_text("Bill settled. The table is marked for cleaning.")).to_be_visible()
+
     # End of day: table 3's bill was paid in cash, so 33.50 is expected in the drawer
     page.goto(f"{BASE}/?owner=1#day"); page.reload()
     expect(page.get_by_role("heading", name="End of day")).to_be_visible()

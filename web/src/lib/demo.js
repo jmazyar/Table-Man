@@ -427,6 +427,22 @@ function taxOf(items, p, tip, rate) {
 /** The demo's included tax, as checkout.rs works it out. */
 const includedTax = (amount, rate) => rate > 0 ? Math.floor((amount * rate * 2 + 10000 + rate) / (2 * (10000 + rate))) : 0;
 
+/** An open bill's tax and bank transfer code, as checkout.rs adds them. */
+function billExtras(orders, title) {
+  const items = orders.flatMap(o => o.items);
+  const billTotal = orders.reduce((sum, o) => sum + o.total, 0);
+  const rate = r().tax_rate || 0;
+  const added = items.length > 0 && items.every(item => item.net != null);
+  const tax = rate > 0 ? {label: r().tax_label || 'Tax', rate, added,
+    amount: added ? items.reduce((sum, item) => sum + item.price - item.net, 0) : includedTax(billTotal, rate)} : null;
+  const total = left(orders);
+  const transfer = checkoutView().methods.some(m => m.kind === 'transfer' && !m.hidden);
+  const reference = orders.length ? `TB${orders[0].id}` : '';
+  const code = transfer && total > 0 && db.bank?.scheme === 'epc'
+    ? `BCD\n002\n1\nSCT\n\n${db.bank.name || ''}\n${db.bank.iban || ''}\nEUR${(total / 100).toFixed(2)}\n\n\n${reference} ${title}` : null;
+  return {tax, restaurant: r().name, bank_code: code, bank_reference: code ? reference : null};
+}
+
 /** Unpaid orders of a table or one order. */
 function owing(table, order) {
   return db.orders.filter(o => o.status !== 'cancelled' && o.status !== 'awaiting_payment' && o.payment_status === 'unpaid'
@@ -572,8 +588,10 @@ const routes = [
     const orders = owing(table, order);
     return {title: table != null ? `Table ${table}` : `Order #${order}`, table_number: table, order_id: order, orders: orders.length,
       lines: lines(orders.flatMap(o => o.items)), total: left(orders), paid: orders.reduce((sum, o) => sum + (o.paid_part || 0), 0),
-      bill_total: orders.reduce((sum, o) => sum + o.total, 0), by_item: byItem(orders), currency: orders[0]?.currency || r().currency};
+      bill_total: orders.reduce((sum, o) => sum + o.total, 0), by_item: byItem(orders), currency: orders[0]?.currency || r().currency,
+      ...billExtras(orders, table != null ? `Table ${table}` : `Order #${order}`)};
   }],
+  ['POST', /^\/checkout\/bill\/print$/, () => { throw bad('Receipt printers work in TableMan on your own computer, not in this demo.'); }],
   ['POST', /^\/checkout\/unlock$/, (m, body) => { if (!trimmed(body.password)) throw bad('Wrong password.'); return OK; }],
   ['POST', /^\/terminal-payments$/, (m, body) => {
     const table = int(body.table_number), order = int(body.order_id);
@@ -758,7 +776,7 @@ const routes = [
   }],
   ['POST', /^\/tables\/(\d+)\/settle$/, (m, body) => {
     const number = Number(m[1]);
-    if (!['cash', 'card', 'other'].includes(body.payment_method)) throw bad('Invalid payment method');
+    if (!['cash', 'card', 'transfer', 'other'].includes(body.payment_method)) throw bad('Invalid payment method');
     checkTable(number);
     const now = iso(Date.now());
     let paid = 0;

@@ -46,7 +46,8 @@ Tap a table to:
 
 - **Change its status**, for example to cleaning after guests leave, then back to available.
 - **Take an order:** tap dishes to add them, add a kitchen note, and send it to the kitchen.
-- **See the open bill** and **settle it** in cash, by card or another way. Settling marks every open order as paid, finishes orders that were served, closes the table's requests and marks the table for cleaning.
+- **See the open bill** and **settle it** in cash, by card, by bank transfer or another way. Settling marks every open order as paid, finishes orders that were served, closes the table's requests and marks the table for cleaning.
+- **Print the bill** to bring to the table, from the browser or on the receipt printer. With your bank details saved (see *Bank transfer codes* below), the bill carries a code guests scan with their banking app: your account, the amount left and a reference such as `TB42` are filled in. Once the money shows in your banking app, press **Paid by bank transfer**.
 
 ### Kitchen
 
@@ -160,7 +161,7 @@ The ways to pay depend on the restaurant's currency and the accounts connected u
 | Brazilian real | Pix | Any Brazilian banking app |
 | Thai baht | PromptPay (Thai QR Payment) | Any Thai banking app |
 
-TableMan cannot see your bank account, so a member of staff checks that the money arrived (look for the reference) and confirms it with their password, as with cash. SEPA transfers can take a day unless the bank sends them as instant transfers; PayNow, UPI, Pix and PromptPay arrive within seconds.
+The same code is printed on the bill from the **Tables** screen (**Print bill**), so guests can pay at the table without the checkout screen. TableMan cannot see your bank account, so a member of staff checks that the money arrived (look for the reference) and confirms it with their password, as with cash. SEPA transfers can take a day unless the bank sends them as instant transfers; PayNow, UPI, Pix and PromptPay arrive within seconds.
 
 **Tips:** tick **Offer tips on the checkout screen** under **More → Settings → Tax and tips**. Before choosing how to pay, guests then pick 5, 10 or 15 % or no tip. The tip is added to what they pay, shown on the receipt, and listed on the end-of-day report; it does not count toward the bill.
 

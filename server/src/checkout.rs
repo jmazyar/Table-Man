@@ -123,6 +123,7 @@ pub fn routes() -> Router<St> {
     Router::new()
         .route("/checkout", get(settings).put(save))
         .route("/checkout/bill", get(bill))
+        .route("/checkout/bill/print", post(print_bill))
         .route("/checkout/unlock", post(unlock))
         .route("/terminal-payments/{id}/print", post(print))
         .route("/receipts/{token}", get(public_receipt))
@@ -423,8 +424,14 @@ pub(crate) fn apply(orders: &mut [OpenOrder], split: &Split, amount: i64) -> i64
 /// What a table or one order owes now, item by item, for the guest to review.
 async fn bill(State(st): State<St>, user: AuthUser, Query(which): Query<Which>) -> ApiResult {
     let mut c = st.db.acquire().await?;
-    let mut sql = Sql::new("SELECT id,items,total,paid_part,currency FROM orders WHERE owner_id=");
-    sql.arg(user.restaurant_id).push(" AND payment_status='unpaid' AND status NOT IN ('cancelled','awaiting_payment')");
+    Ok(Json(open_bill(&mut c, user.restaurant_id, &which).await?))
+}
+
+/// What is left to pay at a table or for an order, with a bank transfer code for it when the
+/// restaurant offers bank transfers.
+async fn open_bill(c: &mut Conn, owner: i64, which: &Which) -> Result<Value, ApiError> {
+    let mut sql = Sql::new("SELECT id,items,total,paid_part,currency,tax_rate FROM orders WHERE owner_id=");
+    sql.arg(owner).push(" AND payment_status='unpaid' AND status NOT IN ('cancelled','awaiting_payment')");
     let number = |value: &Option<String>| value.as_deref().map(|v| v.trim().parse::<i64>().map_err(|_| invalid())).transpose();
     let (table, order) = (number(&which.table)?, number(&which.order)?);
     let title = match (table, order) {
@@ -442,8 +449,10 @@ async fn bill(State(st): State<St>, user: AuthUser, Query(which): Query<Which>) 
     let rows = sql.query().fetch_all(&mut *c).await?;
     let mut orders = Vec::new();
     let mut currencies: Vec<String> = Vec::new();
+    let mut taxed = 0;
     for row in &rows {
         orders.push(OpenOrder::from_row(row)?);
+        taxed += row.int("total")? * row.int("tax_rate")?;
         let currency = row.text("currency")?;
         if !currencies.contains(&currency) {
             currencies.push(currency);
@@ -454,11 +463,96 @@ async fn bill(State(st): State<St>, user: AuthUser, Query(which): Query<Which>) 
     }
     // "total" is what is left to pay; "paid" what guests already paid of it in parts.
     let paid: i64 = orders.iter().map(|o| o.paid_part).sum();
-    Ok(Json(json!({
+    let bill_total: i64 = orders.iter().map(|o| o.total).sum();
+    let total = remaining(&orders);
+    let lines = lines(orders.iter().flat_map(|o| &o.items));
+    let names = sqlx::query("SELECT name,tax_label FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let rate = if bill_total > 0 { (taxed + bill_total / 2) / bill_total } else { 0 };
+    let added = !lines.is_empty() && lines.iter().all(|line| line["net"].is_i64());
+    let tax_amount = if added {
+        lines.iter().map(|line| (price(line) - line["net"].as_i64().unwrap_or(0)) * line["count"].as_i64().unwrap_or(1)).sum()
+    } else {
+        included_tax(bill_total, rate)
+    };
+    let tax = (rate > 0).then(|| {
+        json!({"label": names.text_opt("tax_label").ok().flatten().unwrap_or_else(|| "Tax".into()), "rate": rate, "amount": tax_amount, "added": added})
+    });
+    // The code for the guest's bank app: the amount left and a reference staff look for.
+    let (currency, list, restaurant) = offered(c, owner).await?;
+    let transfer = list.iter().any(|(m, hidden)| m.kind == Kind::Transfer && !hidden);
+    let details: Option<Value> = restaurant.text_opt("bank_details")?.and_then(|text| serde_json::from_str(&text).ok());
+    let reference = orders.first().map(|o| format!("TB{}", o.id)).unwrap_or_default();
+    let bank_code = match details {
+        Some(details) if transfer && total > 0 && currencies.first() == Some(&currency) => crate::bankqr::payload(&details, total, &reference, &title).ok(),
+        _ => None,
+    };
+    Ok(json!({
         "title": title, "table_number": table, "order_id": order, "orders": rows.len(),
-        "lines": lines(orders.iter().flat_map(|o| &o.items)), "total": remaining(&orders), "paid": paid,
-        "bill_total": orders.iter().map(|o| o.total).sum::<i64>(), "by_item": by_item_possible(&orders), "currency": currencies.first(),
-    })))
+        "lines": lines, "total": total, "paid": paid,
+        "bill_total": bill_total, "by_item": by_item_possible(&orders), "currency": currencies.first(),
+        "tax": tax, "restaurant": names.text("name")?,
+        "bank_code": bank_code, "bank_reference": bank_code.as_ref().map(|_| reference),
+    }))
+}
+
+/// Prints the open bill, with its bank transfer code, on the receipt printer.
+async fn print_bill(State(st): State<St>, user: AuthUser, Query(which): Query<Which>) -> ApiResult {
+    let (bill, printer) = {
+        let mut c = st.db.acquire().await?;
+        let printer = printer(&mut c, user.restaurant_id).await?;
+        (open_bill(&mut c, user.restaurant_id, &which).await?, printer)
+    };
+    if bill["lines"].as_array().is_none_or(Vec::is_empty) {
+        return Err(bad("There is nothing to pay."));
+    }
+    let heading = vec![format!("Bill - {}", bill["title"].as_str().unwrap_or(""))];
+    let mut body = bill_text(&bill, RECEIPT_WIDTH);
+    let code = bill["bank_code"].as_str();
+    if code.is_some() {
+        body.push(String::new());
+        body.push(format!("{:^RECEIPT_WIDTH$}", "Pay with your bank app:"));
+    }
+    let data = escpos_document_with(bill["restaurant"].as_str().unwrap_or(""), &heading, &body, code);
+    send_to_printer(&printer, &data).await?;
+    ok()
+}
+
+/// An open bill as plain text lines `width` characters wide, for a receipt printer.
+fn bill_text(bill: &Value, width: usize) -> Vec<String> {
+    let money = |cents: i64| format!("{}.{:02}", cents / 100, (cents % 100).abs());
+    let row = |left: &str, right: &str| {
+        let space = width.saturating_sub(right.chars().count() + 1);
+        let left: String = left.chars().take(space).collect();
+        format!("{left:<space$} {right}")
+    };
+    let added = bill["tax"]["added"] == true;
+    let tax = bill["tax"]["amount"].as_i64().unwrap_or(0);
+    let tax_name = format!("{} {}", bill["tax"]["label"].as_str().unwrap_or("Tax"), percent(bill["tax"]["rate"].as_i64().unwrap_or(0)));
+    let mut out = Vec::new();
+    for line in bill["lines"].as_array().into_iter().flatten() {
+        let count = line["count"].as_i64().unwrap_or(1);
+        let price = if added { line["net"].as_i64() } else { None }.unwrap_or_else(|| price(line));
+        out.push(row(&format!("{count} x {}", line["name"].as_str().unwrap_or("")), &money(count * price)));
+    }
+    out.push("-".repeat(width));
+    let bill_total = bill["bill_total"].as_i64().unwrap_or(0);
+    if added {
+        out.push(row("Subtotal", &money(bill_total - tax)));
+        out.push(row(&tax_name, &money(tax)));
+    }
+    let paid = bill["paid"].as_i64().unwrap_or(0);
+    if paid > 0 {
+        out.push(row("Bill total", &money(bill_total)));
+        out.push(row("Already paid", &format!("-{}", money(paid))));
+    }
+    out.push(row(&format!("TO PAY {}", bill["currency"].as_str().unwrap_or("")), &money(bill["total"].as_i64().unwrap_or(0))));
+    if !added && bill["tax"]["rate"].is_i64() {
+        out.push(row(&format!("incl. {tax_name}"), &money(tax)));
+    }
+    if let Some(reference) = bill["bank_reference"].as_str() {
+        out.push(row("Transfer reference", reference));
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -696,6 +790,11 @@ pub(crate) async fn printer(c: &mut Conn, owner: i64) -> Result<String, ApiError
 /// A plain document for the receipt printer: a large title, centred heading lines, then the
 /// body lines (at most 42 characters wide), fed and cut.
 pub(crate) fn escpos_document(title: &str, heading: &[String], body: &[String]) -> Vec<u8> {
+    escpos_document_with(title, heading, body, None)
+}
+
+/// The same, with a QR code under the body.
+fn escpos_document_with(title: &str, heading: &[String], body: &[String], code: Option<&str>) -> Vec<u8> {
     let mut out: Vec<u8> = vec![0x1b, b'@', 0x1b, b'a', 1, 0x1d, b'!', 0x11];
     out.extend(printable(title));
     out.extend([b'\n', 0x1d, b'!', 0]);
@@ -708,7 +807,23 @@ pub(crate) fn escpos_document(title: &str, heading: &[String], body: &[String]) 
         out.extend(printable(line));
         out.push(b'\n');
     }
+    if let Some(code) = code {
+        out.extend(escpos_qr(code));
+    }
     out.extend([0x1b, b'd', 4, 0x1d, b'V', 66, 0]);
+    out
+}
+
+/// ESC/POS commands that print a centred QR code (model 2, error correction M).
+fn escpos_qr(data: &str) -> Vec<u8> {
+    let stored = data.len() + 3;
+    let mut out: Vec<u8> = vec![0x1b, b'a', 1];
+    out.extend([0x1d, b'(', b'k', 4, 0, 49, 65, 50, 0]);
+    out.extend([0x1d, b'(', b'k', 3, 0, 49, 67, 6]);
+    out.extend([0x1d, b'(', b'k', 3, 0, 49, 69, 49]);
+    out.extend([0x1d, b'(', b'k', (stored % 256) as u8, (stored / 256) as u8, 49, 80, 48]);
+    out.extend(data.as_bytes());
+    out.extend([0x1d, b'(', b'k', 3, 0, 49, 81, 48, b'\n', 0x1b, b'a', 0]);
     out
 }
 
@@ -750,6 +865,33 @@ async fn print(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn printed_bills_show_what_is_left_and_the_transfer_reference() {
+        let bill = json!({
+            "lines": [{"name": "Burger", "price": 1089, "net": 1000, "count": 2, "paid": 0}],
+            "bill_total": 2178, "paid": 500, "total": 1678, "currency": "EUR",
+            "tax": {"label": "Sales tax", "rate": 888, "amount": 178, "added": true},
+            "bank_reference": "TB7",
+        });
+        let text = bill_text(&bill, 32);
+        assert_eq!(text[0], format!("{:<26} 20.00", "2 x Burger"));
+        assert!(text.contains(&format!("{:<26} 20.00", "Subtotal")));
+        assert!(text.contains(&format!("{:<27} 1.78", "Sales tax 8.88 %")));
+        assert!(text.contains(&format!("{:<26} -5.00", "Already paid")));
+        assert!(text.contains(&format!("{:<26} 16.78", "TO PAY EUR")));
+        assert_eq!(text.last().unwrap(), &format!("{:<28} TB7", "Transfer reference"));
+        assert!(text.iter().all(|line| line.chars().count() == 32));
+    }
+
+    #[test]
+    fn qr_codes_carry_their_length() {
+        let data = "x".repeat(300);
+        let out = escpos_qr(&data);
+        let store = out.windows(3).position(|w| w == [49, 80, 48]).unwrap();
+        assert_eq!((out[store - 2], out[store - 1]), (47, 1));
+        assert_eq!(&out[store + 3..store + 303], data.as_bytes());
+    }
 
     #[test]
     fn printer_addresses_get_the_usual_port() {
