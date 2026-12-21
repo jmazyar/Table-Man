@@ -122,27 +122,45 @@ Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Pay
     <td width="50%" valign="top"><img src="docs/screenshots/landing.png" alt="Landing page"><br><sub>Landing page</sub></td>
     <td width="50%" valign="top"><img src="docs/screenshots/kitchen-screen.png" alt="Full-screen kitchen display"><br><sub>Full-screen kitchen display</sub></td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="47%" valign="top"><img src="docs/screenshots/kitchen.png" alt="Kitchen board with a new order and a kitchen note"><br><sub>Kitchen board by stage, with the guest's note</sub></td>
     <td width="53%" valign="top"><img src="docs/screenshots/reservations.png" alt="Reservation book with a pending request"><br><sub>Reservation book with confirm, decline and table assignment</sub></td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout.png" alt="Checkout screen showing a table's bill to review"><br><sub>Checkout screen: the guest checks the bill</sub></td>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout-split.png" alt="Checkout screen splitting the bill in equal shares or by item"><br><sub>Splitting the bill: equal shares, own dishes, or who had what</sub></td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
     <td width="50%" valign="top"><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="37%" valign="top"><img src="docs/screenshots/end-of-day.png" alt="End-of-day report with takings by payment method and the cash count"><br><sub>End of day: takings and the cash count</sub></td>
     <td width="34%" valign="top"><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
     <td width="28%" valign="top"><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="54%" valign="top"><img src="docs/screenshots/design.png" alt="Guest page design: layouts and colour styles"><br><sub>Choosing the guest page layout and colours</sub></td>
     <td width="46%" valign="top"><img src="docs/screenshots/settings.png" alt="Settings with tax and tips, the bookings calendar and email"><br><sub>Settings: tax and tips, bookings calendar, email</sub></td>
