@@ -17,6 +17,15 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
   <a href="https://jmazyar.github.io/Table-Man/guide.html"><kbd>&nbsp;📖&nbsp;User&nbsp;guide&nbsp;</kbd></a>
 </p>
 
+<table>
+  <tr>
+    <td width="64%"><img src="docs/screenshots/tables.png" alt="Tables view with a selected table, its open bill and settle buttons"><br><sub>Tables: status, taking an order and settling the bill</sub></td>
+    <td width="36%"><img src="docs/screenshots/guest-layout-menu.png" alt="Guest page on a phone in the Menu card layout"><br><sub>The guest page on a phone</sub></td>
+  </tr>
+</table>
+
+More in [Screenshots](#screenshots) below.
+
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
 - Order at a table, or as eat in, takeaway or restaurant delivery, with a note for the kitchen and a payment preference.
@@ -45,74 +54,6 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 - Guest page designs: five layouts (classic cards, printed menu card, photo grid, bold street food, minimal), each with 20 colour styles (four of them dark) with their own background patterns, and a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset. Email through a free Gmail, Brevo, Zoho or iCloud account, set up in the app with a test email.
 - Backup and restore of the whole restaurant as one file, daily copies that can also go to a Google Drive, OneDrive or Dropbox folder, and a list of connected tablets and phones to check that each device reaches TableMan.
-
-## Screenshots
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/landing.png" alt="Landing page"><br><sub>Landing page</sub></td>
-    <td width="50%"><img src="docs/screenshots/tables.png" alt="Tables view with a selected table, its open bill and settle buttons"><br><sub>Tables: status, taking an order and settling the open bill</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/kitchen.png" alt="Kitchen board with a new order and a kitchen note"><br><sub>Kitchen board by stage, with the guest's note</sub></td>
-    <td><img src="docs/screenshots/reservations.png" alt="Reservation book with a pending request"><br><sub>Reservation book with confirm, decline and table assignment</sub></td>
-  </tr>
-</table>
-
-<p>
-  <img src="docs/screenshots/guest-order.png" alt="Guest page on a phone: order status, menu and table requests" width="260">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/guest-booking.png" alt="Guest booking on a phone with available times" width="260">
-</p>
-<sub>Guest page on a phone: live order status and table requests (left), booking from available times (right).</sub>
-
-<p>
-  <img src="docs/screenshots/guest-layout-menu.png" alt="Guest page in the Menu card layout with the Bistro colours" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-layout-gallery.png" alt="Guest page in the Photo grid layout with the Peach colours" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-layout-bold.png" alt="Guest page in the Bold layout with the dark Charcoal colours" width="200">
-</p>
-<sub>Guest page designs: Menu card, Photo grid and Bold layouts, each with any of 20 colour styles.</sub>
-
-<details>
-<summary>More screenshots</summary>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/checkout.png" alt="Checkout screen showing a table's bill to review"><br><sub>Checkout screen: the guest checks the bill</sub></td>
-    <td width="50%"><img src="docs/screenshots/checkout-split.png" alt="Checkout screen splitting the bill in equal shares or by item"><br><sub>Splitting the bill: equal shares or each guest's own dishes</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
-    <td><img src="docs/screenshots/end-of-day.png" alt="End-of-day report with takings by payment method and the cash count"><br><sub>End of day: takings by payment method and the cash count</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
-    <td><img src="docs/screenshots/kitchen-screen.png" alt="Full-screen kitchen display"><br><sub>Full-screen kitchen display</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
-    <td><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
-    <td><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/design.png" alt="Guest page design: layouts and colour styles"><br><sub>Choosing the guest page layout and colours</sub></td>
-    <td><img src="docs/screenshots/settings.png" alt="Settings with tax and tips, the bookings calendar and email"><br><sub>Settings: tax and tips, bookings calendar, email</sub></td>
-  </tr>
-</table>
-
-<p>
-  <img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-layout-minimal.png" alt="Guest page in the Minimal layout with the Sky colours" width="200">
-</p>
-<sub>A walk-in's place on the waitlist (left), and the Minimal layout (right).</sub>
-
-</details>
 
 ## Run TableMan
 
@@ -173,3 +114,60 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 ## Scope
 
 Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack, and card readers through Stripe or SumUp. Other payment providers are not connected yet, and provider choices in settings are only a list. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/landing.png" alt="Landing page"><br><sub>Landing page</sub></td>
+    <td width="50%"><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/kitchen.png" alt="Kitchen board with a new order and a kitchen note"><br><sub>Kitchen board by stage, with the guest's note</sub></td>
+    <td><img src="docs/screenshots/reservations.png" alt="Reservation book with a pending request"><br><sub>Reservation book with confirm, decline and table assignment</sub></td>
+  </tr>
+</table>
+
+<p>
+  <img src="docs/screenshots/guest-booking.png" alt="Guest booking on a phone with available times" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-layout-minimal.png" alt="Guest page in the Minimal layout with the Sky colours" width="200">
+</p>
+<sub>On a guest's phone: booking from available times, a walk-in's place on the waitlist, and the Minimal layout.</sub>
+
+<p>
+  <img src="docs/screenshots/guest-order.png" alt="Guest page on a phone: order status, menu and table requests" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-layout-gallery.png" alt="Guest page in the Photo grid layout with the Peach colours" width="200">
+  &nbsp;
+  <img src="docs/screenshots/guest-layout-bold.png" alt="Guest page in the Bold layout with the dark Charcoal colours" width="200">
+</p>
+<sub>Ordering with live status and table requests (left), and the Photo grid and Bold layouts, each with any of 20 colour styles.</sub>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/checkout.png" alt="Checkout screen showing a table's bill to review"><br><sub>Checkout screen: the guest checks the bill</sub></td>
+    <td width="50%"><img src="docs/screenshots/checkout-split.png" alt="Checkout screen splitting the bill in equal shares or by item"><br><sub>Splitting the bill: equal shares or each guest's own dishes</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
+    <td><img src="docs/screenshots/end-of-day.png" alt="End-of-day report with takings by payment method and the cash count"><br><sub>End of day: takings by payment method and the cash count</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
+    <td><img src="docs/screenshots/kitchen-screen.png" alt="Full-screen kitchen display"><br><sub>Full-screen kitchen display</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
+    <td><img src="docs/screenshots/settings.png" alt="Settings with tax and tips, the bookings calendar and email"><br><sub>Settings: tax and tips, bookings calendar, email</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
+    <td><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/design.png" alt="Guest page design: layouts and colour styles"><br><sub>Choosing the guest page layout and colours</sub></td>
+  </tr>
+</table>
