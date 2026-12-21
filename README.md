@@ -33,7 +33,7 @@ More in [Screenshots](#screenshots) below.
 - Found on Google, for free: menu, prices, opening hours and booking and ordering links in a format Google reads, a sitemap, Search Console verification, step-by-step linking of the Google Business Profile, directions, and review prompts after paying and on receipts.
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
 - Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
-- Checkout screen at the counter: guests find their bill, check the items, split it in equal shares or pay for their own dishes, add a tip, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
+- Checkout screen at the counter: guests find their bill, check the items, split it in equal shares, by each guest's own dishes or by who had what (shared dishes divided), add a tip, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
 - Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, Swiss QR-bill, PayNow, UPI, Pix, PromptPay, VietQR, DuitNow and QRIS, on the checkout screen or printed on the bill, confirmed by staff like cash.
 - The menu in up to eight more languages, chosen by the guest, with right-to-left scripts such as Arabic and Hebrew.
 - Walk-in waitlist: guests join from a QR code at the door, see how many parties are ahead and are told on their phone when their table is ready.
@@ -119,55 +119,48 @@ Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Pay
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/landing.png" alt="Landing page"><br><sub>Landing page</sub></td>
-    <td width="50%"><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/landing.png" alt="Landing page"><br><sub>Landing page</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/kitchen-screen.png" alt="Full-screen kitchen display"><br><sub>Full-screen kitchen display</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/kitchen.png" alt="Kitchen board with a new order and a kitchen note"><br><sub>Kitchen board by stage, with the guest's note</sub></td>
-    <td><img src="docs/screenshots/reservations.png" alt="Reservation book with a pending request"><br><sub>Reservation book with confirm, decline and table assignment</sub></td>
+    <td width="47%" valign="top"><img src="docs/screenshots/kitchen.png" alt="Kitchen board with a new order and a kitchen note"><br><sub>Kitchen board by stage, with the guest's note</sub></td>
+    <td width="53%" valign="top"><img src="docs/screenshots/reservations.png" alt="Reservation book with a pending request"><br><sub>Reservation book with confirm, decline and table assignment</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/checkout.png" alt="Checkout screen showing a table's bill to review"><br><sub>Checkout screen: the guest checks the bill</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/checkout-split.png" alt="Checkout screen splitting the bill in equal shares or by item"><br><sub>Splitting the bill: equal shares, own dishes, or who had what</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
+  </tr>
+  <tr>
+    <td width="37%" valign="top"><img src="docs/screenshots/end-of-day.png" alt="End-of-day report with takings by payment method and the cash count"><br><sub>End of day: takings and the cash count</sub></td>
+    <td width="34%" valign="top"><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
+    <td width="28%" valign="top"><img src="docs/screenshots/more.png" alt="The More page with the setup checklist and management tiles"><br><sub>More: the setup checklist and everything else</sub></td>
+  </tr>
+  <tr>
+    <td width="54%" valign="top"><img src="docs/screenshots/design.png" alt="Guest page design: layouts and colour styles"><br><sub>Choosing the guest page layout and colours</sub></td>
+    <td width="46%" valign="top"><img src="docs/screenshots/settings.png" alt="Settings with tax and tips, the bookings calendar and email"><br><sub>Settings: tax and tips, bookings calendar, email</sub></td>
   </tr>
 </table>
-
-<p>
-  <img src="docs/screenshots/guest-booking.png" alt="Guest booking on a phone with available times" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-layout-minimal.png" alt="Guest page in the Minimal layout with the Sky colours" width="200">
-</p>
-<sub>On a guest's phone: booking from available times, a walk-in's place on the waitlist, and the Minimal layout.</sub>
-
-<p>
-  <img src="docs/screenshots/guest-order.png" alt="Guest page on a phone: order status, menu and table requests" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-layout-gallery.png" alt="Guest page in the Photo grid layout with the Peach colours" width="200">
-  &nbsp;
-  <img src="docs/screenshots/guest-layout-bold.png" alt="Guest page in the Bold layout with the dark Charcoal colours" width="200">
-</p>
-<sub>Ordering with live status and table requests (left), and the Photo grid and Bold layouts, each with any of 20 colour styles.</sub>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/checkout.png" alt="Checkout screen showing a table's bill to review"><br><sub>Checkout screen: the guest checks the bill</sub></td>
-    <td width="50%"><img src="docs/screenshots/checkout-split.png" alt="Checkout screen splitting the bill in equal shares or by item"><br><sub>Splitting the bill: equal shares or each guest's own dishes</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
-    <td><img src="docs/screenshots/end-of-day.png" alt="End-of-day report with takings by payment method and the cash count"><br><sub>End of day: takings by payment method and the cash count</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
-    <td><img src="docs/screenshots/kitchen-screen.png" alt="Full-screen kitchen display"><br><sub>Full-screen kitchen display</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/menu.png" alt="Menu editor with categories and prices"><br><sub>Menu editing</sub></td>
-    <td><img src="docs/screenshots/settings.png" alt="Settings with tax and tips, the bookings calendar and email"><br><sub>Settings: tax and tips, bookings calendar, email</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
-    <td><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/design.png" alt="Guest page design: layouts and colour styles"><br><sub>Choosing the guest page layout and colours</sub></td>
+    <td width="26%" valign="top"><img src="docs/screenshots/guest-layout-gallery.png" alt="Guest page in the Photo grid layout with the Peach colours"><br><sub>Photo grid layout</sub></td>
+    <td width="26%" valign="top"><img src="docs/screenshots/guest-layout-bold.png" alt="Guest page in the Bold layout with the dark Charcoal colours"><br><sub>Bold layout</sub></td>
+    <td width="26%" valign="top"><img src="docs/screenshots/guest-layout-minimal.png" alt="Guest page in the Minimal layout with the Sky colours"><br><sub>Minimal layout</sub></td>
+    <td width="22%" valign="top"><img src="docs/screenshots/guest-waitlist.png" alt="A guest's place on the waitlist on their phone"><br><sub>A walk-in's place on the waitlist</sub></td>
   </tr>
 </table>
+
+<p>
+  <img src="docs/screenshots/guest-order.png" alt="Guest page on a phone: order status, menu and table requests" width="220">
+  &nbsp;
+  <img src="docs/screenshots/guest-booking.png" alt="Guest booking on a phone with available times" width="262">
+</p>
+<sub>The whole guest page on a phone: ordering with live status and table requests (left), and booking from available times (right).</sub>

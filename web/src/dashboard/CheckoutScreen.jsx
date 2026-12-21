@@ -17,6 +17,26 @@ const TIPS = [5, 10, 15];
 /** Paid once staff confirm it: cash, or a bank transfer code. */
 const staffConfirmed = method => method === 'cash' || method?.startsWith('bank:');
 
+const range = n => Array.from({length: n}, (_, i) => i);
+
+/** The dishes still to pay, one by one, for the table to say who had each. */
+const unitsOf = bill => bill.lines.flatMap(line => range(line.count - line.paid)
+  .map(n => ({key: `${line.name}|${line.price}|${n}`, name: line.name, price: line.price, guests: []})));
+
+/** What one guest pays for: their own dishes, and their part of dishes they shared, as the server takes them. */
+function sharesOf(units, guest) {
+  const picks = [];
+  units.filter(unit => unit.guests.includes(guest)).forEach(unit => {
+    const of = unit.guests.length;
+    const same = picks.find(p => p.name === unit.name && p.price === unit.price && p.of === of);
+    if (same) same.count += 1;
+    else picks.push({name: unit.name, price: unit.price, of, count: 1});
+  });
+  return picks;
+}
+/** About what those cost: a shared dish divided, rounded up (the server makes the parts add up exactly). */
+const sharesTotal = picks => picks.reduce((sum, p) => sum + p.count * Math.ceil(p.price / p.of), 0);
+
 /** A − n + stepper for touch screens. */
 function Stepper({value, min, max, onChange, label}) {
   return <span className="stepper">
@@ -42,7 +62,8 @@ function Code({value, label}) {
 /**
  * The checkout screen (/?checkout=1) for a touch screen at the counter, facing guests: find the
  * table or order, review the bill, choose how to pay, pay, and print or scan the receipt. Guests
- * can split the bill: each pays an equal share or their own items, one after the other. Staff
+ * can split the bill: each pays an equal share or their own items, or they say who had what (shared
+ * dishes divided between those who shared them) and each pays their part, one after the other. Staff
  * leave it with their password.
  */
 export default function CheckoutScreen() {
@@ -58,8 +79,11 @@ export default function CheckoutScreen() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
-  // A split bill: {people} for an equal share, or {items: {"name|price": count}}.
+  // A split bill: {people} for an equal share, {items: {"name|price": count}}, or {shares, guest}
+  // for one guest's part when the table said who had what.
   const [split, setSplit] = useState(null);
+  // Who had what: {guests, units: [{key, name, price, guests: [index]}], paid: [index]}.
+  const [plan, setPlan] = useState(null);
   const [people, setPeople] = useState(2);
   const [picked, setPicked] = useState({});
   const [left, setLeft] = useState(0);
@@ -78,13 +102,13 @@ export default function CheckoutScreen() {
 
   const reset = () => {
     setStep('start'); setTarget(null); setBill(null); setPayment(null); setReceipt(null); setMessage(''); setOrderNumber('');
-    setSplit(null); setPeople(2); setPicked({}); setLeft(0); setTip(0);
+    setSplit(null); setPeople(2); setPicked({}); setLeft(0); setTip(0); setPlan(null);
   };
 
   // An unattended screen goes back to the start; a finished one sooner.
   usePolling(() => {
     const idle = Date.now() - lastTouch.current;
-    if (['review', 'split', 'tip', 'methods'].includes(step) && idle > IDLE_MS) reset();
+    if (['review', 'split', 'assign', 'guests', 'tip', 'methods'].includes(step) && idle > IDLE_MS) reset();
     if (step === 'done' && idle > IDLE_MS / 2) reset();
   }, 5000, [step]);
 
@@ -107,12 +131,19 @@ export default function CheckoutScreen() {
 
   const lineKey = line => `${line.name}|${line.price}`;
   const pickedTotal = bill ? bill.lines.reduce((sum, line) => sum + (picked[lineKey(line)] || 0) * line.price, 0) : 0;
-  const due = !bill ? 0 : split?.people ? shareOf(bill.total, split.people) : split?.items ? pickedTotal : bill.total;
+  const due = !bill ? 0 : split?.people ? shareOf(bill.total, split.people) : split?.items ? pickedTotal : split?.shares ? sharesTotal(split.shares) : bill.total;
   const tips = !!settings.data?.tips_enabled;
   // After choosing what to pay: a tip, if the restaurant offers tips, then how to pay.
   const toPaying = () => { setTip(0); setStep(tips ? 'tip' : 'methods'); };
   const chooseShare = () => { setSplit({people}); toPaying(); };
   const chooseItems = () => { setSplit({items: picked}); toPaying(); };
+  const payGuest = guest => { setSplit({shares: sharesOf(plan.units, guest), guest}); toPaying(); };
+  const setGuests = guests => setPlan(p => ({...p, guests, units: p.units.map(unit => ({...unit, guests: unit.guests.filter(g => g < guests)}))}));
+  const assign = (key, guests) => setPlan(p => ({...p, units: p.units.map(unit => unit.key === key ? {...unit, guests} : unit)}));
+  const toggleGuest = (unit, guest) => assign(unit.key, unit.guests.includes(guest) ? unit.guests.filter(g => g !== guest) : [...unit.guests, guest].sort((a, b) => a - b));
+  const unassigned = plan ? plan.units.filter(unit => !unit.guests.length).length : 0;
+  // Where "Back" goes from the tip and payment steps.
+  const backFromPaying = () => setStep(split?.shares ? 'guests' : split ? 'split' : 'review');
 
   const readerList = readers.data?.readers || [];
   const reader = readerList.find(r => r.id === localStorage.getItem(READER)) || readerList[0];
@@ -126,6 +157,7 @@ export default function CheckoutScreen() {
     if (split?.people) body.people = split.people;
     if (split?.items) body.items = bill.lines.filter(line => split.items[lineKey(line)] > 0)
       .map(line => ({name: line.name, price: line.price, count: split.items[lineKey(line)]}));
+    if (split?.shares) body.shares = split.shares;
     const started = await api('/terminal-payments', send('POST', {...body, ...target}));
     setPayment(started);
     setStep('paying');
@@ -142,6 +174,7 @@ export default function CheckoutScreen() {
     }
     setLeft(rest);
     if (split?.people) setPeople(Math.max(2, split.people - 1));
+    if (split?.shares) setPlan(p => p && {...p, paid: [...p.paid, split.guest]});
     setStep('done');
     tables.reload();
   }
@@ -257,8 +290,56 @@ export default function CheckoutScreen() {
             <button type="button" disabled={pickedTotal <= 0} onClick={chooseItems}>Pay {money(pickedTotal, bill.currency)}</button>
           </> : <p>Part of this bill was paid in equal shares, so the rest can only be shared equally or paid in full.</p>}
         </div>
+        {bill.by_item && <div className="card">
+          <h3>Who had what</h3>
+          <p>Say who had each dish; a dish you shared is divided between you. Then each of you pays your own.</p>
+          <button type="button" onClick={() => { setPlan({guests: 2, units: unitsOf(bill), paid: []}); setStep('assign'); }}>Say who had what</button>
+        </div>}
       </div>
       <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep('review')}>Back</button></div>
+    </section>}
+
+    {step === 'assign' && bill && plan && <section className="checkout-step">
+      <h2>Who had what?</h2>
+      <p className="split-people">We are <Stepper value={plan.guests} min={2} max={12} label="guests" onChange={setGuests}/> guests.
+        Tap who had each dish; tap several for a dish you shared.</p>
+      <table className="checkout-lines split-items"><tbody>
+        {plan.units.map(unit => <tr key={unit.key}>
+          <td>{unit.name}<small> · {money(unit.price, bill.currency)}</small></td>
+          <td><div className="assign-guests">
+            {range(plan.guests).map(g => <button type="button" key={g} className={unit.guests.includes(g) ? 'chosen' : 'secondary'}
+              aria-pressed={unit.guests.includes(g)} aria-label={`Guest ${g + 1} had ${unit.name}`} onClick={() => toggleGuest(unit, g)}>{g + 1}</button>)}
+            <button type="button" className={unit.guests.length === plan.guests ? 'chosen' : 'secondary'} aria-pressed={unit.guests.length === plan.guests}
+              aria-label={`Everyone shared ${unit.name}`} onClick={() => assign(unit.key, unit.guests.length === plan.guests ? [] : range(plan.guests))}>All</button>
+          </div></td>
+        </tr>)}
+      </tbody></table>
+      <div className="checkout-actions">
+        <button type="button" className="secondary" onClick={() => setStep('split')}>Back</button>
+        <button type="button" disabled={unassigned > 0} onClick={() => setStep('guests')}>
+          {unassigned > 0 ? `${unassigned} ${unassigned === 1 ? 'dish' : 'dishes'} to go` : 'Show what each of us pays'}</button>
+      </div>
+    </section>}
+
+    {step === 'guests' && bill && plan && <section className="checkout-step">
+      <h2>Each of you pays your own</h2>
+      <p>One after the other: tap your name to pay. Dishes you shared are divided between you.</p>
+      <div className="checkout-split">
+        {range(plan.guests).map(g => {
+          const picks = sharesOf(plan.units, g);
+          return <div className="card" key={g}>
+            <h3>Guest {g + 1}</h3>
+            <ul className="guest-shares">{picks.map(p => <li key={`${p.name}|${p.price}|${p.of}`}>
+              {p.count} × {p.name}{p.of > 1 && <small> · shared by {p.of}</small>}</li>)}</ul>
+            {plan.paid.includes(g) ? <p className="guest-paid">Paid ✓</p>
+              : picks.length ? <button type="button" onClick={() => payGuest(g)}>Guest {g + 1}: pay {money(sharesTotal(picks), bill.currency)}</button>
+                : <p>Nothing to pay.</p>}
+          </div>;
+        })}
+      </div>
+      <div className="checkout-actions">
+        {!plan.paid.length && <button type="button" className="secondary" onClick={() => setStep('assign')}>Back</button>}
+      </div>
     </section>}
 
     {step === 'tip' && bill && <section className="checkout-step">
@@ -273,7 +354,7 @@ export default function CheckoutScreen() {
         })}
         <button type="button" className="secondary" onClick={() => { setTip(0); setStep('methods'); }}><span>No tip</span></button>
       </div>
-      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep(split ? 'split' : 'review')}>Back</button></div>
+      <div className="checkout-actions"><button type="button" className="secondary" onClick={backFromPaying}>Back</button></div>
     </section>}
 
     {step === 'methods' && bill && <section className="checkout-step">
@@ -285,7 +366,7 @@ export default function CheckoutScreen() {
           <small>{({reader: 'Card reader', scan: 'Scan with the app', phone: 'Pay on your phone', cash: 'At the counter', transfer: 'With your bank app'})[m.kind]}</small>
         </button>)}
       </div> : <p>No payment methods are set up. Staff set them up under More → Payments.</p>}
-      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => setStep(tips ? 'tip' : split ? 'split' : 'review')}>Back</button></div>
+      <div className="checkout-actions"><button type="button" className="secondary" onClick={() => (tips ? setStep('tip') : backFromPaying())}>Back</button></div>
     </section>}
 
     {step === 'paying' && payment && <section className="checkout-step checkout-paying">
@@ -306,7 +387,10 @@ export default function CheckoutScreen() {
       <h2>Paid. Thank you!</h2>
       {left > 0 && <div className="checkout-next card">
         <p><strong>{money(left, payment.currency)}</strong> is still to pay on this bill.</p>
-        <button type="button" disabled={busy} onClick={() => { setPayment(null); setReceipt(null); setLeft(0); open(target); }}>Next guest</button>
+        <button type="button" disabled={busy} onClick={() => {
+          setPayment(null); setReceipt(null); setLeft(0);
+          if (split?.shares && plan) { setSplit(null); setStep('guests'); } else open(target);
+        }}>Next guest</button>
       </div>}
       <div className="checkout-receipt">
         {receipt && <ReceiptView receipt={receipt}/>}

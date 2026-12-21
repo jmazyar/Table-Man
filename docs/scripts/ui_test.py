@@ -264,6 +264,32 @@ with sync_playwright() as p:
     co.get_by_label("Password").fill("ui-password-1")
     co.get_by_role("button", name="Confirm").click()
     expect(co.get_by_role("heading", name="Paid. Thank you!")).to_be_visible()
+
+    # Who had what: two guests shared the risotto, the second also had the tiramisu; each pays their own
+    api(page, "POST", "/orders", {"table_number": 5, "items": [dishes["Risotto"]["id"], dishes["Tiramisu"]["id"]]})
+    co.get_by_role("button", name="Done").click()
+    co.get_by_role("button", name=re.compile("^Table 5")).click()
+    co.get_by_role("button", name="Split the bill").click()
+    co.get_by_role("button", name="Say who had what").click()
+    expect(co.get_by_role("heading", name="Who had what?")).to_be_visible()
+    co.get_by_role("button", name="Everyone shared Risotto").click()
+    co.get_by_role("button", name="Guest 2 had Tiramisu").click()
+    co.get_by_role("button", name="Show what each of us pays").click()
+    expect(co.get_by_role("heading", name="Each of you pays your own")).to_be_visible()
+    risotto, tiramisu = dishes["Risotto"]["price"], dishes["Tiramisu"]["price"]
+    for guest, amount in ((1, (risotto + 1) // 2), (2, risotto - (risotto + 1) // 2 + tiramisu)):
+        co.get_by_role("button", name=re.compile(f"^Guest {guest}: pay")).click()
+        co.get_by_role("button", name="No tip").click()
+        co.get_by_role("button", name=re.compile("^Bank transfer")).click()
+        expect(co.get_by_role("heading", name=re.compile(f"{amount // 100}[.,]{amount % 100:02d}"))).to_be_visible()
+        co.get_by_role("button", name="Staff: payment received").click()
+        co.get_by_label("Password").fill("ui-password-1")
+        co.get_by_role("button", name="Confirm").click()
+        expect(co.get_by_role("heading", name="Paid. Thank you!")).to_be_visible()
+        expect(co.get_by_label("Receipt", exact=True)).to_contain_text("Risotto (1/2)")
+        if guest == 1:
+            co.get_by_role("button", name="Next guest").click()
+            expect(co.locator(".guest-paid")).to_have_count(1)
     co.close()
 
     # A bill printed at the table carries the bank transfer code; staff settle it as a transfer

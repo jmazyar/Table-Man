@@ -173,8 +173,10 @@ struct Charge {
     /// A split bill: one equal share of what is left among this many guests,
     #[serde(default, deserialize_with = "de::int")]
     people: Option<i64>,
-    /// or the guest's own items.
+    /// or the guest's own items,
     items: Option<Vec<checkout::Pick>>,
+    /// or, when the table said who had what, the guest's items and their part of shared ones.
+    shares: Option<Vec<checkout::SharePick>>,
     /// A tip on top, in hundredths.
     #[serde(default, deserialize_with = "de::int")]
     tip: Option<i64>,
@@ -281,7 +283,7 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             return Err(bad(format!("Payments in {currency} are taken in cash or with a bank code.")));
         }
         let ids: Vec<i64> = orders.iter().map(|o| o.id).collect();
-        let (part, split) = checkout::part(&orders, body.people, body.items.as_deref())?;
+        let (part, split) = checkout::part(&orders, body.people, body.items.as_deref(), body.shares.as_deref())?;
         if tip > part {
             return Err(bad("The tip cannot be more than the bill."));
         }

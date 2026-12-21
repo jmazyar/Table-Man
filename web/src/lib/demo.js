@@ -468,8 +468,32 @@ function lines(items) {
 
 // Split bills, as checkout.rs splits them.
 const left = orders => orders.reduce((sum, o) => sum + o.total - (o.paid_part || 0), 0);
-const byItem = orders => orders.every(o => (o.paid_part || 0) === o.items.filter(i => i.paid).reduce((sum, i) => sum + i.price, 0));
-function splitPart(orders, people, picks) {
+/** What is still owed on an item: its price, less what guests sharing it already paid. */
+const owed = item => item.price - (item.shared?.paid || 0);
+const byItem = orders => orders.every(o => (o.paid_part || 0) === o.items.reduce((sum, i) => sum + (i.paid ? i.price : i.price - owed(i)), 0));
+/** One guest's part when the table said who had what, as checkout.rs shares_part works it out. */
+function sharesPart(orders, picks) {
+  if (!byItem(orders)) throw bad('This bill is being split equally, so it can no longer be split by item. Pay an equal share or the rest.');
+  const taken = [];
+  for (const pick of picks) {
+    const of = int(pick.of) || 1, count = int(pick.count) || 1;
+    if (of < 1 || of > 50 || count < 1 || count > 500) throw invalid();
+    for (let n = 0; n < count; n++) {
+      const units = orders.flatMap(o => o.items.map((item, index) => ({o, index, item})))
+        .filter(({o, index, item}) => !item.paid && item.name === pick.name && item.price === pick.price && !taken.some(s => s.order === o.id && s.index === index));
+      const found = (of > 1 && units.find(({item}) => item.shared?.of === of && item.shared.count < of)) || units.find(({item}) => !item.shared);
+      if (!found) throw bad('Some of these items are already paid. Please choose again.');
+      const guestsLeft = of - (found.item.shared?.count || 0);
+      taken.push({order: found.o.id, index: found.index, of, amount: Math.ceil(owed(found.item) / guestsLeft)});
+    }
+  }
+  const amount = taken.reduce((sum, s) => sum + s.amount, 0);
+  if (!taken.length || amount <= 0) throw bad('Choose what you are paying for.');
+  return {amount, split: {shares: taken}};
+}
+
+function splitPart(orders, people, picks, shares) {
+  if (Array.isArray(shares)) return sharesPart(orders, shares);
   if (people > 1) return {amount: Math.ceil(left(orders) / people), split: {people}};
   if (!Array.isArray(picks)) return {amount: left(orders), split: null};
   if (!byItem(orders)) throw bad('This bill is being split equally, so it can no longer be split by item. Pay an equal share or the rest.');
@@ -479,7 +503,7 @@ function splitPart(orders, people, picks) {
     let count = int(pick.count) || 0;
     orders.forEach(o => o.items.forEach((item, index) => {
       if (count > 0 && !item.paid && item.name === pick.name && item.price === pick.price && !taken.some(([id, i]) => id === o.id && i === index)) {
-        taken.push([o.id, index]); amount += item.price; count -= 1;
+        taken.push([o.id, index]); amount += owed(item); count -= 1;
       }
     }));
     if (count > 0) throw bad('Some of these items are already paid. Please choose again.');
@@ -500,7 +524,17 @@ function payDemo(p) {
   const open = db.orders.filter(o => p.order_ids.includes(o.id) && o.payment_status === 'unpaid').sort((a, b) => a.id - b.id);
   if (p.split?.items) p.split.items.forEach(([id, index]) => {
     const o = open.find(order => order.id === id), item = o?.items[index];
-    if (item && !item.paid) { item.paid = true; o.paid_part = (o.paid_part || 0) + item.price; }
+    if (item && !item.paid) { o.paid_part = (o.paid_part || 0) + owed(item); item.paid = true; }
+  });
+  else if (p.split?.shares) p.split.shares.forEach(share => {
+    const o = open.find(order => order.id === share.order), item = o?.items[share.index];
+    if (!item || item.paid) return;
+    const cost = Math.min(share.amount, owed(item));
+    if (share.of > 1) {
+      item.shared = {of: share.of, count: (item.shared?.count || 0) + 1, paid: (item.shared?.paid || 0) + cost};
+      if (item.shared.count >= share.of || item.shared.paid >= item.price) item.paid = true;
+    } else item.paid = true;
+    o.paid_part = (o.paid_part || 0) + cost;
   });
   else if (p.split?.people) {
     let rest = p.amount - (p.tip || 0);
@@ -608,7 +642,7 @@ const routes = [
     const known = CHECKOUT_METHODS.find(([id]) => id === method);
     if (!known) throw bad('Unknown payment method');
     db.payments ||= [];
-    const {amount: part, split} = splitPart(orders, int(body.people), body.items);
+    const {amount: part, split} = splitPart(orders, int(body.people), body.items, body.shares);
     const tip = int(body.tip) || 0;
     if (tip < 0 || tip > part) throw bad('The tip cannot be more than the bill.');
     const amount = part + tip;
@@ -645,13 +679,20 @@ const routes = [
     const paidAt = p.paid || p.started;
     const orders = db.orders.filter(o => p.order_ids.includes(o.id));
     const items = orders.flatMap(o => o.items.map((item, index) => ({...item, order: o.id, index})))
-      .filter(item => p.split?.items ? p.split.items.some(([id, i]) => id === item.order && i === item.index) : !(p.split == null && item.paid))
-      .map(item => ({...item, paid: false}));
+      .filter(item => p.split?.items ? p.split.items.some(([id, i]) => id === item.order && i === item.index)
+        : p.split?.shares ? p.split.shares.some(s => s.order === item.order && s.index === item.index) : !(p.split == null && item.paid))
+      .map(item => {
+        // Their part of a shared item: "Pizza (1/3)" at what they paid for it.
+        const share = p.split?.shares?.find(s => s.order === item.order && s.index === item.index);
+        if (!share || share.of < 2) return {...item, paid: false};
+        const net = item.net != null ? {net: Math.round(item.net * share.amount / Math.max(1, item.price))} : {};
+        return {...item, ...net, name: `${item.name} (1/${share.of})`, price: share.amount, paid: false};
+      });
     const sum = items.reduce((total, item) => total + item.price, 0);
     const tip = p.tip || 0, rate = r().tax_rate || 0;
     return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null},
       table_number: p.table_number, order_id: p.order_id, lines: lines(items),
-      split: p.split?.people || (!p.split && sum !== p.amount - tip) ? 'equal' : p.split?.items ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
+      split: p.split?.people || (!p.split && sum !== p.amount - tip) ? 'equal' : p.split?.items || p.split?.shares ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
       amount: p.amount, tip, tax: rate ? taxOf(items, p, tip, rate) : null, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
       paid_at: iso(paidAt), local_time: new Date(paidAt).toLocaleString()};
   }],

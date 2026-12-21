@@ -522,6 +522,25 @@ def split_bill(manager_token, menu):
     check(closed["close"]["difference"] == 0 and closed["close"]["note"] is None, "counting again replaces the count")
     call("POST", "/reports/day/print", {}, token=manager_token, expect=400)  # no receipt printer yet
 
+    # Who had what: three guests share a steak, the first also had a soup; each pays their own.
+    order = call("POST", "/orders", {"table_number": 2, "items": [steak["id"], soup["id"]]}, token=manager_token)
+    third = lambda owed, guests: (owed + guests - 1) // guests
+    parts = []
+    for picks in ([{"name": "Steak", "price": steak["price"], "of": 3}, {"name": "Soup", "price": soup["price"], "count": 1, "of": 1}],
+                  [{"name": "Steak", "price": steak["price"], "of": 3}], [{"name": "Steak", "price": steak["price"], "of": 3}]):
+        started = call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "shares": picks}, token=manager_token)
+        parts.append(started["amount"])
+        receipt = call("GET", f"/receipts/{confirm(started)['receipt_token']}")
+        check(receipt["split"] == "items" and any(line["name"] == "Steak (1/3)" for line in receipt["lines"]), "the receipt shows a third of the steak")
+        bill = call("GET", "/checkout/bill?table=2", token=manager_token)
+        check(bill["lines"] == [] or bill["by_item"], "still split by item")
+    first_third = third(steak["price"], 3)
+    second_third = third(steak["price"] - first_third, 2)
+    check(parts == [first_third + soup["price"], second_third, steak["price"] - first_third - second_third] and sum(parts) == order["total"], "each pays their part of the steak")
+    check(call("GET", "/checkout/bill?table=2", token=manager_token)["lines"] == [], "the shared bill is paid")
+    call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "shares": [{"name": "Steak", "price": steak["price"], "of": 3}], "people": 2},
+         token=manager_token, expect=400)
+
 
 def included_tax(amount, rate):
     """The tax included in a price, as checkout.rs rounds it."""
