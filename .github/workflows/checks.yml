@@ -2,6 +2,7 @@
 # commit message ends with ", check" (for example "New control panel, check"), or by hand from the
 # Actions tab: "Checks" -> "Run workflow". Tick "Update README screenshots" to also commit fresh
 # screenshots to docs/screenshots, in the name of the person who started the run.
+# Afterwards, run "git pull --rebase" locally before committing again.
 name: Checks
 
 on:
@@ -165,6 +166,8 @@ jobs:
           git -c user.name="$ACTOR" -c user.email="$ACTOR_ID+$ACTOR@users.noreply.github.com" \
             commit -m "Update screenshots"
           git push
+          # Shown on the run's page: the local copy is now one commit behind.
+          echo "::notice title=Screenshots committed::GitHub now has a new \"Update screenshots\" commit. Before your next commit, run: git pull --rebase"
 
   # Runs the Windows program the way a restaurant would: data folder next to the program,
   # no settings. Catches Windows-only problems such as file paths with drive letters.
