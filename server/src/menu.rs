@@ -131,6 +131,7 @@ pub async fn items(c: &mut Conn, owner: i64, slug: &str) -> Result<Vec<Value>, A
 pub fn routes() -> Router<St> {
     Router::new()
         .route("/menu", get(list).post(add))
+        .route("/menu/many", post(add_many))
         .route("/menu/{id}", put(update).delete(remove))
         .route("/menu/{id}/availability", put(availability))
         .route("/menu/{id}/photo", put(upload_photo).delete(delete_photo))
@@ -293,6 +294,36 @@ async fn add(State(st): State<St>, user: AuthUser, request: Request) -> ApiResul
     let mut c = st.db.acquire().await?;
     let row = sql.query().fetch_one(&mut *c).await?;
     Ok(Json(json!({"id": row.int("id")?})))
+}
+
+#[derive(Deserialize)]
+struct Many {
+    items: Option<Vec<Item>>,
+}
+
+/// Adds a whole list of dishes at once, such as a menu typed or pasted in the quick start, in the
+/// order given and after the dishes already there. Nothing is added if one of them is not valid.
+async fn add_many(State(st): State<St>, user: AuthUser, Body(body): Body<Many>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let dishes = body.items.unwrap_or_default();
+    if dishes.is_empty() || dishes.len() > 500 {
+        return Err(bad("Add between 1 and 500 dishes at a time."));
+    }
+    let dishes = dishes.into_iter().map(Item::validate).collect::<Result<Vec<_>, _>>()?;
+    let _guard = st.lock.lock().await;
+    let mut tx = st.db.begin().await?;
+    let last: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(position),0) FROM menu WHERE owner_id=$1").bind(owner).fetch_one(&mut *tx).await?;
+    for (n, item) in dishes.into_iter().enumerate() {
+        let mut sql = Sql::new("INSERT INTO menu (owner_id,name,description,price,category,allergens,available,position) VALUES (");
+        sql.arg(owner).push(",").arg(item.name).push(",").arg(item.description).push(",").arg(item.price);
+        sql.push(",").arg(item.category).push(",").arg(item.allergens).push(",").arg(item.available.unwrap_or(true));
+        sql.push(",").arg(last + 1 + n as i64).push(")");
+        sql.query().execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    let mut c = st.db.acquire().await?;
+    let slug = slug(&mut c, owner).await?;
+    Ok(Json(json!(items(&mut c, owner, &slug).await?)))
 }
 
 async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(item): Body<Item>) -> ApiResult {

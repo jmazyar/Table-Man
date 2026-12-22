@@ -18,6 +18,8 @@ export default function Auth({mode, setMode, onLogin}) {
     run(async () => {
       const result = await api(mode === 'register' ? '/register' : '/login', send('POST', values));
       session.set(result.token);
+      // A new restaurant starts with the quick start: details, menu and payments on one page.
+      if (mode === 'register') location.hash = 'start';
       onLogin();
     });
   }

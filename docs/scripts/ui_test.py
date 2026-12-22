@@ -82,6 +82,23 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading", name="Garden Table")).to_be_visible()
     token = page.evaluate("localStorage.getItem('tablelane_token')")
 
+    # A new restaurant starts with the quick start: details, the menu as text, how guests pay
+    expect(page.get_by_role("heading", name="Your restaurant")).to_be_visible()
+    page.get_by_label("Country").select_option(label="Germany")
+    expect(page.get_by_label("Currency")).to_have_value("EUR")
+    page.get_by_role("button", name="Save and continue").click()
+    expect(page.get_by_role("heading", name="Your menu")).to_be_visible()
+    page.get_by_label("Your menu").fill("Starters:\nGarlic bread 4,50\nMains:\nMargherita 9.50 - tomato, mozzarella, basil")
+    expect(page.locator(".menu-paste-preview")).to_contain_text("2 dishes in 2 categories")
+    expect(page.locator(".menu-paste-preview")).to_contain_text("Garlic bread")
+    page.screenshot(path=f"{OUT}/quick-start.png", full_page=True)
+    page.get_by_label("Your menu").fill("")
+    page.get_by_role("button", name="Skip for now").click()
+    expect(page.get_by_role("heading", name="How guests pay")).to_be_visible()
+    expect(page.get_by_role("heading", name="Bank transfer code (SEPA)")).to_be_visible()
+    page.get_by_role("button", name="Save and finish").click()
+    expect(page.get_by_role("heading", name="You are ready for your first guests")).to_be_visible()
+
     # Settings: tables and reservation hours
     page.goto(f"{BASE}/?owner=1#settings"); page.reload()
     page.get_by_label("Number of tables").fill("6")

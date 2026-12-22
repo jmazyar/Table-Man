@@ -60,7 +60,7 @@ function BankField({name, label, placeholder, value, paste}) {
 }
 
 /** Bank details for transfer codes: no payment provider; staff confirm the money arrived. */
-function BankSettings({data, setData}) {
+export function BankSettings({data, setData}) {
   const action = useAction();
   const scheme = BANK[data.bank_scheme];
   if (!scheme) return <div className="card settings">

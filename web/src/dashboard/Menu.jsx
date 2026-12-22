@@ -5,6 +5,7 @@ import {direction, money, priceInput, translator} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import MenuEditor from './MenuEditor';
 import MenuLanguages from './MenuLanguages';
+import MenuPaste from './MenuPaste';
 
 /** Prints only the paper menu on the page. */
 function printMenu() {
@@ -120,6 +121,10 @@ export default function Menu({restaurant, canEdit}) {
             onSave={values => act(async () => { await api(`/menu/${item.id}`, send('PUT', values)); setEditing(null); }, 'Item saved.')}/>}
         </div>) : <p>{canEdit ? 'Add your first menu item.' : 'The menu is empty.'}</p>}
       </div>
+      {canEdit && <details className="card menu-paste-card" open={!menu.data?.length}>
+        <summary><h3>Add many dishes at once</h3></summary>
+        <MenuPaste currency={restaurant.currency} onAdded={() => menu.reload()}/>
+      </details>}
       {canEdit && <form className="card" onSubmit={add}>
         <h3>Add an item</h3>
         <label>Name<input name="name" required maxLength="120"/></label>

@@ -56,7 +56,7 @@ export function SetupChecklist({me, compact = false}) {
   const ready = done === essential.length;
   if (marked.hidden || (compact && ready)) return null;
 
-  if (compact) return <a className="card setup-banner" href="#manage">
+  if (compact) return <a className="card setup-banner" href="#start">
     <strong>Getting ready for service: {done} of {essential.length} done</strong><span>Continue setup →</span>
   </a>;
 
@@ -74,7 +74,10 @@ export function SetupChecklist({me, compact = false}) {
   return <div className="card setup">
     <div className="sectionhead">
       <div><h3>Ready for service</h3><p>{ready ? 'The essentials are done. You are ready for your first guests.' : `${done} of ${essential.length} essential steps done.`}</p></div>
-      <button type="button" className="text" onClick={() => mark('hidden')}>Hide this list</button>
+      <div className="setup-actions">
+        {!ready && <a className="button-link" href="#start">Quick start</a>}
+        <button type="button" className="text" onClick={() => mark('hidden')}>Hide this list</button>
+      </div>
     </div>
     {failed && <p role="alert">{failed}</p>}
     {list(essential)}

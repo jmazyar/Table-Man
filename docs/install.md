@@ -15,19 +15,26 @@ TableMan is a single program. You start it on one computer, and every other devi
 - **A Wi-Fi network** that the computer, your tablets and phones share. Guests who order from their table need to be on it too, usually through your guest Wi-Fi (see [Guest Wi-Fi](#guest-wi-fi) below).
 - **Any tablets or phones** for staff, and optionally a screen in the kitchen. They only need a web browser.
 
-## 1. Download
+## 1. Download {#download}
 
-Download the file for the computer that will run TableMan. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest).
+Download the file for the computer that will run TableMan. Opened on that computer, this button picks the right one:
+
+<p class="buttons"><a class="button" href="#download" data-download>Download TableMan</a></p>
+
+Or choose it yourself. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest).
 
 | Computer | File |
 | --- | --- |
-| Windows | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
+| Windows (Intel or AMD processor, most PCs) | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
+| Windows on ARM (such as Snapdragon laptops) | [tableman-windows-arm64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-arm64.exe) |
 | Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64.zip) |
 | Mac with an Intel processor | [tableman-macos-x64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64.zip) |
-| Linux PC | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
+| Linux PC (Intel or AMD processor) | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
+| Linux on ARM with a screen, such as a Raspberry Pi | [tableman-linux-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64) |
 | Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |
+| Linux ARM server without a screen | [tableman-linux-arm64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64-server) |
 
-To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon.
+To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon. On Windows, **Settings → System → About** shows "ARM-based processor" for Windows on ARM. A Raspberry Pi needs the 64-bit Raspberry Pi OS; a Pi 4 or 5 is recommended.
 
 There is nothing to install. Move the file into a folder of its own, for example a new `TableMan` folder in your Documents (on a Mac, open the zip file first and move **TableMan** from it). TableMan keeps all its data in a `tableman-data` folder next to the program, so the program and its data stay together, and copying the folder moves everything.
 
@@ -49,7 +56,7 @@ If Windows shows nothing at all, check for a notification that **Smart App Contr
 
 ### Linux
 
-Mark the file as a program once (right-click → Properties → Permissions → "Allow executing", or `chmod +x tableman-linux-x64`), then double-click it. On a server without a screen, run `tableman-linux-x64-server` instead and use the dashboard from another computer's browser.
+Mark the file as a program once (right-click → Properties → Permissions → "Allow executing", or `chmod +x tableman-linux-x64`, or `tableman-linux-arm64` on ARM), then double-click it. On a server without a screen, run `tableman-linux-x64-server` (or `tableman-linux-arm64-server`) instead and use the dashboard from another computer's browser.
 
 ### The TableMan window
 
@@ -175,7 +182,7 @@ Many providers, such as Gmail and Outlook, require an "app password" for this in
 
 ## Run it on a server
 
-On a server or a computer without a screen, use the `tableman-linux-x64-server` download: the same program without the window. Start it as you would on Linux; it keeps its data in a `tableman-data` folder next to it.
+On a server or a computer without a screen, use the `tableman-linux-x64-server` download (`tableman-linux-arm64-server` on ARM): the same program without the window. Start it as you would on Linux; it keeps its data in a `tableman-data` folder next to it.
 
 ### With PostgreSQL
 

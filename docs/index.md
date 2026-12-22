@@ -9,7 +9,8 @@ description: Menus, table orders, reservations and team tools for small restaura
 
 <div class="buttons">
   <a class="button" href="demo/">Try the demo</a>
-  <a class="button secondary" href="install.html">Install TableMan</a>
+  <a class="button secondary" href="install.html#download" data-download>Download TableMan</a>
+  <a class="button secondary" href="install.html">Install guide</a>
   <a class="button secondary" href="guide.html">How to use it</a>
 </div>
 

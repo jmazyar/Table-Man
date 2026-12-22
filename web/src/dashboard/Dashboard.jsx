@@ -23,6 +23,7 @@ import DayClose from './DayClose';
 import WaitlistBoard from './WaitlistBoard';
 import Manage, {SetupChecklist} from './Manage';
 import RefundAlerts from './RefundAlerts';
+import QuickStart from './QuickStart';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
@@ -67,7 +68,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   // The waitlist tab shows while the restaurant uses one (Settings).
   const service = SERVICE.filter(([id, , role]) => can(me, role) && (id !== 'waitlist' || me.waitlist_enabled));
   const manage = MANAGE.filter(([, , role]) => can(me, role));
-  const ids = [...service, ...manage].map(([id]) => id).concat('manage');
+  const ids = [...service, ...manage].map(([id]) => id).concat('manage', can(me, 'manager') ? ['start'] : []);
   const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
   const [active, setActive] = useState(fromHash);
   const [alerts, setAlerts] = useState(alertsEnabled);
@@ -88,6 +89,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   const views = {
     floor: <>{can(me, 'manager') && <SetupChecklist me={me} compact/>}<Floor restaurant={me}/></>,
     manage: <Manage me={me} pages={manage}/>,
+    start: <QuickStart me={me} reload={reloadMe}/>,
     kitchen: <Kitchen/>,
     service: <Service/>,
     reservations: <Reservations restaurant={me}/>,

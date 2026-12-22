@@ -105,6 +105,13 @@ def main():
     body, hdrs = multipart({"photo": ("bad.png", "image/png", b"not an image")})
     call("PUT", f"/menu/{soup}/photo", token=token, data=body, headers=hdrs, expect=400)
     cake = call("POST", "/menu", {"name": "Cake", "price": 400, "category": "Desserts"}, token=token)["id"]
+    # A whole menu at once, as the quick start sends it: all or nothing
+    call("POST", "/menu/many", {"items": [{"name": "Tea", "price": 250, "category": "Drinks"}, {"name": "", "price": 100}]}, token=token, expect=400)
+    call("POST", "/menu/many", {"items": []}, token=token, expect=400)
+    added = call("POST", "/menu/many", {"items": [{"name": "Tea", "price": 250, "category": "Drinks"}, {"name": "Coffee", "price": 280, "category": "Drinks", "description": "Espresso"}]}, token=token)
+    check([i["name"] for i in added][-2:] == ["Tea", "Coffee"] and added[-1]["description"] == "Espresso", "a whole menu added at once, in order")
+    for item in added[-2:]:
+        call("DELETE", f"/menu/{item['id']}", token=token)
     call("POST", f"/menu/{cake}/move", {"direction": "up"}, token=token)
     check([i["id"] for i in call("GET", "/menu", token=token)] == [soup, cake, steak], "menu reordered")
     public = call("GET", f"/public/{slug}")

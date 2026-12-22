@@ -9,7 +9,15 @@ This guide follows a restaurant from setup to the end of an evening. You can try
 
 ## Set up your restaurant
 
-Sign in and open the dashboard. The four buttons along the top (**Tables**, **Kitchen**, **Orders**, **Bookings**) are for service. Everything else is under **More**, together with a **Ready for service** checklist. It has four essential steps: check your restaurant details, add your first dish, place a test order from your guest page (cancel it afterwards) and print the table QR codes. The rest is under **When you have time**. Steps tick themselves off when TableMan sees them done, such as your first dish; others you mark done. The list is kept with the restaurant, so every tablet and phone shows the same progress.
+Sign in and open the dashboard. The four buttons along the top (**Tables**, **Kitchen**, **Orders**, **Bookings**) are for service. Everything else is under **More**.
+
+A new restaurant starts with the **quick start**, three short steps on one page:
+
+1. **Your restaurant:** name, country (the currency follows it) and number of tables.
+2. **Your menu:** type or paste the whole menu as text, one dish per line, such as `Margherita 9.50 - tomato, mozzarella, basil`. A line without a price, such as `Starters:`, starts a category. A preview shows what will be added; a menu copied from a Word file or a website usually needs only small corrections. Photos, allergens and translations can be added later under **Menu**, which has the same **Add many dishes at once** box.
+3. **How guests pay:** cash and card on your own terminal, and a bank transfer code if your currency has one (just your account details, no provider). Card readers and online payments need a provider account and are connected later under **More → Payments**.
+
+The quick start can be opened again from the checklist. Alongside it is a **Ready for service** checklist. It has four essential steps: check your restaurant details, add your first dish, place a test order from your guest page (cancel it afterwards) and print the table QR codes. The rest is under **When you have time**. Steps tick themselves off when TableMan sees them done, such as your first dish; others you mark done. The list is kept with the restaurant, so every tablet and phone shows the same progress.
 
 In more detail, do these once, in order:
 

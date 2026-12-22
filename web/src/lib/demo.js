@@ -729,6 +729,14 @@ const routes = [
     db.languages = {base: body.base, extra, categories: Object.fromEntries(Object.entries(body.categories || {}).filter(([code]) => extra.includes(code)))};
     return {...languagesView(), known: LANGUAGES.map(([code, name]) => ({code, name}))};
   }],
+  ['POST', /^\/menu\/many$/, (m, body) => {
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length || items.length > 500) throw bad('Add between 1 and 500 dishes at a time.');
+    const valid = items.map(validItem);
+    const last = Math.max(0, ...db.menu.map(i => i.position));
+    valid.forEach((fields, n) => db.menu.push({id: nextId(), ...fields, available: true, position: last + 1 + n}));
+    return menuItems();
+  }],
   ['POST', /^\/menu$/, async (m, body) => {
     let fields = body, photo = null;
     if (body instanceof FormData) {
@@ -1081,7 +1089,7 @@ function hoursView() {
 
 function validItem(fields) {
   const name = trimmed(fields.name), price = int(fields.price);
-  if (!name || name.length > 120 || !(price >= 0 && price <= 10000000)) throw invalid();
+  if (!name || name.length > 120 || !(price >= 0 && price <= 10000000000)) throw invalid();
   const text = (value, max) => { const t = (value || '').trim(); if (t.length > max) throw invalid(); return t; };
   return {name, price, description: text(fields.description, 500), category: text(fields.category, 100), allergens: text(fields.allergens, 500)};
 }

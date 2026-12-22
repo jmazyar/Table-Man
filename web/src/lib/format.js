@@ -110,3 +110,15 @@ export const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximu
 
 /** Payment providers' names. */
 export const providerNames = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};
+
+/** The currency of a country, among the currencies TableMan offers. */
+const COUNTRY_CURRENCY = {
+  EUR: 'AD AT BE BL CY DE EE ES FI FR GF GP GR HR IE IT LT LU LV MC ME MF MQ MT NL PM PT RE SI SK SM VA YT',
+  USD: 'AS EC GU MP PA PR SV TL US VI', GBP: 'GB GG IM JE', CHF: 'CH LI', CNY: 'CN', CAD: 'CA', AUD: 'AU', INR: 'IN', HKD: 'HK',
+  SGD: 'SG', BRL: 'BR', MXN: 'MX', ARS: 'AR', COP: 'CO', PEN: 'PE', NGN: 'NG', GHS: 'GH', ZAR: 'ZA', KES: 'KE', THB: 'TH',
+  MYR: 'MY', IDR: 'ID', VND: 'VN',
+};
+export const currencyFor = country => Object.keys(COUNTRY_CURRENCY).find(code => COUNTRY_CURRENCY[code].split(' ').includes(country)) || null;
+
+/** This browser's country, from its language settings (such as de-AT → AT), or ''. */
+export const browserCountry = () => (navigator.languages || [navigator.language]).map(l => (l || '').split('-')[1]).find(r => /^[A-Z]{2}$/.test(r || '')) || '';

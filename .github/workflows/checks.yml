@@ -376,6 +376,20 @@ jobs:
             os: macos-latest
             target: x86_64-apple-darwin
             features: --features desktop
+          # ARM: Raspberry Pi and ARM servers, and Windows laptops with Snapdragon chips. Each is
+          # built on GitHub's own ARM machines.
+          - name: tableman-linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            features: --features desktop
+          - name: tableman-linux-arm64-server
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            features: ""
+          - name: tableman-windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            features: --features desktop
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -398,8 +412,24 @@ jobs:
       - name: Prepare the Rust target
         shell: bash
         run: |
+          # Some ARM machines come without Rust: install it for this run only.
+          if ! command -v rustup > /dev/null; then
+            if [ "$RUNNER_OS" = Windows ]; then
+              curl -sSfLo rustup-init.exe https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe
+              ./rustup-init.exe -y --profile minimal
+              cygpath -w "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+            else
+              curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+              echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            fi
+            export PATH="$HOME/.cargo/bin:$USERPROFILE/.cargo/bin:$PATH"
+          fi
           rustup target add ${{ matrix.target }}
-          if [[ "${{ matrix.target }}" == *musl ]]; then sudo apt-get update && sudo apt-get install -y musl-tools; fi
+          if [[ "${{ matrix.target }}" == *musl ]]; then
+            sudo apt-get update && sudo apt-get install -y musl-tools
+            # The C parts of the libraries are built against musl too.
+            target="${{ matrix.target }}"; echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
+          fi
           if [[ "${{ matrix.target }}" == *linux-gnu ]]; then sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev libpango1.0-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev wayland-protocols libdbus-1-dev libxkbcommon-dev; fi
 
       - uses: Swatinem/rust-cache@v2
@@ -411,7 +441,7 @@ jobs:
         working-directory: server
         run: cargo build --release --target ${{ matrix.target }} ${{ matrix.features }}
 
-      # The file people download: tableman-linux-x64(-server), or for
+      # The file people download: tableman-windows-arm64.exe, tableman-linux-x64(-server), or for
       # macOS a zipped TableMan.app (signed ad hoc, as there is no Apple developer account).
       - name: Package the program
         shell: bash
@@ -423,6 +453,7 @@ jobs:
           mkdir dist
           case "$RUNNER_OS" in
             Linux) cp "$BUILT/tableman" "dist/$NAME" ;;
+            Windows) cp "$BUILT/tableman.exe" "dist/$NAME.exe" ;;
             macOS)
               app=.cache/TableMan.app
               mkdir -p "$app/Contents/MacOS"
