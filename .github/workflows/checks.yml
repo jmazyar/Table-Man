@@ -41,6 +41,8 @@ on:
 
 permissions:
   contents: write
+  # A failed check stops the rest of the run ("Stop the run" below).
+  actions: write
 
 concurrency:
   group: checks-${{ github.ref }}
@@ -233,6 +235,16 @@ jobs:
           # Shown on the run's page: the local copy is now one commit behind.
           echo "::notice title=Screenshots committed::GitHub now has a new \"Update screenshots\" commit. Before your next commit, run: git pull --rebase"
 
+      # The programs are built alongside the checks to save time. When a check fails they are
+      # not needed, so the rest of the run stops here (it then shows as cancelled, with this
+      # job as the failed one).
+      - name: Stop the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
   # Runs the Windows program the way a restaurant would: data folder next to the program,
   # no settings. Catches Windows-only problems such as file paths with drive letters.
   windows:
@@ -344,6 +356,16 @@ jobs:
           # The last error lines also as annotations, readable on the run's page.
           Get-Content "$env:RUNNER_TEMP\windows-errors.log" -Tail 5 -ErrorAction SilentlyContinue |
             ForEach-Object { if ($_.Trim()) { Write-Output "::warning title=TableMan on Windows::$($_.Replace('%', '%25'))" } }
+
+      # The programs are built alongside the checks to save time. When a check fails they are
+      # not needed, so the rest of the run stops here (it then shows as cancelled, with this
+      # job as the failed one).
+      - name: Stop the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # Publishing a release: the version is checked first, so a mistake stops the run at once.
   version:

@@ -394,7 +394,7 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/design.png", full_page=True)
     # The brand kit: a starting point fills in the restaurant's own colour, which the guest page then uses
     page.get_by_role("button", name="Pizzeria", exact=True).click()
-    page.get_by_role("button", name="Save brand kit").click()
+    page.get_by_role("button", name="Save brand kit", exact=True).click()
     expect(page.get_by_text("Brand kit saved")).to_be_visible()
     page.goto(f"{BASE}/r/{slug}")
     expect(page.locator(".guest.theme-custom")).to_be_visible()
