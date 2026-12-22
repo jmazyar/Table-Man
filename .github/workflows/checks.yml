@@ -434,7 +434,9 @@ jobs:
           # One Mac program for Apple silicon and Intel Macs: both parts are built on one Mac (GitHub
           # often has few free) and joined into one app.
           - name: tableman-macos
-            os: macos-latest
+            # GitHub's Intel Macs: its Apple silicon Macs are so scarce that the build often got no
+            # machine at all. An Intel Mac builds the Apple silicon part too.
+            os: macos-15-intel
             target: aarch64-apple-darwin x86_64-apple-darwin
             features: --features desktop
           # ARM: Raspberry Pi and ARM servers, and Windows laptops with Snapdragon chips. Each is
@@ -452,8 +454,8 @@ jobs:
             target: aarch64-pc-windows-msvc
             features: --features desktop
     runs-on: ${{ matrix.os }}
-    # Both Mac programs, built for a release one after the other, take longer.
-    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 60 || 40 }}
+    # The Mac build: both parts of the Mac program for a release, on a slower Intel Mac.
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 90 || 40 }}
     env:
       CARGO_TERM_COLOR: never
       # A release is built fully optimised (Cargo.toml, profile.release). A check builds the same
@@ -466,15 +468,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # A check builds only the Apple silicon part of the Mac program: Macs are GitHub's scarcest
-      # machines, and the Intel part is the same code. A release builds both.
+      # A check builds only the Intel part of the Mac program, the one this Intel Mac runs itself:
+      # the Apple silicon part is the same code. A release builds both.
       - name: Choose the targets
         shell: bash
         env:
           RELEASE: ${{ needs.version.result == 'success' }}
         run: |
           targets="${{ matrix.target }}"
-          if [ "$RUNNER_OS" = macOS ] && [ "$RELEASE" != true ]; then targets=aarch64-apple-darwin; fi
+          if [ "$RUNNER_OS" = macOS ] && [ "$RELEASE" != true ]; then targets=x86_64-apple-darwin; fi
           echo "TARGETS=$targets" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
