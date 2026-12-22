@@ -73,7 +73,7 @@ async fn attention(State(st): State<St>, user: AuthUser) -> ApiResult {
 async fn resolve(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResult {
     let owner = user.require(Role::Manager)?;
     let mut c = st.db.acquire().await?;
-    let changed = sqlx::query("UPDATE payments SET resolved_at=$1 WHERE id=$2 AND owner_id=$3 AND attention IS NOT NULL")
+    let changed = sqlx::query("UPDATE payments SET resolved_at=$1 WHERE id=$2 AND owner_id=$3 AND attention IS NOT NULL AND resolved_at IS NULL")
         .bind(now_ms())
         .bind(id)
         .bind(owner)
