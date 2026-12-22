@@ -107,7 +107,7 @@ To go back to a daily copy, close TableMan, replace `tableman.db` in the data fo
 
 To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back next to the program and start TableMan. To move TableMan to another computer, copy the program together with its `tableman-data` folder.
 
-If the program is in a place it cannot write to, such as Program Files, it keeps its data in the system's app-data folder instead (`%APPDATA%\TableMan` on Windows, `Library/Application Support/TableMan` on a Mac); the TableMan window shows where.
+If the program is in a place it cannot write to, such as Program Files, TableMan does not move its data elsewhere by itself. It says so when it starts and lets you choose a folder for the data; it then asks again at every start, so it is better to move the program to a folder you can write to, such as your Desktop, Documents or a USB stick. The server-only program asks in the terminal instead, or stops with a message when there is none; set `DATA_DIR` to choose the folder for a service.
 
 The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private. A Stripe key for online payments is stored in the database, so copies of the data folder include it, but backup files from **More → Backup** do not.
 

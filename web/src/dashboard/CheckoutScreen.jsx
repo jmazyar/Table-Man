@@ -20,23 +20,38 @@ const staffConfirmed = method => method === 'cash' || method?.startsWith('bank:'
 
 const range = n => Array.from({length: n}, (_, i) => i);
 
-/** The dishes still to pay, one by one, for the table to say who had each. */
-const unitsOf = bill => bill.lines.flatMap(line => range(line.count - line.paid)
-  .map(n => ({key: `${line.name}|${line.price}|${n}`, name: line.name, price: line.price, guests: []})));
+/** The dishes still to pay, one by one, for the table to say who had each. A dish that guests
+ * sharing it paid part of (for example before the screen was restarted) keeps how many shared it,
+ * how many of them are still to pay and what is still owed: `share`. */
+const unitsOf = bill => bill.lines.flatMap(line => {
+  const shared = line.shared || [];
+  const unit = (key, share) => ({key: `${line.name}|${line.price}|${key}`, name: line.name, price: line.price, share, guests: []});
+  return [...range(line.count - line.paid - shared.length).map(n => unit(n)), ...shared.map((share, n) => unit(`s${n}`, share))];
+});
 
 /** What one guest pays for: their own dishes, and their part of dishes they shared, as the server takes them. */
 function sharesOf(units, guest) {
   const picks = [];
   units.filter(unit => unit.guests.includes(guest)).forEach(unit => {
-    const of = unit.guests.length;
+    const of = unit.share ? unit.share.of : unit.guests.length;
     const same = picks.find(p => p.name === unit.name && p.price === unit.price && p.of === of);
     if (same) same.count += 1;
     else picks.push({name: unit.name, price: unit.price, of, count: 1});
   });
   return picks;
 }
-/** About what those cost: a shared dish divided, rounded up (the server makes the parts add up exactly). */
-const sharesTotal = picks => picks.reduce((sum, p) => sum + p.count * Math.ceil(p.price / p.of), 0);
+/** About what one guest pays: a shared dish divided, rounded up, or what is left of it divided
+ * among those still to pay (the server makes the parts add up exactly). */
+const guestPays = (units, guest) => units.filter(unit => unit.guests.includes(guest))
+  .reduce((sum, unit) => sum + (unit.share ? Math.ceil(unit.share.owed / unit.share.left) : Math.ceil(unit.price / unit.guests.length)), 0);
+
+/** What `count` of a bill line cost when paid as items: whole dishes first, then what is left of
+ * shared ones, as the server takes them. */
+function lineCost(line, count) {
+  const shared = line.shared || [];
+  const whole = line.count - line.paid - shared.length;
+  return Math.min(count, whole) * line.price + shared.slice(0, Math.max(0, count - whole)).reduce((sum, share) => sum + share.owed, 0);
+}
 
 /** A − n + stepper for touch screens. */
 function Stepper({value, min, max, onChange, label}) {
@@ -134,17 +149,19 @@ export default function CheckoutScreen() {
   });
 
   const lineKey = line => `${line.name}|${line.price}`;
-  const pickedTotal = bill ? bill.lines.reduce((sum, line) => sum + (picked[lineKey(line)] || 0) * line.price, 0) : 0;
-  const due = !bill ? 0 : split?.people ? shareOf(bill.total, split.people) : split?.items ? pickedTotal : split?.shares ? sharesTotal(split.shares) : bill.total;
+  const pickedTotal = bill ? bill.lines.reduce((sum, line) => sum + lineCost(line, picked[lineKey(line)] || 0), 0) : 0;
+  const due = !bill ? 0 : split?.people ? shareOf(bill.total, split.people) : split?.items ? pickedTotal : split?.shares ? split.amount : bill.total;
   const tips = !!settings.data?.tips_enabled;
   // After choosing what to pay: a tip, if the restaurant offers tips, then how to pay.
   const toPaying = () => { setTip(0); setStep(tips ? 'tip' : 'methods'); };
   const chooseShare = () => { setSplit({people}); toPaying(); };
   const chooseItems = () => { setSplit({items: picked}); toPaying(); };
-  const payGuest = guest => { setSplit({shares: sharesOf(plan.units, guest), guest}); toPaying(); };
+  const payGuest = guest => { setSplit({shares: sharesOf(plan.units, guest), guest, amount: guestPays(plan.units, guest)}); toPaying(); };
   const setGuests = guests => setPlan(p => ({...p, guests, units: p.units.map(unit => ({...unit, guests: unit.guests.filter(g => g < guests)}))}));
   const assign = (key, guests) => setPlan(p => ({...p, units: p.units.map(unit => unit.key === key ? {...unit, guests} : unit)}));
   const toggleGuest = (unit, guest) => assign(unit.key, unit.guests.includes(guest) ? unit.guests.filter(g => g !== guest) : [...unit.guests, guest].sort((a, b) => a - b));
+  // A dish partly paid by guests sharing it takes no more guests than are still to pay.
+  const full = unit => unit.share && unit.guests.length >= unit.share.left;
   const unassigned = plan ? plan.units.filter(unit => !unit.guests.length).length : 0;
   // Where "Back" goes from the tip and payment steps.
   const backFromPaying = () => setStep(split?.shares ? 'guests' : split ? 'split' : 'review');
@@ -286,7 +303,7 @@ export default function CheckoutScreen() {
             <p>Choose what you had.</p>
             <table className="checkout-lines split-items"><tbody>
               {bill.lines.filter(line => line.count > line.paid).map(line => <tr key={lineKey(line)}>
-                <td>{line.name}<small> · {money(line.price, bill.currency)}</small></td>
+                <td>{line.name}<small> · {money(line.price, bill.currency)}{line.shared && ` · ${line.shared.length} partly paid`}</small></td>
                 <td><Stepper value={picked[lineKey(line)] || 0} min={0} max={line.count - line.paid} label={line.name}
                   onChange={count => setPicked({...picked, [lineKey(line)]: count})}/></td>
               </tr>)}
@@ -309,12 +326,15 @@ export default function CheckoutScreen() {
         Tap who had each dish; tap several for a dish you shared.</p>
       <table className="checkout-lines split-items"><tbody>
         {plan.units.map(unit => <tr key={unit.key}>
-          <td>{unit.name}<small> · {money(unit.price, bill.currency)}</small></td>
+          <td>{unit.name}<small> · {unit.share
+            ? `shared by ${unit.share.of}, ${money(unit.share.owed, bill.currency)} left for the ${unit.share.left} still to pay`
+            : money(unit.price, bill.currency)}</small></td>
           <td><div className="assign-guests">
             {range(plan.guests).map(g => <button type="button" key={g} className={unit.guests.includes(g) ? 'chosen' : 'secondary'}
+              disabled={!unit.guests.includes(g) && full(unit)}
               aria-pressed={unit.guests.includes(g)} aria-label={`Guest ${g + 1} had ${unit.name}`} onClick={() => toggleGuest(unit, g)}>{g + 1}</button>)}
-            <button type="button" className={unit.guests.length === plan.guests ? 'chosen' : 'secondary'} aria-pressed={unit.guests.length === plan.guests}
-              aria-label={`Everyone shared ${unit.name}`} onClick={() => assign(unit.key, unit.guests.length === plan.guests ? [] : range(plan.guests))}>All</button>
+            {!unit.share && <button type="button" className={unit.guests.length === plan.guests ? 'chosen' : 'secondary'} aria-pressed={unit.guests.length === plan.guests}
+              aria-label={`Everyone shared ${unit.name}`} onClick={() => assign(unit.key, unit.guests.length === plan.guests ? [] : range(plan.guests))}>All</button>}
           </div></td>
         </tr>)}
       </tbody></table>
@@ -336,7 +356,7 @@ export default function CheckoutScreen() {
             <ul className="guest-shares">{picks.map(p => <li key={`${p.name}|${p.price}|${p.of}`}>
               {p.count} × {p.name}{p.of > 1 && <small> · shared by {p.of}</small>}</li>)}</ul>
             {plan.paid.includes(g) ? <p className="guest-paid">Paid ✓</p>
-              : picks.length ? <button type="button" onClick={() => payGuest(g)}>Guest {g + 1}: pay {money(sharesTotal(picks), bill.currency)}</button>
+              : picks.length ? <button type="button" onClick={() => payGuest(g)}>Guest {g + 1}: pay {money(guestPays(plan.units, g), bill.currency)}</button>
                 : <p>Nothing to pay.</p>}
           </div>;
         })}

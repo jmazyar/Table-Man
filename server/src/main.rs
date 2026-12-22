@@ -109,6 +109,13 @@ fn main() {
     tracing_subscriber::fmt().with_target(false).with_ansi(false).with_writer(|| LogWriter).init();
     #[cfg(feature = "desktop")]
     if panel::wanted() {
+        // Data stays next to the program; when it cannot, the person decides where it goes.
+        if let Some(blocked) = config::blocked_data_dir() {
+            match panel::choose_data_folder(&blocked) {
+                Some(folder) => config::choose_data_dir(folder),
+                None => std::process::exit(1),
+            }
+        }
         // The server runs in the background; the control panel shows its progress.
         let (ready, started) = mpsc::channel::<Result<Ready, String>>();
         let report = ready.clone();

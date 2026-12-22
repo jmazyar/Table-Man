@@ -265,29 +265,38 @@ struct Which {
 }
 
 /// Adds up item snapshots ({name, price, paid}) into lines with a count and how many of them are
-/// already paid, keeping the first-seen order.
-fn lines<'a>(items: impl IntoIterator<Item = &'a Value>) -> Vec<Value> {
-    let mut lines: Vec<(String, i64, Option<i64>, i64, i64)> = Vec::new();
+/// already paid, keeping the first-seen order. For an open bill (`open`), a line also lists its
+/// items that guests sharing them paid part of ("shared": {of, left, owed}), so the checkout screen
+/// charges what is still owed on them.
+fn lines<'a>(items: impl IntoIterator<Item = &'a Value>, open: bool) -> Vec<Value> {
+    let mut groups: Vec<(String, i64, Option<i64>, Vec<&'a Value>)> = Vec::new();
     for item in items {
         let name = item["name"].as_str().unwrap_or("Item").to_string();
         let price = price(item);
-        let net = item["net"].as_i64();
-        let paid = i64::from(item["paid"] == true);
-        match lines.iter_mut().find(|(n, p, _, _, _)| *n == name && *p == price) {
-            Some(line) => {
-                line.3 += 1;
-                line.4 += paid;
-            }
-            None => lines.push((name, price, net, 1, paid)),
+        match groups.iter_mut().find(|(n, p, _, _)| *n == name && *p == price) {
+            Some(group) => group.3.push(item),
+            None => groups.push((name, price, item["net"].as_i64(), vec![item])),
         }
     }
-    lines
+    groups
         .into_iter()
-        .map(|(name, price, net, count, paid)| {
+        .map(|(name, price, net, items)| {
+            let paid = items.iter().filter(|item| item["paid"] == true).count();
             // "net" is the menu price when tax is added on top; "price" includes the tax.
-            let mut line = json!({"name": name, "price": price, "count": count, "paid": paid});
+            let mut line = json!({"name": name, "price": price, "count": items.len(), "paid": paid});
             if let Some(net) = net {
                 line["net"] = json!(net);
+            }
+            let started: Vec<Value> = items
+                .iter()
+                .filter(|item| item["paid"] != true && !item["shared"].is_null())
+                .map(|item| {
+                    let of = item["shared"]["of"].as_i64().unwrap_or(1);
+                    json!({"of": of, "left": of - item["shared"]["count"].as_i64().unwrap_or(0), "owed": owed(item)})
+                })
+                .collect();
+            if open && !started.is_empty() {
+                line["shared"] = json!(started);
             }
             line
         })
@@ -408,13 +417,22 @@ pub(crate) fn part(orders: &[OpenOrder], people: Option<i64>, picks: Option<&[Pi
                 if !(0..=500).contains(&count) {
                     return Err(invalid());
                 }
-                for order in orders {
-                    for (index, item) in order.items.iter().enumerate() {
-                        if count > 0 && item["paid"] != true && item["name"].as_str() == Some(name) && price(item) == wanted && !taken.contains(&(order.id, index)) {
-                            taken.push((order.id, index));
-                            // An item others shared: what they left of it.
-                            amount += owed(item);
-                            count -= 1;
+                // Whole items first, then ones others shared part of, as the bill lists them.
+                for shared in [false, true] {
+                    for order in orders {
+                        for (index, item) in order.items.iter().enumerate() {
+                            if count > 0
+                                && item["paid"] != true
+                                && item["shared"].is_null() != shared
+                                && item["name"].as_str() == Some(name)
+                                && price(item) == wanted
+                                && !taken.contains(&(order.id, index))
+                            {
+                                taken.push((order.id, index));
+                                // An item others shared: what they left of it.
+                                amount += owed(item);
+                                count -= 1;
+                            }
                         }
                     }
                 }
@@ -574,7 +592,7 @@ async fn open_bill(c: &mut Conn, owner: i64, which: &Which) -> Result<Value, Api
     let paid: i64 = orders.iter().map(|o| o.paid_part).sum();
     let bill_total: i64 = orders.iter().map(|o| o.total).sum();
     let total = remaining(&orders);
-    let lines = lines(orders.iter().flat_map(|o| &o.items));
+    let lines = lines(orders.iter().flat_map(|o| &o.items), true);
     let names = sqlx::query("SELECT name,tax_label FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
     let rate = if bill_total > 0 { (taxed + bill_total / 2) / bill_total } else { 0 };
     let added = !lines.is_empty() && lines.iter().all(|line| line["net"].is_i64());
@@ -748,7 +766,7 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
         },
         "table_number": payment.int_opt("table_number")?,
         "order_id": payment.int_opt("order_id")?,
-        "lines": lines(&items),
+        "lines": lines(&items, false),
         // An equal share: the receipt shows the whole bill and the guest's share of it.
         // Paying the rest of a bill others paid part of shows the same way.
         "split": match split {
@@ -1162,6 +1180,26 @@ mod tests {
         apply(&mut orders, &split.unwrap(), amount);
         assert_eq!(remaining(&orders), 0);
         assert!(part(&orders, Some(2), None, Some(&[])).is_err());
+    }
+
+    #[test]
+    fn the_bill_shows_what_is_left_of_shared_items() {
+        let mut orders = vec![OpenOrder { id: 1, total: 2000, paid_part: 0, items: vec![json!({"name": "Pizza", "price": 1000}), json!({"name": "Pizza", "price": 1000})] }];
+        let (amount, split) = part(&orders, None, None, Some(&[share("Pizza", 1000, 1, 3)])).unwrap();
+        apply(&mut orders, &split.unwrap(), amount);
+        let open = lines(orders.iter().flat_map(|o| &o.items), true);
+        assert_eq!(open[0]["count"], 2);
+        assert_eq!(open[0]["paid"], 0);
+        assert_eq!(open[0]["shared"], json!([{"of": 3, "left": 2, "owed": 666}]));
+        assert!(lines(orders.iter().flat_map(|o| &o.items), false)[0]["shared"].is_null());
+        // Paying one pizza as an item takes the whole one, so the shared one keeps its guests.
+        let (amount, _) = part(&orders, None, Some(&[pick("Pizza", 1000, 1)]), None).unwrap();
+        assert_eq!(amount, 1000);
+        let (amount, _) = part(&orders, None, Some(&[pick("Pizza", 1000, 2)]), None).unwrap();
+        assert_eq!(amount, 1666);
+        // The guests left on the shared pizza pay their parts of what is owed.
+        let (amount, _) = part(&orders, None, None, Some(&[share("Pizza", 1000, 1, 3)])).unwrap();
+        assert_eq!(amount, 333);
     }
 
     #[test]

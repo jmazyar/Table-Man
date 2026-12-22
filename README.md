@@ -65,7 +65,7 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
 2. Put it in a folder of its own and start it: nothing is installed, and the data stays in a `tableman-data` folder next to it. Windows and macOS show a one-time warning because the program is not signed; on Linux, mark it as a program first (`chmod +x tableman-linux-x64`).
 3. The TableMan window shows that it is running, the address and QR code for tablets and phones, connected devices, and the data folder and daily backups. Click **Open dashboard** and create a restaurant. The dashboard's **More → Links & QR** page shows the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 
-Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. If the program sits somewhere it cannot write, such as Program Files, it uses the system's app-data folder instead and says so when it starts.
+Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. TableMan never puts its data anywhere else on its own: if the program sits somewhere it cannot write, such as Program Files, it says so when it starts and asks you to choose a folder (or to move the program).
 
 Useful addresses:
 

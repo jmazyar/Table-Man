@@ -535,6 +535,11 @@ def split_bill(manager_token, menu):
         check(receipt["split"] == "items" and any(line["name"] == "Steak (1/3)" for line in receipt["lines"]), "the receipt shows a third of the steak")
         bill = call("GET", "/checkout/bill?table=2", token=manager_token)
         check(bill["lines"] == [] or bill["by_item"], "still split by item")
+        steak_line = next((line for line in bill["lines"] if line["name"] == "Steak"), None)
+        if steak_line and steak_line["paid"] < steak_line["count"]:
+            paid_so_far = sum(parts) - soup["price"]
+            check(steak_line["shared"] == [{"of": 3, "left": 3 - len(parts), "owed": steak["price"] - paid_so_far}],
+                  f"the bill shows what is left of the shared steak: {steak_line}")
     first_third = third(steak["price"], 3)
     second_third = third(steak["price"] - first_third, 2)
     check(parts == [first_third + soup["price"], second_third, steak["price"] - first_third - second_third] and sum(parts) == order["total"], "each pays their part of the steak")

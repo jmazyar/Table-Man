@@ -113,6 +113,27 @@ fn action(label: &str, primary: bool) -> button::Button {
     b
 }
 
+/// When TableMan cannot write next to the program, says so and lets the person choose a folder for
+/// the data. None: they chose to quit.
+pub fn choose_data_folder(blocked: &std::path::Path) -> Option<std::path::PathBuf> {
+    // SAFETY: as in `run`: one static flag, set on the main thread before FLTK starts. FLTK's own
+    // folder chooser then keeps no favourites or history anywhere.
+    unsafe { fltk_sys::prefs::Fl_Preferences_set_file_access(0) };
+    let _app = app::App::default().with_scheme(app::Scheme::Gtk);
+    let mut message = crate::config::blocked_message(blocked);
+    loop {
+        if dialog::choice2_default(&message, "Quit", "Choose a folder…", "") != Some(1) {
+            return None;
+        }
+        let folder = dialog::dir_chooser("Folder for TableMan's data", "", false)?;
+        let folder = std::path::PathBuf::from(folder);
+        if crate::config::usable(&folder) {
+            return Some(folder);
+        }
+        message = format!("TableMan cannot write to {} either. Choose another folder, such as one in your Documents.", folder.display());
+    }
+}
+
 /// Shows the panel until it is closed. `started` receives the running server, or why it failed.
 pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkError> {
     // By default FLTK reads and may create preference files in the user's and system's settings

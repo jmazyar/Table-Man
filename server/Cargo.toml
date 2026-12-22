@@ -8,7 +8,7 @@ publish = false
 [features]
 # The control panel window (FLTK) for the computer running TableMan. Without it TableMan is a
 # server only, for computers without a screen.
-desktop = ["dep:fltk", "dep:fltk-sys", "dep:qrcode", "dep:tray-icon"]
+desktop = ["dep:dirs", "dep:fltk", "dep:fltk-sys", "dep:qrcode", "dep:tray-icon"]
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
@@ -16,7 +16,6 @@ base64 = "0.22"
 bcrypt = "0.16"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
-dirs = "5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 jsonwebtoken = "9"
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
@@ -33,6 +32,8 @@ tower-http = { version = "0.6", features = ["compression-gzip"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 url = "2"
+# Only for "Start with this computer" in the control panel.
+dirs = { version = "5", optional = true }
 fltk = { version = "1.5", optional = true }
 # Only to turn off FLTK's preference files (see panel.rs); the same version fltk uses.
 fltk-sys = { version = "1.5", optional = true }

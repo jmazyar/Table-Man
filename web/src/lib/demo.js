@@ -459,12 +459,14 @@ function owing(table, order) {
     && (table != null ? o.table_number === table : o.id === order)).sort((a, b) => a.id - b.id);
 }
 
-function lines(items) {
+/** Bill lines; an open bill's lines also list items guests sharing them paid part of. */
+function lines(items, open = false) {
   const list = [];
   items.forEach(item => {
-    const line = list.find(l => l.name === item.name && l.price === item.price);
+    let line = list.find(l => l.name === item.name && l.price === item.price);
     if (line) { line.count += 1; line.paid += item.paid ? 1 : 0; }
-    else list.push({name: item.name, price: item.price, ...(item.net != null ? {net: item.net} : {}), count: 1, paid: item.paid ? 1 : 0});
+    else list.push(line = {name: item.name, price: item.price, ...(item.net != null ? {net: item.net} : {}), count: 1, paid: item.paid ? 1 : 0});
+    if (open && !item.paid && item.shared) (line.shared ||= []).push({of: item.shared.of, left: item.shared.of - item.shared.count, owed: owed(item)});
   });
   return list;
 }
@@ -504,11 +506,12 @@ function splitPart(orders, people, picks, shares) {
   let amount = 0;
   for (const pick of picks) {
     let count = int(pick.count) || 0;
-    orders.forEach(o => o.items.forEach((item, index) => {
-      if (count > 0 && !item.paid && item.name === pick.name && item.price === pick.price && !taken.some(([id, i]) => id === o.id && i === index)) {
+    // Whole items first, then ones others shared part of.
+    [false, true].forEach(shared => orders.forEach(o => o.items.forEach((item, index) => {
+      if (count > 0 && !item.paid && Boolean(item.shared) === shared && item.name === pick.name && item.price === pick.price && !taken.some(([id, i]) => id === o.id && i === index)) {
         taken.push([o.id, index]); amount += owed(item); count -= 1;
       }
-    }));
+    })));
     if (count > 0) throw bad('Some of these items are already paid. Please choose again.');
   }
   if (!taken.length || amount <= 0) throw bad('Choose what you are paying for.');
@@ -634,7 +637,7 @@ const routes = [
     if ((table == null) === (order == null) || Number.isNaN(table) || Number.isNaN(order)) throw invalid();
     const orders = owing(table, order);
     return {title: table != null ? `Table ${table}` : `Order #${order}`, table_number: table, order_id: order, orders: orders.length,
-      lines: lines(orders.flatMap(o => o.items)), total: left(orders), paid: orders.reduce((sum, o) => sum + (o.paid_part || 0), 0),
+      lines: lines(orders.flatMap(o => o.items), true), total: left(orders), paid: orders.reduce((sum, o) => sum + (o.paid_part || 0), 0),
       bill_total: orders.reduce((sum, o) => sum + o.total, 0), by_item: byItem(orders), currency: orders[0]?.currency || r().currency,
       ...billExtras(orders, table != null ? `Table ${table}` : `Order #${order}`)};
   }],

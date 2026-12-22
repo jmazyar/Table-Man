@@ -3,9 +3,11 @@
 
 use std::{
     env, fs,
+    io::{self, BufRead, IsTerminal, Write},
     net::IpAddr,
     path::{Path, PathBuf},
     str::FromStr,
+    sync::OnceLock,
 };
 
 pub struct Config {
@@ -126,19 +128,71 @@ impl Config {
     }
 }
 
-/// Without DATA_DIR, data lives in a "tableman-data" folder next to the program, so the program and
-/// its data move and back up together. When that folder cannot be created or written, because the
-/// program is in a protected place such as Program Files, the user's application data folder is used.
-fn default_data_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = beside_program() {
-        if fs::create_dir_all(&dir).is_ok() && writable(&dir) {
-            return Ok(dir);
-        }
-        tracing::warn!("Cannot write to {}, so data is kept in the application data folder instead.", dir.display());
+/// A data folder the person chose because the one next to the program cannot be written.
+static CHOSEN: OnceLock<PathBuf> = OnceLock::new();
+
+/// Uses this folder for the data in place of the one next to the program (control panel's choice).
+#[allow(dead_code)]
+pub fn choose_data_dir(dir: PathBuf) {
+    let _ = CHOSEN.set(dir);
+}
+
+/// The folder next to the program, when no DATA_DIR is set and TableMan cannot write there.
+#[allow(dead_code)]
+pub fn blocked_data_dir() -> Option<PathBuf> {
+    if var("DATA_DIR").is_some() || CHOSEN.get().is_some() {
+        return None;
     }
-    let dir = dirs::data_dir().map(|base| base.join("TableMan")).unwrap_or_else(|| PathBuf::from("tableman-data"));
-    fs::create_dir_all(&dir).map_err(|e| format!("Cannot create the data folder {}: {e}", dir.display()))?;
-    Ok(dir)
+    let dir = beside_program()?;
+    (!usable(&dir)).then_some(dir)
+}
+
+/// Can hold TableMan's data: the folder exists or can be made, and files can be written in it.
+pub fn usable(dir: &Path) -> bool {
+    fs::create_dir_all(dir).is_ok() && writable(dir)
+}
+
+/// Why the folder next to the program cannot be used, and what to do.
+pub fn blocked_message(dir: &Path) -> String {
+    format!(
+        "TableMan cannot save its data next to the program, in {}. The folder is protected (such as Program Files) or read-only.\n\n\
+         Move TableMan to a folder you can write to, such as your Desktop, Documents or a USB stick, so the program and its data stay together. \
+         Or choose another folder for the data now; TableMan then asks again at every start.",
+        dir.display()
+    )
+}
+
+/// Without DATA_DIR, data lives in a "tableman-data" folder next to the program, so the program and
+/// its data move and back up together. TableMan never puts it elsewhere on its own: when that folder
+/// cannot be written, the person chooses one (in the control panel, or typed in the terminal).
+fn default_data_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = CHOSEN.get() {
+        return if usable(dir) { Ok(dir.clone()) } else { Err(format!("Cannot write to the data folder {}.", dir.display())) };
+    }
+    let dir = beside_program().ok_or("Cannot find the folder of the program. Set DATA_DIR to a folder for TableMan's data.")?;
+    if usable(&dir) {
+        return Ok(dir);
+    }
+    let message = blocked_message(&dir);
+    if !io::stdin().is_terminal() {
+        return Err(format!("{message} Without a terminal, set DATA_DIR to the folder."));
+    }
+    eprintln!("{message}");
+    loop {
+        eprint!("Type a folder for TableMan's data, or press Enter to stop: ");
+        let _ = io::stderr().flush();
+        let mut line = String::new();
+        io::stdin().lock().read_line(&mut line).map_err(|e| e.to_string())?;
+        let typed = line.trim();
+        if typed.is_empty() {
+            return Err("No data folder chosen.".into());
+        }
+        let chosen = PathBuf::from(typed);
+        if usable(&chosen) {
+            return Ok(chosen);
+        }
+        eprintln!("TableMan cannot write to {}.", chosen.display());
+    }
 }
 
 /// The "tableman-data" folder next to the program. For the Mac app that is next to TableMan.app,
@@ -156,7 +210,7 @@ impl Config {
     /// Where the data folder is, or would be, for showing it when TableMan could not start.
     #[allow(dead_code)]
     pub fn data_dir_hint() -> Option<PathBuf> {
-        var("DATA_DIR").map(PathBuf::from).or_else(beside_program)
+        var("DATA_DIR").map(PathBuf::from).or_else(|| CHOSEN.get().cloned()).or_else(beside_program)
     }
 }
 
