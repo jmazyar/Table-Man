@@ -56,7 +56,9 @@ export default function MyOrders({slug, stored, setStored, reviewUrl}) {
             {payError && <p role="alert">{payError}</p>}
           </div>
           : order.status === 'cancelled'
-          ? <p>{order.payment_method === 'online' && order.payment_status !== 'paid'
+          ? <p>{order.payment_status === 'paid'
+            ? 'This order was cancelled, but your payment went through. Please show this message to a member of staff, who will refund you.'
+            : order.payment_method === 'online'
             ? 'This order was not paid in time, so it was cancelled. You can order again.'
             : 'The restaurant could not accept this order. Please ask a member of staff.'}</p>
           : <ol className="progress">{steps.slice(0, 4).map((s, i) => <li key={s} className={i <= step ? 'done' : ''}>{orderStatusLabel[s]}</li>)}</ol>}

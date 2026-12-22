@@ -167,6 +167,7 @@ with sync_playwright() as p:
     # "More": setup checklist and the management tiles
     page.goto(f"{BASE}/?owner=1#manage"); page.reload()
     expect(page.get_by_role("heading", name="Ready for service")).to_be_visible()
+    expect(page.get_by_text("When you have time:")).to_be_visible()
     expect(page.locator(".manage-tile", has_text="Links & QR")).to_be_visible()
     page.locator(".manage-tile", has_text="Reports").click()
     expect(page.get_by_role("link", name="← More")).to_be_visible()
@@ -177,6 +178,7 @@ with sync_playwright() as p:
     check_backup = saved.value.suggested_filename
     assert check_backup.startswith("tableman-") and check_backup.endswith(".json"), check_backup
     expect(page.get_by_text("Backup saved to your downloads.")).to_be_visible()
+    expect(page.get_by_text("Last backup file saved:")).to_be_visible()
     page.goto(f"{BASE}/?owner=1#kitchen"); page.reload()
     expect(page.get_by_text("One risotto without cheese")).to_be_visible()
     expect(page.locator(".dashboard-nav .badge").first).to_be_visible()

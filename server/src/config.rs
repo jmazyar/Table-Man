@@ -56,11 +56,6 @@ impl Config {
         if self.public_url_set {
             return Some(self.public_url.clone());
         }
-        // Inside a Docker container the address found would be the container's own, which other
-        // devices cannot use. PUBLIC_URL tells TableMan the host's address instead.
-        if Path::new("/.dockerenv").exists() {
-            return None;
-        }
         let ip = if self.host.is_unspecified() { lan_ip()? } else { self.host };
         if ip.is_loopback() {
             return None;

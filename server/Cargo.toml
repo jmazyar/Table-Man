@@ -7,7 +7,7 @@ publish = false
 
 [features]
 # The control panel window (FLTK) for the computer running TableMan. Without it TableMan is a
-# server only, for Docker and computers without a screen.
+# server only, for computers without a screen.
 desktop = ["dep:fltk", "dep:fltk-sys", "dep:qrcode", "dep:tray-icon"]
 
 [dependencies]

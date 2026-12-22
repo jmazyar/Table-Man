@@ -9,7 +9,9 @@ This guide follows a restaurant from setup to the end of an evening. You can try
 
 ## Set up your restaurant
 
-Sign in and open the dashboard. The four buttons along the top (**Tables**, **Kitchen**, **Orders**, **Bookings**) are for service. Everything else is under **More**, together with a **Ready for service** checklist that ticks itself off as you go. Do these once, in order:
+Sign in and open the dashboard. The four buttons along the top (**Tables**, **Kitchen**, **Orders**, **Bookings**) are for service. Everything else is under **More**, together with a **Ready for service** checklist. It has four essential steps: check your restaurant details, add your first dish, place a test order from your guest page (cancel it afterwards) and print the table QR codes. The rest is under **When you have time**. Steps tick themselves off when TableMan sees them done, such as your first dish; others you mark done. The list is kept with the restaurant, so every tablet and phone shows the same progress.
+
+In more detail, do these once, in order:
 
 1. **More → Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Under **What guests can do on your guest page**, choose whether guests may order from their phone, book a table online and ask for delivery. Turn off what you don't offer; guests then just see your menu, or no booking form. Add your Google review link if you want guests to see a "Review us on Google" button.
 2. **More → Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
@@ -23,6 +25,12 @@ If you charge tax, enter the rate and its name under **More → Settings → Tax
 
 - **Included in menu prices**, as VAT or GST in most countries: prices stay what guests pay, and receipts and the end-of-day report show how much of the money is tax.
 - **Added on top at checkout**, as sales tax in the United States: the menu shows prices before tax with a note, and the tax is added to each order. Receipts list the dishes at their menu prices, then the subtotal, the tax and the total.
+
+What TableMan's tax does not do (ask your accountant or use a certified till if you need these):
+
+- **One rate for everything.** There are no separate rates for food and drinks, or for eating in and taking away.
+- **A new rate applies to new orders.** Orders placed before you change it keep the old rate, so a table can have both on one bill; the receipt then shows the average.
+- **No certified fiscal receipts.** TableMan does not connect to a tax office or a fiscal printer, which some countries require.
 
 ### Who can do what
 
@@ -90,6 +98,8 @@ Guests normally pay at the table or counter, and staff record the payment. If th
 
 Under **More → Payments**, the owner connects the restaurant's own payment account, so guests can pay when they order. The money goes straight to that account; TableMan never sees card details. Guests pay online with one account at a time; turning one on turns the others off.
 
+**What it costs:** TableMan takes nothing, but every provider charges a fee on each payment (usually a percentage plus a fixed amount), and some have monthly plans. Card readers are bought or rented from the provider and need Wi-Fi or mobile data. Check the provider's current prices before connecting. Cash and bank transfer codes need no provider.
+
 | Account | Good for | What you enter |
 |---|---|---|
 | [Stripe](https://stripe.com) | Most countries: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, PayNow, iDEAL, Klarna and more | The secret key (`sk_…`) |
@@ -106,6 +116,8 @@ For Stripe:
 3. Copy the secret key from **Developers → API keys** and paste it into **Connect Stripe**. Try it first with a test key (`sk_test_…`) and the test card 4242 4242 4242 4242, then connect your live key.
 
 A guest who chooses **Pay online now** goes to the provider's payment page and then back to your guest page. The kitchen gets the order once it is paid, marked **Paid · online**. Until then it is shown as **Waiting for online payment** under **Orders**, and the guest can press **Pay now** to try again. Orders not paid within 35 minutes are cancelled. Refunds are made in the provider's dashboard.
+
+**Payments to give back.** If a guest's payment arrives after their order was cancelled, an order or bill is paid twice, or a guest pays more than was left on the bill, a red box at the top of the dashboard says so, on every tab: for example *Order #42 was paid online after it was cancelled. Refund €18.50.* It names the provider and the payment reference. Refund the money in the provider's dashboard (or in cash, or by bank transfer), then a manager presses **Refunded** to remove the box. The guest's order page also tells them to ask staff for the refund.
 
 Keys stay on the TableMan computer and are not part of backup files, so connect the account again after restoring on a new computer. The guest's phone must reach TableMan, on your Wi-Fi or through a public address (see [Guests outside the restaurant](online.md)).
 
@@ -152,7 +164,7 @@ The ways to pay depend on the restaurant's currency and the accounts connected u
 
 **Receipts:** **Print receipt** uses the tablet's print dialog, with a layout for narrow receipt paper. A network receipt printer (most thermal printers with a network port, ESC/POS) can print straight from TableMan: enter its address, such as `192.168.1.50`, under **Receipt printer**. Such printers print letters A–Z best; use the print dialog for names in other scripts.
 
-**Bank transfer codes, free:** with no payment provider at all, the screen can show a code for your own bank account, with the amount and a reference such as `TM42` filled in. The money goes straight to your account with no fees. Enter your account under **More → Checkout screen**; the kind of code depends on your currency:
+**Bank transfer codes, no provider fees:** with no payment provider at all, the screen can show a code for your own bank account, with the amount and a reference such as `TM42` filled in. The money goes straight to your account and no payment provider takes a fee. Your bank's usual charges for receiving transfers, if it has any, still apply, and some banks limit how many transfers a personal or small business account may receive. Enter your account under **More → Checkout screen**; the kind of code depends on your currency:
 
 | Currency | Code | Guests pay with |
 | --- | --- | --- |

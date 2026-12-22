@@ -26,6 +26,7 @@ mod reports;
 mod reservations;
 mod restaurant;
 mod service;
+mod setup;
 mod staff;
 mod tables;
 mod terminals;
@@ -235,6 +236,7 @@ fn api() -> Router<St> {
         .merge(orders::routes())
         .merge(tables::routes())
         .merge(service::routes())
+        .merge(setup::routes())
         .merge(staff::routes())
         .merge(reservations::routes())
         .merge(reports::routes())

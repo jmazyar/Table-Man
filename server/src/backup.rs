@@ -114,6 +114,8 @@ async fn export(State(st): State<St>, user: AuthUser) -> ApiResult {
         let rows = sqlx::query(&format!("SELECT {} FROM {table} WHERE owner_id=$1", columns(list))).bind(owner).fetch_all(&mut *c).await?;
         backup.insert(table.to_string(), Value::Array(rows.iter().map(|row| read(row, list)).collect::<Result<_, _>>()?));
     }
+    // The checklist step "Save your first backup", and the time shown on the backup page.
+    crate::setup::mark(&mut *c, owner, "backup", true).await?;
     Ok(Json(Value::Object(backup)))
 }
 

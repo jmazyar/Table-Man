@@ -18,11 +18,11 @@ flowchart LR
 - Requests under `/api/` go to the API. Every other path returns a file of the web app, or `index.html` for app routes such as `/r/<slug>`. Hashed files under `assets/` are cached for a year; everything else is revalidated.
 - Every response carries security headers (Content Security Policy, frame denial, `nosniff`, referrer policy). Responses are gzip-compressed and request bodies are limited to 6 MB (512 MB for restoring a backup).
 - Other devices on the same network open the computer's address, for example `http://192.168.1.20:8080`. The program finds that address at startup and logs it, announces `tableman.local` with multicast DNS for devices that support `.local` names (Apple devices, Windows, most Linux; often not Android), and `GET /api/network` gives it to the dashboard (or `PUBLIC_URL` when set). The dashboard then uses it for table QR codes and links even when it was opened as `localhost`, and shows it with a QR code for staff devices. Each signed-in request also records the device's address and browser in memory (not this computer's own requests), so `GET /api/network` can list, to managers, the devices seen in the last 15 minutes.
-- The program stops cleanly on Ctrl+C or a stop signal from the system or Docker.
+- The program stops cleanly on Ctrl+C or a stop signal from the system.
 
 ## Data folder and configuration
 
-All settings come from environment variables (see `.env.example`); none are required.
+All settings come from environment variables (listed under Configuration in the README); none are required.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | File | Responsibility |
 | --- | --- |
 | `main.rs` | Startup, shared state, routing, middleware and the log (console and `tableman.log` in the data folder). With the control panel, the server runs on a background thread. |
-| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups, going online and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build and Docker leave the feature out. |
+| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups, going online and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build leaves the feature out. |
 | `../assets/` | The app icon as PNG and ICO (made by `docs/scripts/make_icons.py` from the web app's `icon.svg`): window and tray icon, the Windows program icon (`build.rs`) and the Mac app icon (built by the release workflow). |
 | `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". Each copy also goes to the backup folder chosen in `install.rs`, if any, where the last 14 are kept too. |
 | `install.rs` | Settings of the installation rather than of one restaurant, in `settings.json` in the data folder (readable only by the user running TableMan): the email account TableMan sends from, with a test email, and the folder that receives copies of the daily backups, such as a cloud drive folder. Only the owner of the first restaurant changes them. |
@@ -61,6 +61,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
 | `migration-8.sql` | The guest page layout. |
 | `migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
+| `migration-10.sql` | Marks payments that need a refund (`attention`, `refund`, `resolved_at`) and keeps the setup checklist with the restaurant (`owners.setup_done`). |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -69,11 +70,12 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment, and kitchen tickets printed on the kitchen printer when an order is accepted. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
 | `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash and bank transfer codes confirmed by staff, each with an optional tip. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
-| `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders. |
+| `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders, and the list of payments to refund (paid after cancelling, paid twice, overpaid). |
 | `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, splitting it (equal shares or by item), leaving the screen with a password, receipts with tips and the tax included (public by token) and ESC/POS receipt printing over the network. |
 | `bankqr.rs` | Payment codes for the restaurant's own bank account, with no provider: SEPA "GiroCode" (EPC QR) in euros, PayNow (SGQR) in Singapore dollars, UPI in rupees, Pix in reais and PromptPay in baht. Checks the bank details (IBAN check digits and the like) and builds each code. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
+| `setup.rs` | The setup checklist: progress counted from the restaurant's data, and steps marked by hand, kept with the restaurant. |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings, guest bookings with emails, and the bookings calendar (iCalendar) at a private address for calendar apps. |
 | `reports.rs` | Sales and activity report for a date range, the CSV order export with the tax included, and the end-of-day report with the cash count, tips and tax. |
 | `waitlist.rs` | The walk-in waitlist: staff list, calling a party to its table, and the guest's join, status and leave. |
@@ -186,7 +188,7 @@ The booking rules at the top of `reservations.rs` have no I/O and are covered by
 
 ## Email
 
-When `MAIL_HOST` is set, the program sends plain-text email through that SMTP server in the background, so a slow mail server never delays a request. When it is empty, each message is written to the program's output instead (`docker compose logs` when run with Docker), which is how password reset works on a local machine. Email is used for password reset and reservation updates.
+When `MAIL_HOST` is set, the program sends plain-text email through that SMTP server in the background, so a slow mail server never delays a request. When it is empty, each message is written to the program's output instead, which is how password reset works on a local machine. Email is used for password reset and reservation updates.
 
 ## Reports
 
@@ -227,7 +229,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-9.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-10.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 
@@ -241,7 +243,7 @@ Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql
 
 ## Deploying beyond one machine
 
-The same program runs on a server or container platform; `Dockerfile` and `compose.yaml` build and run it with the data folder in `workspace/data`. A public deployment needs HTTPS in front of the program (camera scanning also requires it, and set `TRUST_PROXY=true` behind the proxy), a strong `JWT_SECRET`, PostgreSQL or regular backups of the data folder, and a shared rate limiter at the load balancer when more than one copy runs. This repository does not provision cloud resources.
+The same program runs on a server: the `tableman-linux-x64-server` download has no window. A public deployment needs HTTPS in front of the program (camera scanning also requires it, and set `TRUST_PROXY=true` behind the proxy), a strong `JWT_SECRET`, PostgreSQL or regular backups of the data folder, and a shared rate limiter at the load balancer when more than one copy runs. This repository does not provision cloud resources.
 
 ## Not included
 

@@ -368,7 +368,7 @@ async fn watch(run: u64, mut lines: tokio::sync::mpsc::UnboundedReceiver<String>
             }
         }
         if line.contains("Registered tunnel connection") && address.is_some() {
-            let message = if own.is_some() { "Guests can open your address from anywhere." } else { "Guests can open this link from anywhere until TableMan closes. It changes on every start." };
+            let message = if own.is_some() { "Guests can open your address from anywhere." } else { "Trial link: changes on every start, with no guarantee from Cloudflare. For a link to print, use Own domain…" };
             report(run, Phase::Online, message, address.clone());
         }
         if let Some(error) = error_text(&line) {

@@ -165,6 +165,9 @@ function languagesView() {
   return {...stored, names};
 }
 
+/** The setup checklist: what the sample restaurant has, and steps marked by hand. */
+const setupView = () => ({marked: db.setup || {}, dishes: db.menu.length, orders: db.orders.filter(o => o.status !== 'awaiting_payment').length,
+  hours: db.hours.length, team: db.staff.length});
 const menuItems = () => [...db.menu].sort((a, b) => a.position - b.position || a.id - b.id)
   .map(item => ({translations: {}, ...item, photo_url: photos[item.id] || null}));
 
@@ -610,6 +613,9 @@ const routes = [
     {address: '192.168.1.31', agent: navigator.userAgent, user: 'Owner', seen_at: new Date().toISOString(), this_device: true},
   ]})],
   ['GET', /^\/terminals$/, () => ({readers: [DEMO_READER], problems: []})],
+  ['GET', /^\/payments\/attention$/, () => []],
+  ['GET', /^\/setup$/, () => setupView()],
+  ['PUT', /^\/setup$/, (m, body) => { db.setup ||= {}; if (body.done === false) delete db.setup[body.step]; else db.setup[body.step] = Date.now(); return setupView(); }],
   ['GET', /^\/payments$/, () => ({providers: ['stripe', 'mollie', 'paypal', 'razorpay', 'mercadopago', 'paystack', 'sumup'].map(provider => ({provider, connected: false, online_enabled: false}))})],
   ['PUT', /^\/payments\/(stripe|mollie|paypal|razorpay|mercadopago|paystack|sumup)$/, () => { throw bad('Online payments work in TableMan on your own computer, not in this demo.'); }],
   ['GET', /^\/checkout$/, () => checkoutView()],
@@ -696,7 +702,7 @@ const routes = [
       amount: p.amount, tip, tax: rate ? taxOf(items, p, tip, rate) : null, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',
       paid_at: iso(paidAt), local_time: new Date(paidAt).toLocaleString()};
   }],
-  ['GET', /^\/backup$/, () => ({tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db})],
+  ['GET', /^\/backup$/, () => { (db.setup ||= {}).backup = Date.now(); save(); return {tableman_backup: 1, demo: true, created_at: new Date().toISOString(), data: db}; }],
   ['POST', /^\/backup$/, (m, body) => {
     const backup = body.backup || {};
     if (backup.tableman_backup !== 1) throw bad('This is not a TableMan backup file, or the file is damaged.');

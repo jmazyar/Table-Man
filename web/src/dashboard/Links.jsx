@@ -71,7 +71,7 @@ function StaffDevices({reachable, localAddress, loopbackOnly}) {
         {localAddress && <p>Easier to type: <strong className="device-name">{localAddress}</strong>. This name works on iPhones, iPads, Macs and Windows computers. Many Android devices need the number address above or the QR code.</p>}
         <p>Then sign in and add it to the home screen: in Safari use Share → Add to Home Screen, in Chrome use the menu → Install app.</p>
       </> : loopbackOnly ? <p>TableMan only accepts connections from this computer, because its HOST setting is 127.0.0.1. Set HOST to 0.0.0.0 (or remove it) and restart TableMan.</p>
-      : <p>TableMan has no network address that other devices can use. Connect this computer to your Wi-Fi network and restart TableMan. When TableMan runs in Docker, set PUBLIC_URL to this computer's address, such as http://192.168.1.20:8080.</p>}
+      : <p>TableMan has no network address that other devices can use. Connect this computer to your Wi-Fi network and restart TableMan.</p>}
     </div>
     {reachable && <canvas ref={canvas} aria-label="QR code for the dashboard address"/>}
   </div>;
@@ -82,10 +82,14 @@ function OnlineLink({restaurant, onMessage}) {
   const network = useResource('/network', {poll: 10000});
   const online = network.data?.online_address;
   if (!network.data) return null;
-  if (!online) return <p className="online-note">Guests on your Wi-Fi can already order and pay. To take orders from guests anywhere, press <strong>Go online</strong> in the TableMan window on the computer running TableMan. It is free, and the <a href="https://jmazyar.github.io/Table-Man/online.html" target="_blank" rel="noreferrer">guide</a> explains the options.</p>;
+  // Cloudflare's free quick links: random, new on every start, without a guarantee.
+  const trial = /\.trycloudflare\.com$/.test(online ? new URL(online).hostname : '');
+  if (!online) return <p className="online-note">Guests on your Wi-Fi can already order and pay. To take orders from guests anywhere, press <strong>Go online</strong> in the TableMan window on the computer running TableMan. That gives a free trial link, good for trying it out; the <a href="https://jmazyar.github.io/Table-Man/online.html" target="_blank" rel="noreferrer">guide</a> explains how to get a lasting address.</p>;
   return <>
-    <h3>Online link</h3>
-    <p>Works from anywhere while TableMan is online. Share it on your website, social media or Google profile.</p>
+    <h3>{trial ? 'Trial online link' : 'Online link'}</h3>
+    {trial
+      ? <p>Works from anywhere while TableMan runs, but it <strong>changes every time TableMan starts</strong> and Cloudflare does not guarantee it stays up. Use it to try things out or share it for the day; don't print it. For a lasting address to print or put on Google, see <a href="https://jmazyar.github.io/Table-Man/online.html#your-own-address" target="_blank" rel="noreferrer">your own address</a>.</p>
+      : <p>Works from anywhere while TableMan is online. Share it on your website, social media or Google profile.</p>}
     <ShareLink label="Online link" url={`${online}/r/${restaurant.slug}`} copyLabel="Copy online link" viewLabel="Open" onMessage={onMessage}/>
   </>;
 }

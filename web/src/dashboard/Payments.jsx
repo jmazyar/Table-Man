@@ -46,6 +46,9 @@ export default function Payments() {
     <p className="eyebrow">PAYMENTS</p><h2>Payments</h2>
     <p>Connect your own payment account. The money goes straight to it; TableMan never sees card details.
       Guests pay online with one account at a time{online ? <>: now <strong>{NAMES[online.provider]}</strong></> : ''}. The checkout screen (More → Checkout screen) uses all of them.</p>
+    <p className="qr-notice">
+      <strong>What it costs.</strong> TableMan takes nothing, but each provider charges a fee on every payment, usually a percentage plus a fixed amount, and some have monthly plans. Card readers are bought or rented from the provider and need Wi-Fi or mobile data. Check the provider's current prices before you connect it. Cash and the bank transfer codes under More → Checkout screen need no provider.
+    </p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading…</p>}
     {stripe && <Stripe account={stripe} setData={setData} reloadReaders={readers.reload}/>}

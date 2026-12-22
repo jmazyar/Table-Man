@@ -27,6 +27,9 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
     if path == "robots.txt" || path == "sitemap.xml" {
         return crawler_file(&st, &headers, path).await;
     }
+    if path == "manifest.webmanifest" {
+        return manifest(&st, uri.query()).await;
+    }
     let (name, file) = match Assets::get(path).filter(|_| !path.is_empty()) {
         Some(file) => (path, file),
         None => match Assets::get("index.html") {
@@ -36,23 +39,73 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
     };
     let content_type = mime_guess::from_path(name).first_or_octet_stream().to_string();
     if name == "index.html" {
+        // Added to a home screen, the app opens the page it was added from.
+        let start: String = url::form_urlencoded::byte_serialize(app_start(path, uri.query()).as_bytes()).collect();
+        let mut page = String::from_utf8_lossy(&file.data).replacen(r#"href="/manifest.webmanifest""#, &format!(r#"href="/manifest.webmanifest?start={start}""#), 1);
         if let Some(slug) = guest_slug(path) {
             match guest_head(&st, &headers, slug).await {
                 Ok(Some(head)) => {
                     // The guest page's own description replaces TableMan's.
-                    let page = String::from_utf8_lossy(&file.data)
+                    page = page
                         .replacen(r#"<meta name="description" content="TableMan: menus, table orders, reservations and team tools for restaurants.">"#, "", 1)
                         .replacen("<title>TableMan</title>", &head, 1);
-                    return ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache".to_string())], page).into_response();
                 }
                 Ok(None) => {}
                 Err(error) => tracing::warn!("Guest page details for {slug}: {}", error.detail),
             }
         }
+        return ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, "no-cache".to_string())], page).into_response();
     }
     // Built assets have a content hash in their name and never change.
     let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache.to_string())], file.data).into_response()
+}
+
+/// The page an app added to a home screen opens: a restaurant's guest page, the kitchen display,
+/// the checkout screen, or else the dashboard.
+fn app_start(path: &str, query: Option<&str>) -> String {
+    if let Some(slug) = guest_slug(path.trim_start_matches('/')) {
+        return format!("/r/{slug}");
+    }
+    let asked = |page: &str| url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).any(|(key, value)| key == page && value == "1");
+    match ["kitchen", "checkout"].into_iter().find(|page| asked(*page)) {
+        Some(page) => format!("/?{page}=1"),
+        None => "/?owner=1".into(),
+    }
+}
+
+/// The web app manifest for adding TableMan to a home screen, for the page given as `start`:
+/// a guest page installs as the restaurant's own app, opening its menu.
+async fn manifest(st: &St, query: Option<&str>) -> Response {
+    let wanted = url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).find(|(key, _)| key == "start").map(|(_, value)| value.into_owned());
+    let start = match wanted {
+        Some(wanted) => {
+            let (path, query) = wanted.split_once('?').map_or((wanted.as_str(), None), |(path, query)| (path, Some(query)));
+            app_start(path, query)
+        }
+        None => app_start("", None),
+    };
+    let mut name: String = match start.as_str() {
+        "/?kitchen=1" => "TableMan kitchen".into(),
+        "/?checkout=1" => "TableMan checkout".into(),
+        _ => "TableMan".into(),
+    };
+    // A guest page: the restaurant's name.
+    if let Some(slug) = start.strip_prefix("/r/") {
+        if let Ok(mut c) = st.db.acquire().await {
+            let found: Option<String> = sqlx::query_scalar("SELECT name FROM owners WHERE slug=$1").bind(slug).fetch_optional(&mut *c).await.ok().flatten();
+            if let Some(found) = found {
+                name = found;
+            }
+        }
+    }
+    let body = json!({
+        "name": name, "short_name": name, "id": start, "start_url": start, "scope": "/",
+        "description": "Menus, table orders, reservations and team tools for restaurants.",
+        "display": "standalone", "background_color": "#f7f8f3", "theme_color": "#245b45",
+        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+    });
+    ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-cache")], body.to_string()).into_response()
 }
 
 /// robots.txt and sitemap.xml, so search engines find every restaurant's guest page and leave the
@@ -235,6 +288,17 @@ async fn guest_head(st: &St, headers: &HeaderMap, slug: &str) -> Result<Option<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apps_open_the_page_they_were_added_from() {
+        assert_eq!(app_start("r/garden-table", Some("table=3")), "/r/garden-table");
+        assert_eq!(app_start("/r/garden-table", None), "/r/garden-table");
+        assert_eq!(app_start("", Some("kitchen=1")), "/?kitchen=1");
+        assert_eq!(app_start("", Some("checkout=1&x=2")), "/?checkout=1");
+        assert_eq!(app_start("", Some("owner=1")), "/?owner=1");
+        assert_eq!(app_start("r/<script>", None), "/?owner=1");
+        assert_eq!(app_start("//elsewhere.example", None), "/?owner=1");
+    }
 
     #[test]
     fn guest_pages_and_values() {

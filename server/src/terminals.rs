@@ -629,6 +629,7 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
         let extra = checkout::apply(&mut orders, split, row.int("amount")? - row.int("tip")?);
         if extra > 0 {
             tracing::warn!("Bill payment {payment} paid {extra} more than was left on the bill: refund it to the guest.");
+            sqlx::query("UPDATE payments SET attention='overpaid', refund=$1 WHERE id=$2").bind(extra).bind(payment).execute(&mut *tx).await?;
         }
         for order in &orders {
             let items = serde_json::to_string(&order.items).map_err(internal)?;
@@ -642,6 +643,23 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
             sql.query().execute(&mut *tx).await?;
         }
     } else if !ids.is_empty() {
+        // Orders paid some other way while the guest paid by card: what they cost is paid twice.
+        let mut sql = Sql::new("SELECT CAST(COALESCE(SUM(total-paid_part),0) AS BIGINT) AS owed FROM orders WHERE payment_status='unpaid' AND owner_id=");
+        sql.arg(owner).push(" AND id IN (");
+        for (i, id) in ids.iter().enumerate() {
+            if i > 0 {
+                sql.push(",");
+            }
+            sql.arg(*id);
+        }
+        sql.push(")");
+        let open = sql.query().fetch_one(&mut *tx).await?.int("owed")?;
+        let extra = row.int("amount")? - row.int("tip")? - open;
+        if extra > 0 {
+            tracing::warn!("Bill payment {payment} paid {extra} for orders that were already paid: refund it to the guest.");
+            let reason = if open == 0 { "paid_twice" } else { "overpaid" };
+            sqlx::query("UPDATE payments SET attention=$1, refund=$2 WHERE id=$3").bind(reason).bind(extra).bind(payment).execute(&mut *tx).await?;
+        }
         let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method=");
         sql.arg(paid_with).push(", paid_at=").arg(now).push(", updated_at=").arg(now).push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END WHERE owner_id=").arg(owner);
         sql.push(" AND payment_status='unpaid' AND id IN (");

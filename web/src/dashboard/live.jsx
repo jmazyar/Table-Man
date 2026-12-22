@@ -4,25 +4,27 @@ import {usePolling} from '../lib/hooks';
 import {notify} from '../lib/alerts';
 import {fulfillmentLabel, requestLabel} from '../lib/format';
 
-const LiveContext = createContext({orders: [], requests: [], reload: () => {}, error: ''});
+const LiveContext = createContext({orders: [], requests: [], attention: [], reload: () => {}, error: ''});
 export const useLive = () => useContext(LiveContext);
 
-/** Polls active orders and open table requests every 10 seconds and alerts staff about new ones. */
+/** Polls active orders, open table requests and payments to refund every 10 seconds and alerts
+ * staff about new ones. */
 export function LiveProvider({children}) {
-  const [state, setState] = useState({orders: [], requests: [], error: '', loaded: false});
+  const [state, setState] = useState({orders: [], requests: [], attention: [], error: '', loaded: false});
   const seen = useRef(null);
   async function reload() {
     try {
-      const [orders, requests] = await Promise.all([api('/orders?active=true'), api('/requests?active=true')]);
-      const ids = new Set([...orders.map(o => `o${o.id}`), ...requests.map(r => `r${r.id}`)]);
+      const [orders, requests, attention] = await Promise.all([api('/orders?active=true'), api('/requests?active=true'), api('/payments/attention').catch(() => [])]);
+      const ids = new Set([...orders.map(o => `o${o.id}`), ...requests.map(r => `r${r.id}`), ...attention.map(p => `p${p.id}`)]);
       if (seen.current) {
         const newOrders = orders.filter(o => !seen.current.has(`o${o.id}`) && o.status === 'new');
         const newRequests = requests.filter(r => !seen.current.has(`r${r.id}`));
         if (newOrders.length) notify(`New order${newOrders.length > 1 ? 's' : ''}`, newOrders.map(o => `#${o.id} · ${fulfillmentLabel(o)}`).join(', '));
+        else if (attention.some(p => !seen.current.has(`p${p.id}`))) notify('A payment needs a refund', 'See the top of the dashboard.');
         else if (newRequests.length) notify('Table request', newRequests.map(r => `Table ${r.table_number}: ${requestLabel[r.request_type]}`).join(', '));
       }
       seen.current = ids;
-      setState({orders, requests, error: '', loaded: true});
+      setState({orders, requests, attention, error: '', loaded: true});
     } catch (e) {
       setState(previous => ({...previous, error: e.message}));
     }

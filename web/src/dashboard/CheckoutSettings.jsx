@@ -59,7 +59,7 @@ function BankField({name, label, placeholder, value, paste}) {
   return <label>{label}<input name={name} defaultValue={value} placeholder={placeholder} required={required} autoComplete="off"/></label>;
 }
 
-/** Bank details for transfer codes: no provider, no fees; staff confirm the money arrived. */
+/** Bank details for transfer codes: no payment provider; staff confirm the money arrived. */
 function BankSettings({data, setData}) {
   const action = useAction();
   const scheme = BANK[data.bank_scheme];
@@ -76,7 +76,7 @@ function BankSettings({data, setData}) {
   const remove = () => action.run(async () => setData(await api('/checkout', send('PUT', {bank: {}}))), 'Bank details removed.');
   return <form className="card settings" onSubmit={save} key={JSON.stringify(saved)}>
     <h3>{scheme.title}</h3>
-    <p>{scheme.about} There is no provider and no fee: the money goes straight to your account. Check your banking app, then tap
+    <p>{scheme.about} No payment provider takes a fee: the money goes straight to your account. Your bank's usual charges for incoming transfers still apply. Check your banking app, then tap
       <strong> Staff: payment received</strong> and enter your password, as with cash.</p>
     {scheme.fields.map(([name, label, placeholder]) => <BankField key={name} name={name} label={label} placeholder={placeholder} value={saved[name] || ''} paste={scheme.paste}/>)}
     <p role="status">{action.message}</p>

@@ -3,7 +3,4 @@ node_modules/
 dist/
 target/
 .cache/
-workspace/*
-!workspace/data/
-workspace/data/*
-!workspace/data/.gitkeep
+workspace/

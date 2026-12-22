@@ -22,6 +22,7 @@ import CheckoutSettings from './CheckoutSettings';
 import DayClose from './DayClose';
 import WaitlistBoard from './WaitlistBoard';
 import Manage, {SetupChecklist} from './Manage';
+import RefundAlerts from './RefundAlerts';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
@@ -124,6 +125,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
       <a href="#manage" aria-current={inManage ? 'page' : undefined}>More</a>
     </nav>
     {live.error && <p role="alert">{live.error}</p>}
+    <RefundAlerts canResolve={can(me, 'manager')}/>
     {active !== 'manage' && inManage && <a className="back-link" href="#manage">← More</a>}
     {views[active]}
   </>;

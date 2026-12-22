@@ -34,7 +34,7 @@ More in [Screenshots](#screenshots) below.
 - Card readers at the table: charge the bill on a Stripe reader or SumUp Solo from the dashboard; the bill is marked paid when the guest has paid.
 - Online payment with the restaurant's own Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack account: cards, Apple Pay, Google Pay, WeChat Pay, Alipay, iDEAL, TWINT, UPI, Pix, mobile money and other local methods. Orders reach the kitchen once paid.
 - Checkout screen at the counter: guests find their bill, check the items, split it in equal shares, by each guest's own dishes or by who had what (shared dishes divided), add a tip, and pay by card reader, WeChat Pay, Alipay, PayNow and PayLah!, PayPal, local methods or cash, then print the receipt or scan it to their phone.
-- Bank transfer codes with no provider and no fees, straight to the restaurant's own account: SEPA GiroCode in euros, Swiss QR-bill, PayNow, UPI, Pix, PromptPay, VietQR, DuitNow and QRIS, on the checkout screen or printed on the bill, confirmed by staff like cash.
+- Bank transfer codes with no payment provider and no provider fees (your bank's usual charges still apply), straight to the restaurant's own account: SEPA GiroCode in euros, Swiss QR-bill, PayNow, UPI, Pix, PromptPay, VietQR, DuitNow and QRIS, on the checkout screen or printed on the bill, confirmed by staff like cash.
 - The menu in up to eight more languages, chosen by the guest, with right-to-left scripts such as Arabic and Hebrew.
 - Walk-in waitlist: guests join from a QR code at the door, see how many parties are ahead and are told on their phone when their table is ready.
 - Live order status: received, accepted, being prepared, ready.
@@ -75,17 +75,9 @@ Useful addresses:
 
 Table QR codes and links use the computer's network address (or `PUBLIC_URL` when set), even when the dashboard is opened as `localhost`. The in-page camera scanner needs HTTPS or localhost; phone cameras can scan the printed codes directly.
 
-### With Docker
-
-```sh
-docker compose up --build
-```
-
-Data is kept in `workspace/data`. Set `PUBLIC_URL` in `.env` to the computer's network address, because the container cannot find it; `tableman.local` is off in Docker. To remove TableMan's containers, images and build cache afterwards, run `docker compose down` and `docs/scripts/docker-clean.sh`.
-
 ## Configuration
 
-Every setting is optional. Set them as environment variables, or in `.env` for Docker (see `.env.example`).
+Every setting is optional. Set them as environment variables before starting the program.
 
 | Variable | Purpose |
 | --- | --- |
@@ -93,7 +85,7 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 | `DATABASE_URL` | Empty for SQLite, a single file in the data folder. Set a PostgreSQL address such as `postgres://user:password@host:5432/tableman` for larger setups; the database must be empty the first time. |
 | `DATA_DIR` | Folder for the SQLite database and the sign-in secret. |
 | `JWT_SECRET` | Signs sign-in tokens. Without it, a random secret is created once and kept in the data folder. |
-| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Empty means this computer's network address, found automatically. Set it with Docker, or for a domain name. |
+| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Empty means this computer's network address, found automatically. Set it for a domain name. |
 | `LOCAL_NAME` | Name announced on the network, so devices can open `http://tableman.local:8080` (default `tableman`; `off` to turn it off). |
 | `OPEN_BROWSER` | `false` stops TableMan opening the dashboard in the browser when started from a desktop. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | SMTP server for email. Without `MAIL_HOST`, emails are written to the program's log, which is where password reset links appear on a local installation. |
@@ -107,7 +99,6 @@ Every setting is optional. Set them as environment variables, or in `.env` for D
 - `web/` is the React web app, built with Vite.
 - `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
 - `.github/workflows/checks.yml` (**Check and publish**) tests everything and builds the programs (downloadable from the run's page) when a commit message ends with ", check". Under Actions → Check and publish → Run workflow, choose **Check only** or **Publish**: once every check has passed, Publish turns the programs into a release and puts the website and online demo live. Leave **Version** empty for the next version (v0.0.2 → v0.0.3), or enter one such as `v1.0.0`. Tick **Update README screenshots** to refresh the screenshots too, with either. Once, set Settings → Pages → Source to "GitHub Actions".
-- `workspace/data` holds the Docker installation's data. Its contents are excluded from Git.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, permissions, reservation rules, data model and security measures.
 
@@ -141,7 +132,7 @@ Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Pay
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout-tip.png" alt="Checkout screen asking for a tip of 5, 10 or 15 percent"><br><sub>Tips at the checkout screen</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no provider, no fees</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/checkout-bank.png" alt="Checkout screen showing a SEPA bank transfer code"><br><sub>A bank transfer code for the restaurant's own account: no payment provider in between</sub></td>
   </tr>
 </table>
 

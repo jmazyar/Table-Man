@@ -38,7 +38,52 @@ const ONLINE_SQL: &str = "('stripe','mollie','paypal','razorpay','mercadopago','
 const PAY_WITHIN_MS: i64 = 35 * 60 * 1000;
 
 pub fn routes() -> Router<St> {
-    Router::new().route("/payments", get(settings)).route("/payments/{provider}", put(connect).delete(disconnect))
+    Router::new()
+        .route("/payments", get(settings))
+        .route("/payments/attention", get(attention))
+        .route("/payments/attention/{id}/resolve", axum::routing::post(resolve))
+        .route("/payments/{provider}", put(connect).delete(disconnect))
+}
+
+/// Payments to give back: paid after the order was cancelled, paid twice, or more than the bill.
+/// Every signed-in person sees them, so nobody misses one; a manager marks one handled.
+async fn attention(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let owner = user.restaurant_id;
+    let mut c = st.db.acquire().await?;
+    let rows = sqlx::query(
+        "SELECT id,order_id,table_number,provider,reference,kind,attention,refund,currency,updated_at FROM payments \
+         WHERE owner_id=$1 AND attention IS NOT NULL AND resolved_at IS NULL ORDER BY updated_at",
+    )
+    .bind(owner)
+    .fetch_all(&mut *c)
+    .await?;
+    let list = rows
+        .iter()
+        .map(|row| -> Result<Value, ApiError> {
+            Ok(json!({
+                "id": row.int("id")?, "order_id": row.int_opt("order_id")?, "table_number": row.int_opt("table_number")?,
+                "provider": row.text("provider")?, "reference": row.text("reference")?, "kind": row.text("kind")?,
+                "reason": row.text("attention")?, "refund": row.int("refund")?, "currency": row.text("currency")?, "at": row.int("updated_at")?,
+            }))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(json!(list)))
+}
+
+async fn resolve(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let mut c = st.db.acquire().await?;
+    let changed = sqlx::query("UPDATE payments SET resolved_at=$1 WHERE id=$2 AND owner_id=$3 AND attention IS NOT NULL")
+        .bind(now_ms())
+        .bind(id)
+        .bind(owner)
+        .execute(&mut *c)
+        .await?
+        .rows_affected();
+    if changed == 0 {
+        return Err(not_found("Payment not found"));
+    }
+    Ok(ok())
 }
 
 pub(crate) fn client() -> &'static reqwest::Client {
@@ -404,9 +449,23 @@ async fn mark_paid(st: &St, payment: i64, order_id: i64) -> Result<(), ApiError>
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
     sqlx::query("UPDATE payments SET status='paid', updated_at=$1 WHERE id=$2").bind(now).bind(payment).execute(&mut *tx).await?;
-    let status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id=$1").bind(order_id).fetch_one(&mut *tx).await?;
-    if status == "cancelled" {
-        tracing::warn!("Order #{order_id} was paid online after it was cancelled for not being paid in time. Refund it in the provider's dashboard.");
+    let order = sqlx::query("SELECT status,payment_status FROM orders WHERE id=$1").bind(order_id).fetch_one(&mut *tx).await?;
+    // A payment that arrives after the order was cancelled, or for an order that was already
+    // paid, is shown on the dashboard until someone refunds it.
+    let attention = if order.text("status")? == "cancelled" {
+        Some("paid_after_cancel")
+    } else if order.text("payment_status")? == "paid" {
+        Some("paid_twice")
+    } else {
+        None
+    };
+    if let Some(reason) = attention {
+        tracing::warn!("Order #{order_id}: payment {payment} needs a refund ({reason}).");
+        sqlx::query("UPDATE payments SET attention=$1, refund=amount WHERE id=$2").bind(reason).bind(payment).execute(&mut *tx).await?;
+        if reason == "paid_twice" {
+            tx.commit().await?;
+            return Ok(());
+        }
     }
     sqlx::query(
         "UPDATE orders SET status=CASE WHEN status='awaiting_payment' THEN 'new' ELSE status END, \

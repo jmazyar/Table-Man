@@ -20,7 +20,7 @@ Guests at home or on mobile data cannot reach the computer in your restaurant. T
 
 | Option | Cost | What you do | Address |
 | --- | --- | --- | --- |
-| [Go online button](#go-online-button) | Free | Press one button | Random, new on every start |
+| [Go online button](#go-online-button) (for trying out) | Free | Press one button | Random, new on every start, no guarantee |
 | [Your own address](#your-own-address) | Free Cloudflare account, plus a domain at about €10 a year | 30 minutes, once | Fixed, such as `order.your-restaurant.com` |
 | [Rented server](#rented-server) | About €5 a month, plus a domain | An afternoon, with some technical help | Fixed |
 | [Other services](#other-services) | Paid plans | Varies | Varies |
@@ -30,6 +30,8 @@ In every option your data stays where TableMan runs, and guests pay through your
 ## Go online button
 
 In the TableMan window, press **Go online** under **Guests outside the restaurant**. That is all: no account, no settings, nothing to install.
+
+**This is a trial link.** It is the quickest way to try ordering from outside, but it changes on every start and Cloudflare gives no guarantee that it stays up, so the dashboard and the TableMan window call it a trial link. For the link you print, put on Google or run your restaurant on, use [your own address](#your-own-address).
 
 The first time, TableMan downloads Cloudflare's tunnel program (about 40 MB) into its data folder and checks it against Cloudflare's published checksum. After a few seconds the window shows your online link, such as `https://calm-river-words.trycloudflare.com/r/your-restaurant`. **Copy link** copies it; the dashboard shows it too, under **More → Links & QR**.
 
@@ -62,7 +64,7 @@ Keep the token private: anyone who has it can connect a computer to your address
 
 Instead of the restaurant computer, TableMan can run on a small rented server (a "VPS") from a hosting company, for about €5 a month. It is always on with a fixed address, even when the restaurant computer is off. Tablets then reach TableMan over the internet, so service needs a working internet connection.
 
-Use the `tableman-linux-x64-server` download, or Docker, and put [Caddy](https://caddyserver.com/) in front of it for HTTPS. [Online access](install.md#online-access) in the install guide has the steps. Move your restaurant there with **More → Backup**.
+Use the `tableman-linux-x64-server` download and put [Caddy](https://caddyserver.com/) in front of it for HTTPS. [Online access](install.md#online-access) in the install guide has the steps. Move your restaurant there with **More → Backup**.
 
 Choose this if you are comfortable with a Linux server, or have someone who is.
 

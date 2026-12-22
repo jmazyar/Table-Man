@@ -1,8 +1,7 @@
-import React, {useState} from 'react';
+import React from 'react';
 import {ask} from '../components/Ask';
 import {api, download, send} from '../lib/api';
 import {useAction, useResource} from '../lib/hooks';
-import {markSetup, readSetup} from './Manage';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -40,13 +39,13 @@ function CloudCopies() {
 export default function Backup({me, reload}) {
   const save = useAction();
   const restore = useAction();
-  const [last, setLast] = useState(() => { const at = readSetup(me).backup_at; return typeof at === 'string' ? at : null; });
+  const setup = useResource('/setup');
+  const last = setup.data?.marked?.backup;
 
   function saveBackup() {
     save.run(async () => {
       await download('/backup', `tableman-${me.slug}-${today()}.json`);
-      markSetup(me, 'backup_at', new Date().toISOString());
-      setLast(new Date().toISOString());
+      await setup.reload();
     }, 'Backup saved to your downloads.');
   }
 
@@ -70,7 +69,7 @@ export default function Backup({me, reload}) {
     <div className="card settings">
       <h3>Save a backup</h3>
       <p>One file with your settings, guest page, menu and photos, team, orders, bookings and opening hours. Save one every week, and keep a copy on a USB stick or in your cloud storage, not only on this computer.</p>
-      <p>{last ? `Last backup from this browser: ${new Date(last).toLocaleString()}.` : 'No backup saved from this browser yet.'}</p>
+      <p>{last ? `Last backup file saved: ${new Date(last).toLocaleString()}.` : 'No backup file saved yet.'}</p>
       <p role="status">{save.message}</p>
       <button type="button" onClick={saveBackup} disabled={save.busy}>Save backup</button>
       <p><small>The file contains guests' names, phone numbers and team sign-ins (passwords are stored scrambled). Keep it as safe as the computer itself.</small></p>

@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zlib
@@ -649,6 +650,28 @@ def small_business(token, manager_token, menu):
           and receipt["lines"][0]["net"] == soup["price"] and receipt["lines"][0]["price"] == soup["price"] + added, "the receipt shows menu prices and the tax added")
     call("PUT", "/me", {"name": me["name"], "tables_count": me["tables_count"], "tax_rate": 0, "tax_label": "", "tips_enabled": False, "tax_added": False}, token=token)
 
+    # The setup checklist is kept with the restaurant: counted from its data, or marked by hand
+    setup = call("GET", "/setup", token=token)
+    check(setup["dishes"] > 0 and setup["orders"] > 0 and "qr" not in setup["marked"] and "backup" in setup["marked"], f"setup progress counted: {setup}")
+    call("PUT", "/setup", {"step": "nonsense"}, token=manager_token, expect=400)
+    check("qr" in call("PUT", "/setup", {"step": "qr"}, token=manager_token)["marked"], "a step marked done")
+    check("qr" not in call("PUT", "/setup", {"step": "qr", "done": False}, token=manager_token)["marked"], "a step marked not done")
+
+    # A bill paid twice shows on the dashboard until a manager marks it refunded
+    check(call("GET", "/payments/attention", token=token) == [], "no payments to refund yet")
+    order = call("POST", "/orders", {"items": [soup["id"]], "fulfillment": "takeaway"}, token=manager_token)
+    first = call("POST", "/terminal-payments", {"method": "cash", "order_id": order["id"]}, token=manager_token)
+    second = call("POST", "/terminal-payments", {"method": "cash", "order_id": order["id"]}, token=manager_token)
+    call("POST", f"/terminal-payments/{first['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+    call("POST", f"/terminal-payments/{second['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+    attention = call("GET", "/payments/attention", token=manager_token)
+    check(len(attention) == 1 and attention[0]["id"] == second["id"] and attention[0]["reason"] == "paid_twice"
+          and attention[0]["refund"] == order["total"] and attention[0]["order_id"] == order["id"], f"the second payment needs a refund: {attention}")
+    call("POST", f"/payments/attention/{second['id']}/resolve", {}, token=manager_token)
+    call("POST", f"/payments/attention/{second['id']}/resolve", {}, token=manager_token, expect=404)
+    call("POST", f"/payments/attention/{first['id']}/resolve", {}, token=manager_token, expect=404)
+    check(call("GET", "/payments/attention", token=token) == [], "a refunded payment leaves the list")
+
     # Kitchen tickets on a network printer, printed when the kitchen accepts an order
     printer, listener, printed = printer_listener()
     call("PUT", "/checkout", {"kitchen_printer": "printer/../x"}, token=manager_token, expect=400)
@@ -746,6 +769,12 @@ def google_details(token, slug):
     items = [i for section in sections for i in section["hasMenuItem"]]
     check(items and all(i["offers"]["priceCurrency"] == me["currency"] and "." in i["offers"]["price"] for i in items), "menu with prices")
     check(len(data["openingHoursSpecification"]) == 7 and "schema.org/" in data["openingHoursSpecification"][0]["dayOfWeek"], "opening hours")
+    check(f'href="/manifest.webmanifest?start=%2Fr%2F{slug}"' in html, "the guest page installs as its own app")
+    app = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=/r/{slug}").read())
+    check(app["name"] == me["name"] and app["start_url"] == f"/r/{slug}" and app["id"] == f"/r/{slug}", "added to a home screen, it opens the menu")
+    kitchen = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=" + urllib.parse.quote("/?kitchen=1", safe="")).read())
+    elsewhere = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=https://elsewhere.example/").read())
+    check(kitchen["start_url"] == "/?kitchen=1" and elsewhere["start_url"] == "/?owner=1", "the kitchen display installs as its own app; other addresses open the dashboard")
     other = urllib.request.urlopen(f"{BASE}/r/no-such-restaurant-here").read().decode()
     check("<title>TableMan</title>" in other and "ld+json" not in other, "unknown restaurant gets the plain app")
     # Search Console's tag, robots.txt and the sitemap

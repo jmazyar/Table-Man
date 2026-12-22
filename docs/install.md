@@ -175,15 +175,7 @@ Many providers, such as Gmail and Outlook, require an "app password" for this in
 
 ## Run it on a server
 
-### With Docker
-
-On a computer with Docker, download the project from GitHub and run:
-
-```sh
-docker compose up -d --build
-```
-
-TableMan is then at port 8080 and keeps its data in `workspace/data`. Put settings in a `.env` file next to `compose.yaml` (copy `.env.example`). Set `PUBLIC_URL` to the computer's network address, such as `http://192.168.1.20:8080`: inside Docker, TableMan cannot find it itself, and `tableman.local` is not available.
+On a server or a computer without a screen, use the `tableman-linux-x64-server` download: the same program without the window. Start it as you would on Linux; it keeps its data in a `tableman-data` folder next to it.
 
 ### With PostgreSQL
 

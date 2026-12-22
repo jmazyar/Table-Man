@@ -13,7 +13,7 @@ use crate::{error::*, util::iso};
 pub type Conn = AnyConnection;
 
 /// Numbered schema changes, applied in order. Add new ones at the end; never edit an applied one.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql")), (7, include_str!("migration-7.sql")), (8, include_str!("migration-8.sql")), (9, include_str!("migration-9.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql")), (7, include_str!("migration-7.sql")), (8, include_str!("migration-8.sql")), (9, include_str!("migration-9.sql")), (10, include_str!("migration-10.sql"))];
 
 pub async fn connect(url: &str) -> Result<AnyPool, Box<dyn std::error::Error>> {
     sqlx::any::install_default_drivers();
