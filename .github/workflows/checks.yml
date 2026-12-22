@@ -44,8 +44,10 @@ permissions:
   # A failed check stops the rest of the run ("Stop the run" below).
   actions: write
 
+# A newer check of the same branch replaces one still running. A publish is never cancelled by a
+# later push, and a push that asks for nothing (no ", check") cancels nothing.
 concurrency:
-  group: checks-${{ github.ref }}
+  group: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish') && format('publish-{0}', github.run_id) || (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, ', check')) && format('checks-{0}', github.ref) || format('idle-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -73,6 +75,9 @@ jobs:
       CARGO_TERM_COLOR: never
       RATE_LIMIT_PER_MINUTE: "500"
       JWT_SECRET: checks-only-secret-that-is-long-enough-1234567890
+      # The program here is only for the tests: built without the slow whole-program optimisation.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     # Bash with pipefail: a test piped into tee still fails the step when the test fails.
     defaults:
       run:
@@ -256,6 +261,10 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
       RATE_LIMIT_PER_MINUTE: "500"
+      # A release is built fully optimised (Cargo.toml, profile.release). A check builds the same
+      # program several times faster, without whole-program optimisation, to try from the run's page.
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.result == 'success' && 'true' || 'false' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.result == 'success' && '1' || '16' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -447,9 +456,10 @@ jobs:
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 60 || 40 }}
     env:
       CARGO_TERM_COLOR: never
-      # A release is built fully optimised (Cargo.toml, profile.release); a check builds the same
-      # program much faster (profile.quick), to try it from the run's page.
-      PROFILE: ${{ needs.version.result == 'success' && 'release' || 'quick' }}
+      # A release is built fully optimised (Cargo.toml, profile.release). A check builds the same
+      # program several times faster, without whole-program optimisation, to try from the run's page.
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.result == 'success' && 'true' || 'false' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.result == 'success' && '1' || '16' }}
       # The Mac programs run on macOS 11 and newer (LSMinimumSystemVersion below), also their C
       # and C++ parts (FLTK, SQLite), which otherwise target the build machine's own macOS.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -460,9 +470,11 @@ jobs:
       # machines, and the Intel part is the same code. A release builds both.
       - name: Choose the targets
         shell: bash
+        env:
+          RELEASE: ${{ needs.version.result == 'success' }}
         run: |
           targets="${{ matrix.target }}"
-          if [ "$RUNNER_OS" = macOS ] && [ "$PROFILE" != release ]; then targets=aarch64-apple-darwin; fi
+          if [ "$RUNNER_OS" = macOS ] && [ "$RELEASE" != true ]; then targets=aarch64-apple-darwin; fi
           echo "TARGETS=$targets" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
@@ -508,7 +520,7 @@ jobs:
       - name: Build the program
         working-directory: server
         shell: bash
-        run: for target in $TARGETS; do cargo build --profile "$PROFILE" --target "$target" ${{ matrix.features }}; done
+        run: for target in $TARGETS; do cargo build --release --target "$target" ${{ matrix.features }}; done
 
       # The file people download: tableman-windows-arm64.exe, tableman-linux-x64(-server), or for
       # macOS a zipped TableMan.app for Apple silicon and Intel (signed ad hoc, as there is no Apple
@@ -520,7 +532,7 @@ jobs:
         run: |
           mkdir dist
           NAME="${{ matrix.name }}"
-          BUILT="server/target/${TARGETS%% *}/$PROFILE"
+          BUILT="server/target/${TARGETS%% *}/release"
           case "$RUNNER_OS" in
             Linux) cp "$BUILT/tableman" "dist/$NAME" ;;
             Windows) cp "$BUILT/tableman.exe" "dist/$NAME.exe" ;;
@@ -529,7 +541,7 @@ jobs:
               rm -rf "$app" .cache/TableMan.iconset
               mkdir -p "$app/Contents/MacOS"
               # Both parts in one program; each Mac runs its own.
-              parts=(); for target in $TARGETS; do parts+=("server/target/$target/$PROFILE/tableman"); done
+              parts=(); for target in $TARGETS; do parts+=("server/target/$target/release/tableman"); done
               lipo -create "${parts[@]}" -output "$app/Contents/MacOS/TableMan"
               lipo -info "$app/Contents/MacOS/TableMan"
               # The app icon, made from server/assets/icon-1024.png in every size macOS uses.
@@ -581,6 +593,10 @@ jobs:
     timeout-minutes: 50
     env:
       CARGO_TERM_COLOR: never
+      # A release is built fully optimised (Cargo.toml, profile.release). A check builds the same
+      # program several times faster, without whole-program optimisation, to try from the run's page.
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.version.result == 'success' && 'true' || 'false' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ needs.version.result == 'success' && '1' || '16' }}
     steps:
       - uses: actions/checkout@v5
 

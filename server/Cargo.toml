@@ -51,10 +51,3 @@ winresource = "0.1"
 lto = true
 codegen-units = 1
 strip = true
-
-# The programs built by checks (", check" pushes), to try from the run's page: the same program,
-# built several times faster, a little larger and slower. Releases use profile.release. (Cargo keeps the name "check" for itself.)
-[profile.quick]
-inherits = "release"
-lto = false
-codegen-units = 16
