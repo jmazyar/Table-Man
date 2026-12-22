@@ -1,12 +1,12 @@
 # Checks and publishes TableMan on GitHub, never on your own computer.
 #
 # Check: push a commit whose message ends with ", check", such as "New control panel, check".
-# Every check also builds the programs for Windows, macOS and Linux, ready to download from the
-# run's page for 7 days.
+# Every check also builds the programs for Windows, macOS and Linux and the Android app, ready to
+# download from the run's page for 7 days.
 #
 # By hand: Actions tab -> "Check and publish" -> "Run workflow":
 #  - What to do: "Check only", or "Publish": once every check has passed, the programs become a
-#    GitHub release (with the changes since the previous release as its notes) and the website
+#    GitHub release and the website
 #    (docs/) and the online demo go live.
 #  - Version, for "Publish": such as v1.0.0. Leave it empty for the next one: the latest release
 #    with its last number raised by one (v0.0.2 -> v0.0.3).
@@ -497,16 +497,94 @@ jobs:
           path: dist/*
           retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
 
+  # The Android app: the same server as the programs (android/native wraps server/), in a
+  # small app that keeps it running and shows its address. One APK for ARM phones and tablets.
+  android:
+    name: Build tableman-android
+    needs: version
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the web app
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Prepare the Rust targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: android/native
+          key: android
+
+      - name: Build the server for Android
+        working-directory: android/native
+        run: |
+          command -v cargo-ndk > /dev/null || cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 -o ../app/src/main/jniLibs build --release
+          ls -lR ../app/src/main/jniLibs
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.11.1"
+
+      # Signed with the release key when the repository has the secrets ANDROID_KEYSTORE (the
+      # keystore file, in base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+      # ANDROID_KEY_PASSWORD. Else with a throwaway key, good for trying the app: each version then
+      # has another key, and Android installs it only after the old app is removed.
+      - name: Build the app
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+          elif [ -n "$VERSION" ]; then
+            echo "::warning title=Android app::Signed with a throwaway key: the next version will not install over this one. Add the ANDROID_KEYSTORE secrets to sign it with your own key."
+          fi
+          gradle -p android assembleRelease --no-daemon
+          mkdir dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/tableman-android.apk
+          ls -l dist
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tableman-android
+          path: dist/*
+          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
+
   release:
-    needs: [version, checks, windows, programs]
+    needs: [version, checks, windows, programs, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      # The whole history, for the list of changes since the previous release.
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
           ref: ${{ needs.checks.outputs.sha }}
 
       # Only the programs: the website's github-pages artifact belongs to the same run.
@@ -526,18 +604,8 @@ jobs:
           # Each artifact folder holds one file, already named for download.
           cp built/*/* files/
           ls -l files
-          # The notes: how to install, then the commit messages since the previous release, without
-          # screenshot updates and without the ", check" ending.
-          previous="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
-          if [ -n "$previous" ] && git rev-parse -q --verify "refs/tags/$previous" > /dev/null; then range="$previous..$SHA"; else range="$SHA"; fi
-          {
-            echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html"
-            echo
-            echo "## Changes${previous:+ since $previous}"
-            echo
-            git log --no-merges --reverse --pretty='%s' "$range" | grep -Ev '^(Update screenshots|check)$' | sed -E 's/, check$//; s/^/- /' || true
-          } > notes.md
-          cat notes.md
+          # The notes: where to get the right file and how to install it.
+          echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html" > notes.md
           gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$SHA" --notes-file notes.md
 
   # The website, published with each release: built after the checks, from the commit with any

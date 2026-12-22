@@ -84,6 +84,7 @@ function Code({value, label}) {
  */
 export default function CheckoutScreen() {
   const settings = useResource('/checkout');
+  const me = useResource('/me');
   const readers = useResource('/terminals');
   const tables = useResource('/tables', {poll: 8000});
   const [network, setNetwork] = useState(null);
@@ -241,6 +242,12 @@ export default function CheckoutScreen() {
   const owing = (tables.data || []).filter(t => t.unpaid_total > 0);
   const currency = settings.data?.currency;
 
+  // A manager turned the checkout screen off under Add-ons.
+  if (me.data && !me.data.addons?.includes('checkout')) return <div className="checkout-screen"><div className="card settings">
+    <h2>The checkout screen is turned off</h2>
+    <p>A manager can turn it on under More → Add-ons.</p>
+    <a className="button-link" href={`${base}?owner=1`}>Back to the dashboard</a>
+  </div></div>;
   return <div className="checkout-screen">
     <div className="checkout-bar">
       <strong>Pay here</strong>

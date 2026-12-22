@@ -1,0 +1,17 @@
+// The TableMan Android app. Built on GitHub (see .github/workflows/checks.yml, job "android"),
+// never on your own computer: the native server comes from native/ through cargo-ndk.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'TableMan'
+include ':app'

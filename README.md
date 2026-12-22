@@ -63,7 +63,7 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
 
 1. Download the program for your computer. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest); the [website](https://jmazyar.github.io/Table-Man/install.html#download) picks the right one for you.
 
-   | Computer | File |
+   | Computer or tablet | File |
    | --- | --- |
    | Windows (Intel or AMD, most PCs) | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
    | Windows on ARM (Snapdragon) | [tableman-windows-arm64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-arm64.exe) |
@@ -73,6 +73,7 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
    | Linux on ARM, such as a Raspberry Pi | [tableman-linux-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64) |
    | Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |
    | Linux ARM server without a screen | [tableman-linux-arm64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64-server) |
+   | Android tablet or phone (Android 8 or newer) | [tableman-android.apk](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-android.apk) |
 
 2. Put it in a folder of its own and start it: nothing is installed, and the data stays in a `tableman-data` folder next to it. Windows and macOS show a one-time warning because the program is not signed; on Linux, mark it as a program first (`chmod +x tableman-linux-x64`, or the arm64 file).
 3. The TableMan window shows that it is running, the address and QR code for tablets and phones, connected devices, and the data folder and daily backups. Click **Open dashboard** and create a restaurant. The dashboard's **More → Links & QR** page shows the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
@@ -109,6 +110,7 @@ Every setting is optional. Set them as environment variables before starting the
 
 - `server/` is the program, written in Rust. It serves the API and the web app, which is built into it.
 - `web/` is the React web app, built with Vite.
+- `android/` is the Android app: the same server from `server/` (through the small bridge in `android/native/`) with a status screen like the computer's TableMan window.
 - `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
 - `.github/workflows/checks.yml` (**Check and publish**) tests everything and builds the programs (downloadable from the run's page) when a commit message ends with ", check". Under Actions → Check and publish → Run workflow, choose **Check only** or **Publish**: once every check has passed, Publish turns the programs into a release and puts the website and online demo live. Leave **Version** empty for the next version (v0.0.2 → v0.0.3), or enter one such as `v1.0.0`. Tick **Update README screenshots** to refresh the screenshots too, with either. Once, set Settings → Pages → Source to "GitHub Actions".
 

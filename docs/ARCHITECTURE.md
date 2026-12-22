@@ -62,6 +62,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-8.sql` | The guest page layout. |
 | `migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
 | `migration-10.sql` | Marks payments that need a refund (`attention`, `refund`, `resolved_at`) and keeps the setup checklist with the restaurant (`owners.setup_done`). |
+| `migration-11.sql` | The `addons` table: add-ons a restaurant turned on or off (see `addons.rs`). |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -75,6 +76,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `bankqr.rs` | Payment codes for the restaurant's own bank account, with no provider: SEPA "GiroCode" (EPC QR) in euros, PayNow (SGQR) in Singapore dollars, UPI in rupees, Pix in reais and PromptPay in baht. Checks the bank details (IBAN check digits and the like) and builds each code. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
+| `addons.rs` | The add-on catalog (guest features, payment services, extras), whether each is on for a restaurant, switching them, and `require` for routes of an add-on that is off. |
 | `setup.rs` | The setup checklist: progress counted from the restaurant's data, and steps marked by hand, kept with the restaurant. |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings, guest bookings with emails, and the bookings calendar (iCalendar) at a private address for calendar apps. |
 | `reports.rs` | Sales and activity report for a date range, the CSV order export with the tax included, and the end-of-day report with the cash count, tips and tax. |

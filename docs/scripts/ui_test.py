@@ -87,6 +87,13 @@ with sync_playwright() as p:
     page.get_by_label("Country").select_option(label="Germany")
     expect(page.get_by_label("Currency")).to_have_value("EUR")
     page.get_by_role("button", name="Save and continue").click()
+    # What you need: the guest add-ons; the waitlist starts off
+    expect(page.get_by_role("heading", name="What you need")).to_be_visible()
+    waitlist = page.get_by_role("switch", name=re.compile("^Waitlist"))
+    expect(waitlist).to_have_attribute("aria-checked", "false")
+    waitlist.click()
+    expect(waitlist).to_have_attribute("aria-checked", "true")
+    page.get_by_role("button", name="Continue").click()
     expect(page.get_by_role("heading", name="Your menu")).to_be_visible()
     page.get_by_label("Your menu").fill("Starters:\nGarlic bread 4,50\nMains:\nMargherita 9.50 - tomato, mozzarella, basil")
     expect(page.locator(".menu-paste-preview")).to_contain_text("2 dishes in 2 categories")
@@ -102,7 +109,6 @@ with sync_playwright() as p:
     # Settings: tables and reservation hours
     page.goto(f"{BASE}/?owner=1#settings"); page.reload()
     page.get_by_label("Number of tables").fill("6")
-    page.get_by_label("Join a waitlist").check()
     page.get_by_role("button", name="Save settings").click()
     expect(page.get_by_text("Settings saved.")).to_be_visible()
     page.get_by_role("button", name="+ Add hours").first.click()
@@ -112,6 +118,20 @@ with sync_playwright() as p:
     expect(page.get_by_text("Reservation settings saved.")).to_be_visible()
     page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)  # the sticky tab bar stays at the top
     page.screenshot(path=f"{OUT}/settings.png", full_page=True)
+
+    # Add-ons: the page lists the groups; turning Google off hides its page under More
+    page.goto(f"{BASE}/?owner=1#addons"); page.reload()
+    expect(page.get_by_role("heading", name="Taking payment")).to_be_visible()
+    expect(page.get_by_role("switch", name=re.compile("^Waitlist"))).to_have_attribute("aria-checked", "true")
+    page.screenshot(path=f"{OUT}/addons.png", full_page=True)
+    google = page.get_by_role("switch", name=re.compile("^Google"))
+    google.click(); expect(google).to_have_attribute("aria-checked", "false")
+    page.goto(f"{BASE}/?owner=1#manage")
+    expect(page.locator(".manage-tile", has_text="Add-ons")).to_be_visible()
+    expect(page.locator(".manage-tile", has_text="Google")).to_have_count(0)
+    page.goto(f"{BASE}/?owner=1#addons")
+    google = page.get_by_role("switch", name=re.compile("^Google"))
+    google.click(); expect(google).to_have_attribute("aria-checked", "true")
 
     # Menu
     page.goto(f"{BASE}/?owner=1#menu"); page.reload()

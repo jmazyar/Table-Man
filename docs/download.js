@@ -13,6 +13,7 @@ export const programs = [
   {file: 'tableman-linux-arm64', os: 'linux', arch: 'arm64', short: 'Linux on ARM', label: 'Linux on ARM with a screen (such as a Raspberry Pi)'},
   {file: 'tableman-linux-x64-server', os: 'linux', arch: 'x64', server: true, short: 'Linux server', label: 'Linux server without a screen'},
   {file: 'tableman-linux-arm64-server', os: 'linux', arch: 'arm64', server: true, short: 'Linux ARM server', label: 'Linux ARM server without a screen'},
+  {file: 'tableman-android.apk', os: 'android', arch: 'arm', short: 'Android', label: 'Android tablet or phone (Android 8 or newer)'},
 ];
 
 export const url = program => LATEST + program.file;
@@ -29,12 +30,13 @@ function appleSilicon() {
   }
 }
 
-/** The program for this computer, or null on a phone or tablet (TableMan runs on a computer). */
+/** The program for this computer or Android device, or null where TableMan does not run (iPhone, iPad). */
 export async function detect() {
   const ua = navigator.userAgent;
   const touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1; // an iPad asking for desktop pages
   let os = null;
-  if (/Android|iPhone|iPad|iPod/.test(ua) || touchMac) os = null;
+  if (/Android/.test(ua)) return programs.find(p => p.os === 'android');
+  if (/iPhone|iPad|iPod/.test(ua) || touchMac) os = null;
   else if (/Windows/.test(ua)) os = 'windows';
   else if (/Macintosh|Mac OS X/.test(ua)) os = 'mac';
   else if (/Linux|X11|CrOS/.test(ua)) os = 'linux';
@@ -64,7 +66,7 @@ async function fill() {
       button.textContent = `Download for ${program.short}`;
       button.title = program.file;
     } else {
-      // A phone or tablet: the list on the install page says which file to get on the computer.
+      // An iPhone or iPad: the list on the install page says which file to get on the computer.
       button.href = button.dataset.download || 'install.html#download';
       button.textContent = 'Download for your computer';
     }

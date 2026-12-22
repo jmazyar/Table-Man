@@ -24,12 +24,14 @@ import WaitlistBoard from './WaitlistBoard';
 import Manage, {SetupChecklist} from './Manage';
 import RefundAlerts from './RefundAlerts';
 import QuickStart from './QuickStart';
+import Addons from './Addons';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
 const SERVICE = [['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['orders', 'Orders', 'staff'], ['reservations', 'Bookings', 'staff'], ['waitlist', 'Waitlist', 'staff']];
 /** Everything else, as tiles under "More". [id, label, minimum role, description] */
 const MANAGE = [
+  ['addons', 'Add-ons', 'manager', 'Turn on what you use: ordering from phones, bookings, waitlist, checkout screen, payment services and more.'],
   ['service', 'Table requests', 'staff', 'Water, help and bill requests from guests at their tables.'],
   ['menu', 'Menu', 'staff', 'Dishes, prices and photos. Mark dishes sold out.'],
   ['tables', 'Links & QR', 'manager', 'Table QR codes, your guest link and connecting tablets.'],
@@ -37,7 +39,7 @@ const MANAGE = [
   ['day', 'End of day', 'manager', 'Today\'s takings by cash, card and app payments, the cash count and a day report to print.'],
   ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
   ['google', 'Google', 'manager', 'Show your menu, bookings and ordering on Google, and collect reviews.'],
-  ['settings', 'Settings', 'manager', 'Restaurant details, what guests can do, opening hours.'],
+  ['settings', 'Settings', 'manager', 'Restaurant details, payment at the table, tax, opening hours and email.'],
   ['checkout', 'Checkout screen', 'manager', 'A touch screen where guests pay by card, WeChat Pay, Alipay, PayNow and more, with a receipt.'],
   ['payments', 'Payments', 'owner', 'Online payment and card readers, with your own Stripe, Mollie, PayPal or SumUp account.'],
   ['staff', 'Team', 'owner', 'Sign-ins for managers and staff.'],
@@ -45,6 +47,8 @@ const MANAGE = [
   ['account', 'Account', 'staff', 'Your password.'],
 ];
 export const can = (me, role) => rank[me.role] <= rank[role];
+/** Pages that belong to an add-on: page id -> add-on id. */
+const ADDON_PAGES = {checkout: 'checkout', google: 'google'};
 
 export default function Dashboard({logout, onTokenChange}) {
   const [me, setMe] = useState(null);
@@ -67,7 +71,8 @@ export default function Dashboard({logout, onTokenChange}) {
 function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   // The waitlist tab shows while the restaurant uses one (Settings).
   const service = SERVICE.filter(([id, , role]) => can(me, role) && (id !== 'waitlist' || me.waitlist_enabled));
-  const manage = MANAGE.filter(([, , role]) => can(me, role));
+  // Pages of add-ons that are off are hidden.
+  const manage = MANAGE.filter(([id, , role]) => can(me, role) && (!ADDON_PAGES[id] || me.addons?.includes(ADDON_PAGES[id])));
   const ids = [...service, ...manage].map(([id]) => id).concat('manage', can(me, 'manager') ? ['start'] : []);
   const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
   const [active, setActive] = useState(fromHash);
@@ -78,7 +83,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     window.addEventListener('hashchange', update);
     update();
     return () => window.removeEventListener('hashchange', update);
-  }, [me.role, me.waitlist_enabled]);
+  }, [me.role, me.waitlist_enabled, me.addons?.join()]);
   const badges = {
     floor: live.requests.length,
     kitchen: live.orders.filter(o => o.status === 'new').length,
@@ -105,6 +110,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     backup: <Backup me={me} reload={reloadMe}/>,
     payments: <Payments/>,
     google: <GoogleSetup me={me}/>,
+    addons: <Addons me={me} reload={reloadMe}/>,
     checkout: <CheckoutSettings me={me}/>,
     account: <Account me={me} logout={logout} onTokenChange={onTokenChange}/>,
   };

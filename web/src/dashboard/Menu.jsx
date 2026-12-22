@@ -85,7 +85,7 @@ export default function Menu({restaurant, canEdit}) {
     <p className="eyebrow">YOUR OFFERING</p><h2>Menu</h2>
     {!canEdit && <p>Mark dishes as sold out or available again. A manager or the owner can change the menu.</p>}
     {(message || menu.error) && <p role="status">{message || menu.error}</p>}
-    {canEdit && languages.data && <MenuLanguages languages={languages.data} categories={categories} onSaved={languages.setData}/>}
+    {canEdit && languages.data && restaurant.addons?.includes('languages') && <MenuLanguages languages={languages.data} categories={categories} onSaved={languages.setData}/>}
     {items.length > 0 && (paper
       ? <PaperMenu restaurant={restaurant} items={items} languages={languages.data} onClose={() => setPaper(false)}/>
       : <p><button type="button" className="secondary" onClick={() => setPaper(true)}>Print the menu</button></p>)}

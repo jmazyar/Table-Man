@@ -59,20 +59,22 @@ const TABLES: &[(&str, &[(&str, T)])] = &[
         ("table_number", OptInt), ("items", Text), ("total", Int), ("currency", Text), ("status", Text), ("fulfillment", Text),
         ("payment_method", OptText), ("payment_status", Text), ("paid_at", OptInt), ("delivery_name", OptText),
         ("delivery_phone", OptText), ("delivery_address", OptText), ("note", OptText), ("public_token", Text), ("source", Text),
-        ("created_at", Int), ("updated_at", Int), ("paid_part", Int), ("tax_rate", Int),
+        ("created_at", Int), ("updated_at", Int), ("paid_part", Int), ("tax_rate", Int), ("external_service", OptText), ("external_id", OptText),
     ]),
     ("service_requests", &[("table_number", Int), ("request_type", Text), ("status", Text), ("created_at", Int), ("completed_at", OptInt)]),
     ("restaurant_tables", &[("table_number", Int), ("status", Text)]),
     ("restaurant_provider_preferences", &[("country_code", Text), ("provider_id", Text)]),
     ("reservations", &[
         ("guest_name", Text), ("contact", Text), ("party_size", Int), ("starts_at", Int), ("status", Text), ("note", OptText),
-        ("table_number", OptInt), ("public_token", Text), ("created_at", Int),
+        ("table_number", OptInt), ("public_token", Text), ("created_at", Int), ("external_service", OptText), ("external_id", OptText),
     ]),
     ("opening_hours", &[("weekday", Int), ("opens", Text), ("closes", Text)]),
     ("waitlist", &[
         ("guest_name", Text), ("party_size", Int), ("contact", OptText), ("status", Text), ("table_number", OptInt), ("public_token", Text),
         ("created_at", Int), ("called_at", OptInt), ("updated_at", Int),
     ]),
+    // Without the services' keys, as payment keys are left out too.
+    ("addons", &[("addon_id", Text), ("enabled", Int), ("settings", OptText), ("updated_at", Int)]),
     ("day_closes", &[
         ("day", Text), ("currency", Text), ("counted_cash", Int), ("expected_cash", Int), ("note", OptText), ("closed_by", Text), ("closed_at", Int),
     ]),
@@ -195,6 +197,14 @@ async fn restore(State(st): State<St>, user: AuthUser, Body(body): Body<Restore>
         .bind(owner)
         .execute(&mut *tx)
         .await?;
+    // The services' keys are not in backups: keep the ones on this computer.
+    let secrets: Vec<(String, String)> = sqlx::query("SELECT addon_id,secret FROM addons WHERE owner_id=$1 AND secret IS NOT NULL")
+        .bind(owner)
+        .fetch_all(&mut *tx)
+        .await?
+        .iter()
+        .map(|row| -> Result<(String, String), ApiError> { Ok((row.text("addon_id")?, row.text("secret")?)) })
+        .collect::<Result<_, _>>()?;
     for (table, _) in TABLES.iter().rev() {
         sqlx::query(&format!("DELETE FROM {table} WHERE owner_id=$1")).bind(owner).execute(&mut *tx).await?;
     }
@@ -251,6 +261,9 @@ async fn restore(State(st): State<St>, user: AuthUser, Body(body): Body<Restore>
             }
         }
         counts.insert(table.to_string(), json!(rows.len()));
+    }
+    for (addon, secret) in secrets {
+        sqlx::query("UPDATE addons SET secret=$1 WHERE owner_id=$2 AND addon_id=$3").bind(secret).bind(owner).bind(addon).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     Ok(Json(json!({"restored": counts})))

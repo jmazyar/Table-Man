@@ -59,6 +59,16 @@ async fn restaurant(State(st): State<St>, P(slug): P<String>) -> ApiResult {
     // Whether guests can be promised confirmation emails.
     object.insert("email_enabled".into(), json!(st.mailer.enabled()));
     object.insert("online_payment".into(), json!(payments::online_available(&mut c, id).await?));
+    // Add-ons that are off leave no trace on the guest page.
+    let addons = crate::addons::enabled(&mut c, id).await?;
+    if !addons.contains(&"languages") {
+        if let Some(languages) = object.get_mut("menu_languages").and_then(Value::as_object_mut) {
+            languages.insert("extra".into(), json!([]));
+        }
+    }
+    if !addons.contains(&"google") {
+        object.insert("google_review_url".into(), Value::Null);
+    }
     Ok(Json(Value::Object(object)))
 }
 

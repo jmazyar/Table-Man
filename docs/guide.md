@@ -21,15 +21,16 @@ The quick start can be opened again from the checklist. Alongside it is a **Read
 
 In more detail, do these once, in order:
 
-1. **More → Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Under **What guests can do on your guest page**, choose whether guests may order from their phone, book a table online and ask for delivery. Turn off what you don't offer; guests then just see your menu, or no booking form. Add your Google review link if you want guests to see a "Review us on Google" button.
-2. **More → Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
-3. **Menu.** Add your dishes with a category (such as Starters, Mains, Drinks), price, description, allergens and an optional photo. Use the arrows to set the order guests see.
-4. **Guest page.** Choose a layout, a colour style, a welcome message and an optional title photo. The layouts change the whole page, not only its colours: **Classic** (dish cards), **Menu card** (like a printed menu, for bistros and fine dining), **Photo grid** (large dish photos, for cafés and bakeries), **Bold** (big capitals and price tags, for street food) and **Minimal** (plain text and thin lines). Each works with any of the 20 colour styles, each with its own background pattern: light ones such as Garden, Mint (checks) or Sky (waves), and dark ones (Charcoal, Espresso, Night, Forest) for evening venues. Click **View guest page** to see it as guests will.
-5. **More → Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
-6. **More → Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
-7. **More → Settings → Email** (the owner who set TableMan up). Choose a free email account, such as Gmail or Brevo, so guests get booking emails and team members can reset their passwords. See [Email](#email).
+1. **More → Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Add your Google review link if you want guests to see a "Review us on Google" button.
+2. **More → Add-ons.** Turn on what you offer (see [Add-ons](#add-ons)): ordering from guests' phones, online bookings, your own delivery, the waitlist, the checkout screen and payment services. Turn off what you don't; guests then just see your menu, or no booking form.
+3. **More → Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
+4. **Menu.** Add your dishes with a category (such as Starters, Mains, Drinks), price, description, allergens and an optional photo. Use the arrows to set the order guests see.
+5. **Guest page.** Choose a layout, a colour style, a welcome message and an optional title photo. The layouts change the whole page, not only its colours: **Classic** (dish cards), **Menu card** (like a printed menu, for bistros and fine dining), **Photo grid** (large dish photos, for cafés and bakeries), **Bold** (big capitals and price tags, for street food) and **Minimal** (plain text and thin lines). Each works with any of the 20 colour styles, each with its own background pattern: light ones such as Garden, Mint (checks) or Sky (waves), and dark ones (Charcoal, Espresso, Night, Forest) for evening venues. Click **View guest page** to see it as guests will.
+6. **More → Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
+7. **More → Team.** Add an account for each person, so everyone signs in with their own email and password. To get TableMan onto their phone or tablet, they scan the QR code at the top of **Links & QR**, sign in, and add it to the home screen.
+8. **More → Settings → Email** (the owner who set TableMan up). Choose a free email account, such as Gmail or Brevo, so guests get booking emails and team members can reset their passwords. See [Email](#email).
 
-If you charge tax, enter the rate and its name under **More → Settings → Tax and tips**, and choose how it is charged:
+If you charge tax, enter the rate and its name under **More → Settings → Tax**, and choose how it is charged:
 
 - **Included in menu prices**, as VAT or GST in most countries: prices stay what guests pay, and receipts and the end-of-day report show how much of the money is tax.
 - **Added on top at checkout**, as sales tax in the United States: the menu shows prices before tax with a note, and the tax is added to each order. Receipts list the dishes at their menu prices, then the subtotal, the tax and the total.
@@ -39,6 +40,18 @@ What TableMan's tax does not do (ask your accountant or use a certified till if 
 - **One rate for everything.** There are no separate rates for food and drinks, or for eating in and taking away.
 - **A new rate applies to new orders.** Orders placed before you change it keep the old rate, so a table can have both on one bill; the receipt then shows the average.
 - **No certified fiscal receipts.** TableMan does not connect to a tax office or a fiscal printer, which some countries require.
+
+### Add-ons
+
+Tables, the kitchen, orders, the menu, your team, reports and backups are always there. Everything else is an add-on under **More → Add-ons**, which managers turn on and off with one tap; the quick start asks about the ones for guests.
+
+| Group | Add-ons |
+| --- | --- |
+| For your guests | Ordering from guests' phones, online bookings, your own delivery, the waitlist |
+| Taking payment | The checkout screen, tips, and payment services: Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack and SumUp card readers |
+| More | Google, and the menu in more languages |
+
+Payment services appear for the country chosen under **Settings**; the others are under **Not offered in your country**. They are on once their account is connected under **More → Payments**, and each service charges its own fees. Turning an add-on off hides it for staff and guests: for example a tablet showing the checkout screen then says it is turned off, and the guest page loses its booking form. Its data and settings are kept, so turning it on again brings everything back.
 
 ### Who can do what
 
@@ -192,13 +205,13 @@ Rupiah and dong are paid in whole units, which payment providers count different
 
 The same code is printed on the bill from the **Tables** screen (**Print bill**), so guests can pay at the table without the checkout screen. TableMan cannot see your bank account, so a member of staff checks that the money arrived (look for the reference) and confirms it with their password, as with cash. SEPA and Swiss transfers can take a day unless the bank sends them as instant transfers; PayNow, UPI, Pix, PromptPay, VietQR, DuitNow and QRIS arrive within seconds.
 
-**Tips:** tick **Offer tips on the checkout screen** under **More → Settings → Tax and tips**. Before choosing how to pay, guests then pick 5, 10 or 15 % or no tip. The tip is added to what they pay, shown on the receipt, and listed on the end-of-day report; it does not count toward the bill.
+**Tips:** turn on **Tips** under **More → Add-ons**. Before choosing how to pay, guests then pick 5, 10 or 15 % or no tip. The tip is added to what they pay, shown on the receipt, and listed on the end-of-day report; it does not count toward the bill.
 
 The screen goes back to the start after two minutes without a touch. To leave it, tap **Staff** and enter your password.
 
 ## Waitlist
 
-For walk-ins when every table is taken. Under **More → Settings**, tick **Join a waitlist when all tables are taken**, then print the **Waitlist code for the door** from **More → Links & QR** and put it by the door.
+For walk-ins when every table is taken. Turn on **Waitlist** under **More → Add-ons**, then print the **Waitlist code for the door** from **More → Links & QR** and put it by the door.
 
 1. Guests scan the code, enter their name and party size, and optionally a phone number or email address.
 2. Their phone shows how many parties are ahead of them. Staff see the list under **Waitlist** (next to Bookings), and can add guests who did not scan the code.

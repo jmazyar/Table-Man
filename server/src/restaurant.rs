@@ -81,6 +81,7 @@ async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
     object.insert("email_enabled".into(), json!(st.mailer.enabled()));
     // The person who set TableMan up: they set its email account and backup folder.
     object.insert("installation_owner".into(), json!(crate::install::is_installer(&mut c, user).await?));
+    object.insert("addons".into(), json!(crate::addons::enabled(&mut c, user.restaurant_id).await?));
     match user.staff_id {
         Some(staff_id) => {
             let staff = sqlx::query("SELECT name,email FROM staff WHERE id=$1").bind(staff_id).fetch_optional(&mut *c).await?.ok_or_else(|| not_found("Not found"))?;

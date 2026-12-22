@@ -4,8 +4,9 @@ import {browserCountry, currencies, currencyFor, restaurantUrl} from '../lib/for
 import {useAction, useResource} from '../lib/hooks';
 import {BankSettings} from './CheckoutSettings';
 import MenuPaste from './MenuPaste';
+import Addons from './Addons';
 
-const STEPS = ['Your restaurant', 'Your menu', 'How guests pay'];
+const STEPS = ['Your restaurant', 'What you need', 'Your menu', 'How guests pay'];
 
 /** Step 1: name, country, currency and tables, the details everything else depends on. */
 function Details({me, reload, next}) {
@@ -40,7 +41,16 @@ function Details({me, reload, next}) {
   </form>;
 }
 
-/** Step 2: the whole menu as text. */
+/** Step 2: what the restaurant offers its guests, as add-ons. Everything can change later. */
+function Needs({me, reload, next}) {
+  return <div className="card settings">
+    <p>Turn on what you want to offer. You can change this at any time under More → Add-ons, where you also find the checkout screen, payment services and more.</p>
+    <Addons me={me} reload={reload} only={['guests']} embedded/>
+    <div className="quick-start-actions"><button type="button" onClick={next}>Continue</button></div>
+  </div>;
+}
+
+/** Step 3: the whole menu as text. */
 function Dishes({me, next}) {
   const menu = useResource('/menu');
   const count = menu.data?.length || 0;
@@ -53,7 +63,7 @@ function Dishes({me, next}) {
   </div>;
 }
 
-/** Step 3: what guests can pay with, and a bank transfer code if the restaurant wants one. */
+/** Step 4: what guests can pay with, and a bank transfer code if the restaurant wants one. */
 function Paying({me, reload, next}) {
   const checkout = useResource('/checkout');
   const action = useAction();
@@ -97,7 +107,7 @@ function Ready({me}) {
   </div>;
 }
 
-/** The quick start: a new restaurant's details, menu and payments, one step after the other. */
+/** The quick start: a new restaurant's details, what it offers, its menu and payments, one step after the other. */
 export default function QuickStart({me, reload}) {
   const [step, setStep] = useState(0);
   const next = () => { setStep(step + 1); window.scrollTo(0, 0); };
@@ -110,8 +120,9 @@ export default function QuickStart({me, reload}) {
       </li>)}
     </ol>
     {step === 0 && <Details me={me} reload={reload} next={next}/>}
-    {step === 1 && <Dishes me={me} next={next}/>}
-    {step === 2 && <Paying me={me} reload={reload} next={next}/>}
-    {step === 3 && <Ready me={me}/>}
+    {step === 1 && <Needs me={me} reload={reload} next={next}/>}
+    {step === 2 && <Dishes me={me} next={next}/>}
+    {step === 3 && <Paying me={me} reload={reload} next={next}/>}
+    {step === 4 && <Ready me={me}/>}
   </section>;
 }

@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+// The app icon: the same picture as the programs for computers (server/assets).
+def iconRes = layout.buildDirectory.dir('icon/res')
+tasks.register('appIcon', Copy) {
+    from(rootProject.file('../server/assets/icon-1024.png'))
+    into(iconRes.map { it.dir('drawable-nodpi') })
+    rename { 'icon.png' }
+}
+tasks.named('preBuild') { dependsOn 'appIcon' }
+
+// Version from the release (such as v2.1.3), else 2.0.0 for checks.
+def appVersion = (System.getenv('VERSION') ?: 'v2.0.0').replaceFirst('^v', '')
+def parts = appVersion.tokenize('.').collect { it as int }
+
+android {
+    namespace 'io.github.jmazyar.tableman'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.jmazyar.tableman'
+        minSdk 26
+        targetSdk 35
+        versionCode parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+        versionName appVersion
+        // 64-bit ARM, and 32-bit ARM for older, low-cost tablets.
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    // Signed with the release key when its secrets are set (see the workflow), else with a
+    // throwaway key: such an app installs, but a later one with another key cannot replace it.
+    signingConfigs {
+        release {
+            def store = System.getenv('ANDROID_KEYSTORE_FILE')
+            if (store) {
+                storeFile file(store)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('ANDROID_KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    sourceSets {
+        main {
+            res.srcDirs += [iconRes.get().asFile]
+            // The native server, built by cargo-ndk into this folder.
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Lint is not a gate for this small app (its rules on target versions change with the date).
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging false }
+    }
+}

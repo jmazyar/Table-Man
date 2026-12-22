@@ -4,12 +4,10 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     path::PathBuf,
     process::Command,
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
-    time::Duration,
 };
 
 use fltk::{
@@ -25,29 +23,15 @@ use fltk::{
 
 use crate::{
     autobackup,
-    db::RowExt,
+    status::{self, Snapshot},
     tunnel::{self, Phase},
-    util::now_ms,
-    Ready, St,
+    Ready,
 };
 
 /// False when started with WINDOW=off or --no-window, for example as a background service.
 pub fn wanted() -> bool {
     let off = std::env::var("WINDOW").is_ok_and(|v| matches!(v.to_ascii_lowercase().as_str(), "off" | "false" | "0"));
     !off && !std::env::args().any(|arg| arg == "--no-window")
-}
-
-/// What the window shows, refreshed by a background task every few seconds.
-#[derive(Default)]
-struct Snapshot {
-    restaurant: String,
-    /// The guest page of the only restaurant, such as "/r/bistro", for the online link.
-    guest_path: String,
-    devices: Vec<(String, String)>,
-    backup_note: String,
-    /// The result of "Back up now", shown for a minute instead of the note.
-    message: String,
-    message_at: i64,
 }
 
 // The web dashboard's colours.
@@ -329,11 +313,7 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     backup.set_callback(move |_| {
         let Some((state, handle)) = r.borrow().as_ref().map(|ready| (ready.state.clone(), ready.handle.clone())) else { return };
         let s = s.clone();
-        let say = |s: &Mutex<Snapshot>, text: String| {
-            let mut snapshot = s.lock().unwrap_or_else(|e| e.into_inner());
-            snapshot.message = text;
-            snapshot.message_at = now_ms();
-        };
+        let say = Snapshot::say;
         say(s.as_ref(), "Backing up…".into());
         handle.spawn(async move {
             let text = match autobackup::backup_now(&state).await {
@@ -405,7 +385,7 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                             if let Some(local_url) = &st.local_url {
                                 set_text(&mut local, &format!("or {local_url} on iPhones, iPads, Macs and Windows"));
                             }
-                            if let Some(pixels) = qr_pixels(&format!("{url}/?owner=1"), QR_SIZE as usize) {
+                            if let Some(pixels) = status::qr_pixels(&format!("{url}/?owner=1"), QR_SIZE as usize) {
                                 if let Ok(image) = RgbImage::new(&pixels, QR_SIZE, QR_SIZE, ColorDepth::Rgb8) {
                                     qr.set_image(Some(image));
                                     qr.redraw();
@@ -414,12 +394,12 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                             no_address.hide();
                         }
                         None => {
-                            set_text(&mut no_address, "This computer has no network address yet, so tablets cannot connect. Connect it to your Wi-Fi network, then restart TableMan.");
+                            set_text(&mut no_address, status::NO_ADDRESS);
                             row.hide();
                         }
                     }
                     connect.layout();
-                    server.handle.spawn(watch(st, snapshot.clone()));
+                    server.handle.spawn(status::watch(st, snapshot.clone()));
                     *ready.borrow_mut() = Some(server);
                 }
                 Ok(Err(text)) => {
@@ -443,14 +423,8 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
         } else {
             let snapshot = snapshot.lock().unwrap_or_else(|e| e.into_inner());
             set_text(&mut restaurant, &snapshot.restaurant);
-            let fresh = now_ms() - snapshot.message_at < 60_000;
-            set_text(&mut note, if fresh { &snapshot.message } else { &snapshot.backup_note });
-            let list = if snapshot.devices.is_empty() {
-                "None yet. A tablet or phone appears here a few seconds after someone signs in on it.".to_string()
-            } else {
-                snapshot.devices.iter().map(|(name, detail)| format!("{name}\n{detail}")).collect::<Vec<_>>().join("\n\n")
-            };
-            set_text(&mut devices, &list);
+            set_text(&mut note, snapshot.backup_text());
+            set_text(&mut devices, &snapshot.devices_text());
 
             let view = tunnel::view();
             let (state, shown) = match view.phase {
@@ -603,110 +577,6 @@ mod tray {
             }
         }
     }
-}
-
-/// Collects what the window shows: restaurant names, connected devices and the latest backup.
-async fn watch(st: St, out: Arc<Mutex<Snapshot>>) {
-    loop {
-        if let Ok(next) = collect(&st).await {
-            let mut current = out.lock().unwrap_or_else(|e| e.into_inner());
-            let (message, message_at) = (std::mem::take(&mut current.message), current.message_at);
-            *current = Snapshot { message, message_at, ..next };
-        }
-        tokio::time::sleep(Duration::from_secs(3)).await;
-    }
-}
-
-async fn collect(st: &St) -> Result<Snapshot, sqlx::Error> {
-    let mut c = st.db.acquire().await?;
-    let mut restaurants = HashMap::new();
-    let mut slugs = Vec::new();
-    for row in sqlx::query("SELECT id,name,slug FROM owners ORDER BY id").fetch_all(&mut *c).await? {
-        if let (Ok(id), Ok(name)) = (row.int("id"), row.text("name")) {
-            restaurants.insert(id, name);
-        }
-        slugs.push(row.text("slug").unwrap_or_default());
-    }
-    let guest_path = if slugs.len() == 1 { format!("/r/{}", slugs[0]) } else { String::new() };
-    let mut staff = HashMap::new();
-    for row in sqlx::query("SELECT id,name FROM staff").fetch_all(&mut *c).await? {
-        if let (Ok(id), Ok(name)) = (row.int("id"), row.text("name")) {
-            staff.insert(id, name);
-        }
-    }
-    let restaurant = match restaurants.len() {
-        0 => "No restaurant yet: open the dashboard to create yours".to_string(),
-        1 => restaurants.values().next().cloned().unwrap_or_default(),
-        n => format!("{n} restaurants"),
-    };
-    let now = now_ms();
-    let devices = st
-        .devices
-        .all()
-        .into_iter()
-        .map(|(restaurant_id, ip, seen)| {
-            let person = match seen.staff_id {
-                Some(id) => staff.get(&id).cloned().unwrap_or_default(),
-                None => "Owner".to_string(),
-            };
-            let minutes = (now - seen.at) / 60_000;
-            let mut detail = vec![person, ip.to_string(), if minutes < 1 { "just now".into() } else { format!("{minutes} min ago") }];
-            if restaurants.len() > 1 {
-                detail.insert(1, restaurants.get(&restaurant_id).cloned().unwrap_or_default());
-            }
-            (device_name(&seen.agent), detail.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
-        })
-        .collect();
-    Ok(Snapshot { restaurant, guest_path, devices, backup_note: autobackup::note(st), ..Snapshot::default() })
-}
-
-/// A short name for a device from its browser's description, such as "iPad · Safari".
-fn device_name(agent: &str) -> String {
-    let has = |part: &str| agent.contains(part);
-    let kind = if has("iPad") {
-        "iPad"
-    } else if has("iPhone") {
-        "iPhone"
-    } else if has("Android") {
-        if has("Mobile") { "Android phone" } else { "Android tablet" }
-    } else if has("Windows") {
-        "Windows computer"
-    } else if has("Macintosh") {
-        "Mac or iPad"
-    } else {
-        "Device"
-    };
-    let browser = if has("Edg/") {
-        "Edge"
-    } else if has("SamsungBrowser") {
-        "Samsung Internet"
-    } else if has("Firefox") || has("FxiOS") {
-        "Firefox"
-    } else if has("Chrome") || has("CriOS") {
-        "Chrome"
-    } else if has("Safari") {
-        "Safari"
-    } else {
-        ""
-    };
-    if browser.is_empty() { kind.to_string() } else { format!("{kind} · {browser}") }
-}
-
-/// The QR code for the dashboard address as RGB pixels, `size` wide and high, with a white border.
-fn qr_pixels(text: &str, size: usize) -> Option<Vec<u8>> {
-    let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
-    let (width, colors) = (code.width(), code.to_colors());
-    let modules = width + 4; // two modules of white border on each side
-    let mut pixels = Vec::with_capacity(size * size * 3);
-    for y in 0..size {
-        for x in 0..size {
-            let (mx, my) = (x * modules / size, y * modules / size);
-            let inside = (2..width + 2).contains(&mx) && (2..width + 2).contains(&my);
-            let dark = inside && colors[(my - 2) * width + (mx - 2)] == qrcode::Color::Dark;
-            pixels.extend_from_slice(if dark { &[0x21, 0x35, 0x2f] } else { &[0xff, 0xff, 0xff] });
-        }
-    }
-    Some(pixels)
 }
 
 /// Opens a web address, folder or file with the computer's own program for it.

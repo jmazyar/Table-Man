@@ -1,0 +1,20 @@
+# The TableMan server as a library for the Android app: the same server as on a computer
+# (../../server), with a small bridge that the app's Java code calls.
+[package]
+name = "tableman-android"
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "tableman_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+tableman = { path = "../../server" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

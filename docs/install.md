@@ -11,19 +11,19 @@ TableMan is a single program. You start it on one computer, and every other devi
 
 ## What you need
 
-- **One computer that stays on during service.** Windows 10 or 11, a Mac (2017 or newer), or a 64-bit Linux PC. It does not need to be powerful: an old office PC or laptop is fine.
+- **One computer that stays on during service.** Windows 10 or 11, a Mac (2017 or newer), or a 64-bit Linux PC. It does not need to be powerful: an old office PC or laptop is fine. An Android tablet (Android 8 or newer) that stays plugged in works too.
 - **A Wi-Fi network** that the computer, your tablets and phones share. Guests who order from their table need to be on it too, usually through your guest Wi-Fi (see [Guest Wi-Fi](#guest-wi-fi) below).
 - **Any tablets or phones** for staff, and optionally a screen in the kitchen. They only need a web browser.
 
 ## 1. Download {#download}
 
-Download the file for the computer that will run TableMan. Opened on that computer, this button picks the right one:
+Download the file for the computer, or Android tablet, that will run TableMan. Opened on that computer, this button picks the right one:
 
 <p class="buttons"><a class="button" href="#download" data-download>Download TableMan</a></p>
 
 Or choose it yourself. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest).
 
-| Computer | File |
+| Computer or tablet | File |
 | --- | --- |
 | Windows (Intel or AMD processor, most PCs) | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
 | Windows on ARM (such as Snapdragon laptops) | [tableman-windows-arm64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-arm64.exe) |
@@ -33,6 +33,7 @@ Or choose it yourself. The links always give the [latest release](https://github
 | Linux on ARM with a screen, such as a Raspberry Pi | [tableman-linux-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64) |
 | Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |
 | Linux ARM server without a screen | [tableman-linux-arm64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64-server) |
+| Android tablet or phone (Android 8 or newer) | [tableman-android.apk](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-android.apk) |
 
 To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon. On Windows, **Settings → System → About** shows "ARM-based processor" for Windows on ARM. A Raspberry Pi needs the 64-bit Raspberry Pi OS; a Pi 4 or 5 is recommended.
 
@@ -57,6 +58,14 @@ If Windows shows nothing at all, check for a notification that **Smart App Contr
 ### Linux
 
 Mark the file as a program once (right-click → Properties → Permissions → "Allow executing", or `chmod +x tableman-linux-x64`, or `tableman-linux-arm64` on ARM), then double-click it. On a server without a screen, run `tableman-linux-x64-server` (or `tableman-linux-arm64-server`) instead and use the dashboard from another computer's browser.
+
+### Android
+
+1. Open the downloaded `tableman-android.apk` on the tablet. Android asks to allow installing apps from your browser or file manager the first time: allow it, then tap **Install**. (Google Play Protect may warn that it does not know the app; choose to install anyway.)
+2. Open **TableMan**. Allow notifications: while TableMan runs, Android shows that in a notification.
+3. Tap **Keep running with the screen off** and allow it. Without this, Android pauses TableMan to save battery and the other tablets lose it.
+
+The app's screen is the same as the TableMan window below, without the tray and the start-with-the-computer option. **Open the dashboard** opens it in the tablet's browser. Keep the tablet charging and on the restaurant's Wi-Fi. **Stop TableMan** stops it for every device. Its data stays in the app (`Android/data/io.github.jmazyar.tableman`), and is removed when you uninstall the app, so save a backup from the dashboard (**More → Backup**) first. **Go online** is not available on Android: Android does not let apps run Cloudflare's tunnel program.
 
 ### The TableMan window
 

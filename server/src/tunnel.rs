@@ -421,7 +421,11 @@ async fn ensure_program(run: u64, data_dir: &Path) -> Result<PathBuf, String> {
     if program.exists() {
         return Ok(program);
     }
-    let asset = asset().ok_or("Cloudflare has no tunnel program for this computer's system.")?;
+    let asset = asset().ok_or(if cfg!(target_os = "android") {
+        "Going online is not available on Android: Android does not let apps run Cloudflare's tunnel program. Run TableMan on a computer to go online."
+    } else {
+        "Cloudflare has no tunnel program for this computer's system."
+    })?;
     report(run, Phase::Working, "Getting the tunnel program from Cloudflare (about 40 MB, only the first time)…", None);
     let client = reqwest::Client::builder()
         .user_agent(concat!("TableMan/", env!("CARGO_PKG_VERSION")))
