@@ -400,13 +400,11 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             features: ""
-          - name: tableman-macos-arm64
+          # Both Mac programs on one Mac, one after the other: GitHub often has few Macs free, so
+          # one machine to wait for rather than two. An Apple silicon Mac builds the Intel one too.
+          - name: tableman-macos
             os: macos-latest
-            target: aarch64-apple-darwin
-            features: --features desktop
-          - name: tableman-macos-x64
-            os: macos-latest
-            target: x86_64-apple-darwin
+            target: aarch64-apple-darwin x86_64-apple-darwin
             features: --features desktop
           # ARM: Raspberry Pi and ARM servers, and Windows laptops with Snapdragon chips. Each is
           # built on GitHub's own ARM machines.
@@ -471,23 +469,31 @@ jobs:
 
       - name: Build the program
         working-directory: server
-        run: cargo build --release --target ${{ matrix.target }} ${{ matrix.features }}
+        shell: bash
+        run: for target in ${{ matrix.target }}; do cargo build --release --target "$target" ${{ matrix.features }}; done
 
       # The file people download: tableman-windows-arm64.exe, tableman-linux-x64(-server), or for
       # macOS a zipped TableMan.app (signed ad hoc, as there is no Apple developer account).
       - name: Package the program
         shell: bash
         env:
-          NAME: ${{ matrix.name }}
-          BUILT: server/target/${{ matrix.target }}/release
+          TARGETS: ${{ matrix.target }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           mkdir dist
+          for target in $TARGETS; do
+          BUILT="server/target/$target/release"
+          case "$target" in
+            aarch64-apple-darwin) NAME=tableman-macos-arm64 ;;
+            x86_64-apple-darwin) NAME=tableman-macos-x64 ;;
+            *) NAME="${{ matrix.name }}" ;;
+          esac
           case "$RUNNER_OS" in
             Linux) cp "$BUILT/tableman" "dist/$NAME" ;;
             Windows) cp "$BUILT/tableman.exe" "dist/$NAME.exe" ;;
             macOS)
               app=.cache/TableMan.app
+              rm -rf "$app" .cache/TableMan.iconset
               mkdir -p "$app/Contents/MacOS"
               cp "$BUILT/tableman" "$app/Contents/MacOS/TableMan"
               # The app icon, made from server/assets/icon-1024.png in every size macOS uses.
@@ -521,6 +527,7 @@ jobs:
               ditto -c -k --keepParent "$app" "dist/$NAME.zip"
               ;;
           esac
+          done
           ls -l dist
 
       - uses: actions/upload-artifact@v6
@@ -614,10 +621,11 @@ jobs:
     # Every check must pass, and no program may fail to build. A program GitHub never started
     # (no free macOS machine, for example) does not hold the release back: the release goes out
     # without it, and "Re-run failed jobs" later builds it and adds it to the same release.
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.checks.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' && (needs.programs.result == 'success' || needs.programs.result == 'cancelled') }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.checks.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -637,14 +645,17 @@ jobs:
           SHA: ${{ needs.checks.outputs.sha }}
         run: |
           mkdir files
-          # Each artifact folder holds one file, already named for download.
+          # Each artifact folder holds its files (one, or both Mac programs), already named for download.
           cp built/*/* files/
           ls -l files
           # The notes: where to get the right file and how to install it.
           echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html" > notes.md
-          # A program GitHub did not build this time is named in the notes and on the run's page.
+          # A program that failed to build stops the release; one GitHub never started (no free
+          # machine) does not, and is named in the notes and on the run's page.
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("Build ")) | select(.conclusion == "failure") | .name] | join(", ")')
+          if [ -n "$failed" ]; then echo "::error title=Not released::$failed failed. Fix it, then publish again."; exit 1; fi
           missing=""
-          for name in tableman-linux-x64 tableman-linux-x64-server tableman-linux-arm64 tableman-linux-arm64-server tableman-macos-arm64 tableman-macos-x64 tableman-windows-x64 tableman-windows-arm64 tableman-android; do
+          for name in tableman-linux-x64 tableman-linux-x64-server tableman-linux-arm64 tableman-linux-arm64-server tableman-macos tableman-windows-x64 tableman-windows-arm64 tableman-android; do
             [ -d "built/$name" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
