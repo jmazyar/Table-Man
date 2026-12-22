@@ -61,8 +61,20 @@ TableMan is one program. It serves the dashboard and the guest pages, and keeps 
 
 The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers each step in detail, including connecting tablets, printing QR codes, email, backups and updates.
 
-1. Download the program for your computer from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) (Windows, macOS or Linux).
-2. Put it in a folder of its own and start it: nothing is installed, and the data stays in a `tableman-data` folder next to it. Windows and macOS show a one-time warning because the program is not signed; on Linux, mark it as a program first (`chmod +x tableman-linux-x64`).
+1. Download the program for your computer. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest); the [website](https://jmazyar.github.io/Table-Man/install.html#download) picks the right one for you.
+
+   | Computer | File |
+   | --- | --- |
+   | Windows (Intel or AMD, most PCs) | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
+   | Windows on ARM (Snapdragon) | [tableman-windows-arm64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-arm64.exe) |
+   | Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64.zip) |
+   | Mac with Intel | [tableman-macos-x64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64.zip) |
+   | Linux PC | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
+   | Linux on ARM, such as a Raspberry Pi | [tableman-linux-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64) |
+   | Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |
+   | Linux ARM server without a screen | [tableman-linux-arm64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64-server) |
+
+2. Put it in a folder of its own and start it: nothing is installed, and the data stays in a `tableman-data` folder next to it. Windows and macOS show a one-time warning because the program is not signed; on Linux, mark it as a program first (`chmod +x tableman-linux-x64`, or the arm64 file).
 3. The TableMan window shows that it is running, the address and QR code for tablets and phones, connected devices, and the data folder and daily backups. Click **Open dashboard** and create a restaurant. The dashboard's **More → Links & QR** page shows the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 
 Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. TableMan never puts its data anywhere else on its own: if the program sits somewhere it cannot write, such as Program Files, it says so when it starts and asks you to choose a folder (or to move the program).
@@ -140,6 +152,12 @@ Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Pay
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/checkout-paid.png" alt="Checkout screen after paying, with the receipt"><br><sub>Paid, with the receipt to print or scan</sub></td>
     <td width="50%" valign="top"><img src="docs/screenshots/waitlist.png" alt="Waitlist with a party told their table is ready"><br><sub>Waitlist for walk-ins</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="60%" valign="top"><img src="docs/screenshots/quick-start.png" alt="Quick start: a menu typed as text, with a preview of the dishes it adds"><br><sub>Quick start: a new restaurant's details, its whole menu typed or pasted as text, and how guests pay</sub></td>
   </tr>
 </table>
 
