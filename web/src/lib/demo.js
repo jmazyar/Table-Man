@@ -149,6 +149,7 @@ function profile() {
   return {name, currency, google_review_url, country_code, hero_color, hero_message, hero_style, timezone, tables_count,
     delivery_enabled, accept_cash, accept_card, ordering_enabled, reservations_enabled, waitlist_enabled: Boolean(r().waitlist_enabled),
     guest_layout: r().guest_layout || 'classic',
+    brand_color: r().brand_color || null, brand_mode: r().brand_mode || null, logo_url: photos.logo || null,
     menu_languages: languagesView(), hero_image_url: photos.hero || null, reservation_duration: r().duration, email_enabled: false,
     tax_rate: r().tax_rate || 0, tax_label: r().tax_label || null, tips_enabled: Boolean(r().tips_enabled), tax_added: Boolean(r().tax_added),
     // Email and backup folders belong to TableMan on the owner's own computer.
@@ -638,10 +639,20 @@ const routes = [
       if (!['classic', 'menu', 'gallery', 'bold', 'minimal'].includes(body.guest_layout)) throw invalid();
       r().guest_layout = body.guest_layout;
     }
+    if (body.brand_color !== undefined) {
+      if (body.brand_color && !/^#[0-9a-f]{6}$/i.test(body.brand_color)) throw invalid();
+      r().brand_color = body.brand_color ? body.brand_color.toLowerCase() : null;
+    }
+    if (body.brand_mode !== undefined) {
+      if (!['light', 'dark', 'auto'].includes(body.brand_mode)) throw invalid();
+      r().brand_mode = body.brand_mode;
+    }
     return OK;
   }],
   ['PUT', /^\/design\/image$/, (m, body) => { photos.hero = photoUrl(body); return OK; }],
   ['DELETE', /^\/design\/image$/, () => { delete photos.hero; return OK; }],
+  ['PUT', /^\/design\/logo$/, (m, body) => { photos.logo = photoUrl(body); return OK; }],
+  ['DELETE', /^\/design\/logo$/, () => { delete photos.logo; return OK; }],
   ['GET', /^\/network$/, () => ({address: location.origin, local_address: null, loopback_only: false, devices: [
     {address: '192.168.1.42', agent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
       user: 'Sam', seen_at: new Date(Date.now() - 180000).toISOString(), this_device: false},
@@ -734,7 +745,8 @@ const routes = [
       });
     const sum = items.reduce((total, item) => total + item.price, 0);
     const tip = p.tip || 0, rate = r().tax_rate || 0;
-    return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null},
+    return {number: p.id, status: p.status, restaurant: {name: r().name, address: r().address || null, phone: r().phone || null, review_url: r().google_review_url || null,
+      hero_style: r().hero_style, brand_color: r().brand_color || null, brand_mode: r().brand_mode || null, logo_url: photos.logo || null},
       table_number: p.table_number, order_id: p.order_id, lines: lines(items),
       split: p.split?.people || (!p.split && sum !== p.amount - tip) ? 'equal' : p.split?.items || p.split?.shares ? 'items' : null, bill_total: orders.reduce((total, o) => total + o.total, 0),
       amount: p.amount, tip, tax: rate ? taxOf(items, p, tip, rate) : null, currency: p.currency, method: CHECKOUT_METHODS.find(([id]) => id === p.method)?.[1] || 'Card',

@@ -25,12 +25,14 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout,tax_added";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout,tax_added,brand_color,brand_mode,logo_hash";
 
 const STYLES: [&str; 20] = [
     "garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose", "mint", "sky", "peach", "lavender",
     "charcoal", "espresso", "night", "forest",
 ];
+/// Pages from the restaurant's own colour: light, dark, or following the guest's phone.
+const MODES: [&str; 3] = ["light", "dark", "auto"];
 /// Guest page layouts, each with any colour style: cards, a printed menu card, a photo grid, bold street food and minimal.
 const LAYOUTS: [&str; 5] = ["classic", "menu", "gallery", "bold", "minimal"];
 
@@ -39,8 +41,9 @@ const LAYOUTS: [&str; 5] = ["classic", "menu", "gallery", "bold", "minimal"];
 pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
     let slug = row.text("slug")?;
     let hero = row.text_opt("hero_image_hash")?.map(|hash| format!("/api/public/{slug}/hero?v={hash}"));
+    let logo = row.text_opt("logo_hash")?.map(|hash| format!("/api/public/{slug}/logo?v={hash}"));
     let mut object = Map::new();
-    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "guest_layout", "timezone", "address", "phone", "cuisine", "google_verification"] {
+    for column in ["name", "currency", "google_review_url", "country_code", "hero_color", "hero_message", "hero_style", "guest_layout", "timezone", "address", "phone", "cuisine", "google_verification", "brand_color", "brand_mode"] {
         object.insert(column.into(), json!(row.text_opt(column)?));
     }
     object.insert("tables_count".into(), json!(row.int("tables_count")?));
@@ -48,6 +51,7 @@ pub fn profile(row: &AnyRow) -> Result<Map<String, Value>, ApiError> {
         object.insert(column.into(), json!(row.flag(column)?));
     }
     object.insert("hero_image_url".into(), json!(hero));
+    object.insert("logo_url".into(), json!(logo));
     object.insert("reservation_duration".into(), json!(row.int("reservation_duration_minutes")?));
     object.insert("menu_languages".into(), crate::menu::languages_json(row.text_opt("menu_languages")?));
     // Tax included in menu prices, in hundredths of a percent.
@@ -61,6 +65,7 @@ pub fn routes() -> Router<St> {
         .route("/me", get(me).put(save_settings).delete(delete_account))
         .route("/design", put(design))
         .route("/design/image", put(upload_hero).delete(delete_hero))
+        .route("/design/logo", put(upload_logo).delete(delete_logo))
         .route("/countries", get(countries))
         .route("/network", get(network))
 }
@@ -304,14 +309,22 @@ struct Design {
     hero_message: Option<String>,
     hero_style: Option<String>,
     guest_layout: Option<String>,
+    /// The restaurant's own main colour; empty for the colour style's. Left out: unchanged.
+    brand_color: Option<String>,
+    brand_mode: Option<String>,
+}
+
+fn is_hex_color(color: &str) -> bool {
+    color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 async fn design(State(st): State<St>, user: AuthUser, Body(d): Body<Design>) -> ApiResult {
     let owner = user.require(Role::Manager)?;
     let color = required(&d.hero_color, 7)?;
-    let hex_color = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
     let message = required(&d.hero_message, 200)?;
-    if !hex_color
+    if !is_hex_color(color)
+        || d.brand_color.as_deref().is_some_and(|brand| !brand.is_empty() && !is_hex_color(brand))
+        || d.brand_mode.as_deref().is_some_and(|mode| !MODES.contains(&mode))
         || d.hero_style.as_deref().is_some_and(|style| !STYLES.contains(&style))
         || d.guest_layout.as_deref().is_some_and(|layout| !LAYOUTS.contains(&layout))
     {
@@ -324,6 +337,12 @@ async fn design(State(st): State<St>, user: AuthUser, Body(d): Body<Design>) -> 
     }
     if let Some(layout) = &d.guest_layout {
         sql.push(", guest_layout=").arg(layout.as_str());
+    }
+    if let Some(brand) = &d.brand_color {
+        sql.push(", brand_color=").arg((!brand.is_empty()).then(|| brand.to_ascii_lowercase()));
+    }
+    if let Some(mode) = &d.brand_mode {
+        sql.push(", brand_mode=").arg(mode.as_str());
     }
     sql.push(" WHERE id=").arg(owner);
     let mut c = st.db.acquire().await?;
@@ -349,6 +368,29 @@ async fn delete_hero(State(st): State<St>, user: AuthUser) -> ApiResult {
     let owner = user.require(Role::Manager)?;
     let mut c = st.db.acquire().await?;
     sqlx::query("UPDATE owners SET hero_image=NULL, hero_image_type=NULL, hero_image_hash=NULL WHERE id=$1").bind(owner).execute(&mut *c).await?;
+    ok()
+}
+
+/// The logo: on the guest pages, receipts, checkout screen and printed codes, and the home
+/// screen icons (web.rs, logo_icon).
+async fn upload_logo(State(st): State<St>, user: AuthUser, request: Request) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let photo = uploaded_photo(request, &st).await?;
+    let mut c = st.db.acquire().await?;
+    sqlx::query("UPDATE owners SET logo=$1, logo_type=$2, logo_hash=$3 WHERE id=$4")
+        .bind(photo.bytes)
+        .bind(photo.content_type)
+        .bind(photo.hash)
+        .bind(owner)
+        .execute(&mut *c)
+        .await?;
+    ok()
+}
+
+async fn delete_logo(State(st): State<St>, user: AuthUser) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let mut c = st.db.acquire().await?;
+    sqlx::query("UPDATE owners SET logo=NULL, logo_type=NULL, logo_hash=NULL WHERE id=$1").bind(owner).execute(&mut *c).await?;
     ok()
 }
 

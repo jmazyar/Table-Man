@@ -392,6 +392,12 @@ with sync_playwright() as p:
     page.locator(".preset-option", has_text="Dark blue and starry").click()
     page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(400)
     page.screenshot(path=f"{OUT}/design.png", full_page=True)
+    # The brand kit: a starting point fills in the restaurant's own colour, which the guest page then uses
+    page.get_by_role("button", name="Pizzeria", exact=True).click()
+    page.get_by_role("button", name="Save brand kit").click()
+    expect(page.get_by_text("Brand kit saved")).to_be_visible()
+    page.goto(f"{BASE}/r/{slug}")
+    expect(page.locator(".guest.theme-custom")).to_be_visible()
 
     page.goto(f"{BASE}/"); page.wait_for_timeout(500); page.screenshot(path=f"{OUT}/landing.png")
     print("staff tabs:", [re.sub(r"\d+$", "", t).strip() for t in tabs])

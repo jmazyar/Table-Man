@@ -696,7 +696,7 @@ async fn unlock(State(st): State<St>, user: AuthUser, Body(body): Body<Password>
 /// A payment's receipt: the restaurant, what was paid for and how.
 async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, ApiError> {
     let owner = payment.int("owner_id")?;
-    let restaurant = sqlx::query("SELECT name,address,phone,timezone,google_review_url,tax_label,tax_added FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
+    let restaurant = sqlx::query("SELECT name,slug,address,phone,timezone,google_review_url,tax_label,tax_added,hero_style,brand_color,brand_mode,logo_hash FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
     let ids: Vec<i64> = serde_json::from_str(&payment.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
     let split: Option<Split> = payment.text_opt("split")?.and_then(|text| serde_json::from_str(&text).ok());
     let mut items: Vec<Value> = Vec::new();
@@ -763,6 +763,9 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
         "restaurant": {
             "name": restaurant.text("name")?, "address": restaurant.text_opt("address")?, "phone": restaurant.text_opt("phone")?,
             "review_url": restaurant.text_opt("google_review_url")?,
+            // The brand kit, for the receipt page's colours and logo.
+            "hero_style": restaurant.text("hero_style")?, "brand_color": restaurant.text_opt("brand_color")?, "brand_mode": restaurant.text_opt("brand_mode")?,
+            "logo_url": restaurant.text_opt("logo_hash")?.map(|hash| format!("/api/public/{}/logo?v={hash}", restaurant.text("slug").unwrap_or_default())),
         },
         "table_number": payment.int_opt("table_number")?,
         "order_id": payment.int_opt("order_id")?,

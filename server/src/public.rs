@@ -30,6 +30,8 @@ pub fn routes() -> Router<St> {
     Router::new()
         .route("/public/{slug}", get(restaurant))
         .route("/public/{slug}/hero", get(hero))
+        .route("/public/{slug}/logo", get(logo))
+        .route("/public/{slug}/icon/{size}", get(logo_icon))
         .route("/public/{slug}/menu/{item}/photo", get(menu_photo))
         .route("/public/{slug}/orders", post(order))
         .route("/public/{slug}/orders/{token}", get(order_status))
@@ -89,6 +91,32 @@ async fn hero(State(st): State<St>, P(slug): P<String>) -> ApiResult<Response> {
         .await?
         .ok_or_else(|| not_found("Not found"))?;
     Ok(image(row.bytes("hero_image")?, row.text("hero_image_type")?))
+}
+
+async fn logo(State(st): State<St>, P(slug): P<String>) -> ApiResult<Response> {
+    let mut c = st.db.acquire().await?;
+    let row = sqlx::query("SELECT logo,logo_type FROM owners WHERE slug=$1 AND logo IS NOT NULL")
+        .bind(slug)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(|| not_found("Not found"))?;
+    Ok(image(row.bytes("logo")?, row.text("logo_type")?))
+}
+
+/// A home screen icon made from the logo, in the sizes web.rs lists.
+async fn logo_icon(State(st): State<St>, P((slug, size)): P<(String, u32)>) -> ApiResult<Response> {
+    if !crate::web::ICON_SIZES.contains(&size) {
+        return Err(not_found("Not found"));
+    }
+    let mut c = st.db.acquire().await?;
+    let row = sqlx::query("SELECT logo FROM owners WHERE slug=$1 AND logo IS NOT NULL")
+        .bind(slug)
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(|| not_found("Not found"))?;
+    let bytes = row.bytes("logo")?;
+    let png = tokio::task::spawn_blocking(move || crate::web::logo_icon(&bytes, size)).await.map_err(internal)?.ok_or_else(|| not_found("Not found"))?;
+    Ok(image(png, "image/png".into()))
 }
 
 async fn menu_photo(State(st): State<St>, P((slug, item)): P<(String, i64)>) -> ApiResult<Response> {

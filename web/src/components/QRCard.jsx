@@ -2,7 +2,10 @@ import React, {useEffect, useRef} from 'react';
 import QRCode from 'qrcode';
 import {restaurantUrl} from '../lib/format';
 
-/** Opens a print window with one or more labelled QR images. */
+// The brand kit's logo and colour on printed cards, set by the dashboard (Dashboard.jsx).
+let printBrand = {};
+export const setPrintBrand = brand => { printBrand = brand || {}; };
+
 /** Prints the codes from this page (no pop-up window, so it also works inside the TableMan app). */
 export function printCodes(title, codes) {
   document.getElementById('print-area')?.remove();
@@ -11,7 +14,8 @@ export function printCodes(title, codes) {
   const heading = document.createElement('h1');
   heading.textContent = title;
   area.append(heading);
-  let pending = codes.length;
+  const {logo, color} = printBrand;
+  let pending = codes.length * (logo ? 2 : 1);
   const ready = () => {
     const cleanup = () => { area.remove(); document.title = previousTitle; window.removeEventListener('afterprint', cleanup); };
     window.addEventListener('afterprint', cleanup);
@@ -23,6 +27,15 @@ export function printCodes(title, codes) {
     const figure = document.createElement('figure');
     const caption = document.createElement('figcaption');
     caption.textContent = code.label;
+    if (color) { figure.style.border = `3px solid ${color}`; caption.style.color = color; }
+    if (logo) {
+      const mark = document.createElement('img');
+      mark.className = 'print-logo';
+      mark.alt = '';
+      mark.onload = mark.onerror = () => { pending -= 1; if (pending === 0) ready(); };
+      mark.src = logo;
+      figure.append(mark);
+    }
     const img = document.createElement('img');
     img.alt = code.label;
     img.onload = img.onerror = () => { pending -= 1; if (pending === 0) ready(); };

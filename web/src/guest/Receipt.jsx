@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {api} from '../lib/api';
 import {money, percent} from '../lib/format';
 import {usePolling} from '../lib/hooks';
+import {useStaffBrand} from '../lib/brand';
 
 /** Prints only the receipt on the page, on narrow receipt paper or a normal page. */
 export function printReceipt() {
@@ -22,6 +23,7 @@ export function ReceiptView({receipt}) {
   const taxName = receipt.tax ? `${receipt.tax.label} ${percent(receipt.tax.rate)}` : '';
   return <article className="receipt" aria-label="Receipt">
     <div className="receipt-head">
+      {restaurant.logo_url && <img className="brand-logo" src={restaurant.logo_url} alt=""/>}
       <h2>{restaurant.name}</h2>
       {restaurant.address && <p>{restaurant.address}</p>}
       {restaurant.phone && <p>{restaurant.phone}</p>}
@@ -55,6 +57,7 @@ export default function ReceiptPage({token}) {
   const [receipt, setReceipt] = useState(null);
   const [error, setError] = useState('');
   const pending = !receipt || receipt.status === 'pending';
+  useStaffBrand(receipt?.restaurant, true);
   usePolling(async () => {
     if (!pending) return;
     try { setReceipt(await api(`/receipts/${encodeURIComponent(token)}`)); setError(''); }

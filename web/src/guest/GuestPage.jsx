@@ -2,7 +2,7 @@ import React, {Suspense, lazy, useEffect, useMemo, useRef, useState} from 'react
 import {api, send} from '../lib/api';
 import {countItems, direction, money, preferredLanguage, translator} from '../lib/format';
 import {useStoredList} from '../lib/hooks';
-import {presetFor} from '../lib/presets';
+import {useGuestBrand} from '../lib/brand';
 import Booking from './Booking';
 import MyOrders, {returnUrl} from './MyOrders';
 import Waitlist from './Waitlist';
@@ -47,22 +47,24 @@ export default function GuestPage({slug, initialTable, reservationToken, waitTok
     else if (table !== null && location.hash === '#guest-menu') document.getElementById('guest-menu')?.scrollIntoView();
   }, [restaurant]);
 
+  const brand = useGuestBrand(restaurant);
+
   if (!restaurant) return <div className="error-page"><h1>{error ? 'Unable to open menu' : 'Loading menu…'}</h1><p>{error}</p></div>;
-  const style = restaurant.hero_style || 'garden';
   const layout = restaurant.guest_layout || 'classic';
   // The minimal layout has a plain title, with the title photo beside it rather than behind it.
   const plain = layout === 'minimal';
   const languages = restaurant.menu_languages;
   const choose = code => { localStorage.setItem(LANGUAGE_KEY, code); setLang(code); };
   const tabs = restaurant.reservations_enabled || restaurant.waitlist_enabled;
-  return <div className={`guest theme-${style} layout-${layout}${presetFor(style).dark ? ' guest-dark' : ''}`}>
-    <div className={`guest-hero hero-style-${style}`} style={plain ? undefined : {
-      backgroundColor: presetFor(style).color,
+  return <div className={`guest theme-${brand.theme} layout-${layout}${brand.dark ? ' guest-dark' : ''}`}>
+    <div className={`guest-hero hero-style-${brand.pattern}`} style={plain ? undefined : {
+      backgroundColor: brand.hero,
       backgroundImage: restaurant.hero_image_url ? `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")` : undefined,
       // A photo replaces the style's pattern, so the pattern's tile size must not apply to it.
       ...(restaurant.hero_image_url ? {backgroundSize: 'cover', backgroundPosition: 'center'} : {}),
     }}>
-      <div><p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p>
+      <div>{restaurant.logo_url && <img className="guest-logo" src={restaurant.logo_url} alt=""/>}
+        <p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p>
         {(restaurant.address || restaurant.phone) && <p className="guest-contact">
           {restaurant.address}{restaurant.address && restaurant.phone ? ' · ' : ''}{restaurant.phone && <a href={`tel:${restaurant.phone.replace(/[^+\d]/g, '')}`}>{restaurant.phone}</a>}
           {restaurant.address && <> · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${restaurant.name}, ${restaurant.address}`)}`} target="_blank" rel="noreferrer">Directions</a></>}

@@ -52,6 +52,7 @@ More in [Screenshots](#screenshots) below.
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.
 - Tax included in prices (VAT, GST) or added on top (sales tax), on orders, receipts, the CSV export and the day report.
 - End of day: takings by cash, card, bank transfer and app payments, tips, the cash in the drawer counted against what is expected, and a day report to print on paper or the receipt printer.
+- A brand kit, set once: logo, main colour (light, dark or following the guest's phone) and look, used by the guest pages, receipts, checkout screen, printed QR codes, staff screens' buttons and the home screen icons, with a live preview, starting points for kinds of restaurant and a file to reuse it elsewhere.
 - Guest page designs: five layouts (classic cards, printed menu card, photo grid, bold street food, minimal), each with 20 colour styles (four of them dark) with their own background patterns, and a title photo, shareable links and printable table QR codes.
 - Team accounts with owner, manager and staff roles, password change and email password reset. Email through a free Gmail, Brevo, Zoho or iCloud account, set up in the app with a test email.
 - Backup and restore of the whole restaurant as one file, daily copies that can also go to a Google Drive, OneDrive or Dropbox folder, and a list of connected tablets and phones to check that each device reaches TableMan.

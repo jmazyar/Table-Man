@@ -67,7 +67,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
-| `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the list of countries (`countries.rs`). |
+| `restaurant.rs` | Restaurant profile and settings, guest page design and brand kit (own colour, light or dark, logo; `web/src/lib/brand.js` makes the shades and applies them), account deletion and the list of countries (`countries.rs`). |
 | `menu.rs` | Menu items, photos, availability, display order, and the menu's languages with each dish's translations. |
 | `orders.rs` | Placing orders for guests and staff (including staff typing in an order from a delivery app's tablet, paid in the app), the staff order queue, status and payment, and kitchen tickets printed on the kitchen printer when an order is accepted. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |

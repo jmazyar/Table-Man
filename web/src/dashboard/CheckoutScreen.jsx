@@ -5,6 +5,7 @@ import {api, send} from '../lib/api';
 import {base, isLocalAddress, money, setShareOrigin, shareBase} from '../lib/format';
 import {usePolling, useResource} from '../lib/hooks';
 import {printReceipt, ReceiptView} from '../guest/Receipt';
+import {useStaffBrand} from '../lib/brand';
 
 const READER = 'tableman_reader';
 /** Back to the start after this long without a touch, unless a payment is running. */
@@ -106,6 +107,7 @@ export default function CheckoutScreen() {
   const [left, setLeft] = useState(0);
   const [tip, setTip] = useState(0);
   const lastTouch = useRef(Date.now());
+  useStaffBrand(me.data, true);
 
   useEffect(() => {
     api('/network').then(net => {
@@ -250,7 +252,7 @@ export default function CheckoutScreen() {
   </div></div>;
   return <div className="checkout-screen">
     <div className="checkout-bar">
-      <strong>Pay here</strong>
+      <strong className="checkout-title">{me.data?.logo_url && <img className="brand-logo small" src={me.data.logo_url} alt={me.data.name}/>}Pay here</strong>
       <div>
         {!document.fullscreenElement && document.documentElement.requestFullscreen &&
           <button type="button" className="secondary" onClick={() => document.documentElement.requestFullscreen().catch(() => {})}>Full screen</button>}

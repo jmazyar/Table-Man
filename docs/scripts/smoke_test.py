@@ -94,6 +94,31 @@ def main():
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "guest_layout": "magazine"}, token=token, expect=400)
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "night", "guest_layout": "gallery"}, token=token)
     check(call("GET", f"/public/{me['slug']}")["guest_layout"] == "gallery", "the guest page layout is public")
+    # The brand kit: the restaurant's own colour, light or dark, and a logo that also makes the icons
+    design = {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "night", "guest_layout": "gallery"}
+    call("PUT", "/design", {**design, "brand_color": "red"}, token=token, expect=400)
+    call("PUT", "/design", {**design, "brand_color": "#B3402A", "brand_mode": "sepia"}, token=token, expect=400)
+    call("PUT", "/design", {**design, "brand_color": "#B3402A", "brand_mode": "auto"}, token=token)
+    brand = call("GET", f"/public/{slug}")
+    check(brand["brand_color"] == "#b3402a" and brand["brand_mode"] == "auto" and brand["logo_url"] is None, "the own colour and mode are public")
+    call("PUT", "/design", design, token=token)
+    check(call("GET", "/me", token=token)["brand_color"] == "#b3402a", "a design without brand fields keeps them")
+    body, hdrs = multipart({"photo": ("logo.png", "image/png", png())})
+    call("PUT", "/design/logo", token=token, data=body, headers=hdrs)
+    logo_url = call("GET", f"/public/{slug}")["logo_url"]
+    check(logo_url and logo_url.startswith(f"/api/public/{slug}/logo?v="), "logo url")
+    check(urllib.request.urlopen(BASE + logo_url).read()[:4] == b"\x89PNG", "logo served")
+    icon = urllib.request.urlopen(f"{BASE}/api/public/{slug}/icon/192").read()
+    check(icon[:4] == b"\x89PNG" and int.from_bytes(icon[16:20], "big") == 192, "a 192 pixel icon made from the logo")
+    call("GET", f"/public/{slug}/icon/100", expect=404)
+    installed = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=/r/{slug}").read())
+    check(all(f"/api/public/{slug}/icon/" in i["src"] for i in installed["icons"]), "the guest page installs with the logo as its icon")
+    check(f"/api/public/{slug}/icon/180" in urllib.request.urlopen(f"{BASE}/r/{slug}").read().decode(), "the guest page's tab and home screen icon is the logo")
+    call("DELETE", "/design/logo", token=token)
+    call("PUT", "/design", {**design, "brand_color": ""}, token=token)
+    brand = call("GET", "/me", token=token)
+    check(brand["logo_url"] is None and brand["brand_color"] is None, "logo and own colour removed")
+    call("GET", f"/public/{slug}/logo", expect=404)
 
     # Menu
     soup = call("POST", "/menu", {"name": "Soup", "price": 550, "category": "Starters"}, token=token)["id"]

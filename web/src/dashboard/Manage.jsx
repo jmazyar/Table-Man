@@ -44,8 +44,8 @@ export function SetupChecklist({me, compact = false}) {
   ];
   const optional = [
     me.reservations_enabled && {id: 'hours', label: 'Set your opening hours', hint: 'Guests then book from free times only.', href: '#settings', done: data.hours > 0},
-    {id: 'design', label: 'Choose a design for your guest page', hint: 'A layout (menu card, photo grid, bold, minimal…) and colours.', href: '#design',
-      done: Boolean(marked.design) || (me.guest_layout || 'classic') !== 'classic' || (me.hero_style || 'garden') !== 'garden'},
+    {id: 'design', label: 'Set up your brand kit', hint: 'Your logo, colour and look, once, for every guest page, receipt and printed code.', href: '#design',
+      done: Boolean(marked.design) || Boolean(me.logo_url || me.brand_color) || (me.guest_layout || 'classic') !== 'classic' || (me.hero_style || 'garden') !== 'garden'},
     {id: 'devices', label: 'Open TableMan on a tablet or phone', hint: 'Scan the code at the top of Links & QR with the device.', href: '#tables',
       done: Boolean(marked.devices) || !isLocalAddress()},
     me.role === 'owner' && {id: 'team', label: 'Add your team', hint: 'Each person gets their own sign-in.', href: '#staff', done: Boolean(marked.team) || data.team > 0},

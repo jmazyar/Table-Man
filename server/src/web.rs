@@ -45,6 +45,12 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
         // Added to a home screen, the app opens the page it was added from.
         let start: String = url::form_urlencoded::byte_serialize(app_start(path, uri.query(), None).as_bytes()).collect();
         let mut page = String::from_utf8_lossy(&file.data).replacen(r#"href="/manifest.webmanifest""#, &format!(r#"href="/manifest.webmanifest?start={start}""#), 1);
+        // The restaurant's logo as the tab and home screen icon.
+        if let Some((slug, hash)) = logo_for(&st, guest_slug(path)).await {
+            page = page
+                .replacen(r#"<link rel="icon" type="image/svg+xml" href="/icon.svg">"#, &format!(r#"<link rel="icon" type="image/png" href="{}">"#, logo_icon_url(&slug, &hash, 192)), 1)
+                .replacen(r#"href="/apple-touch-icon.png""#, &format!(r#"href="{}""#, logo_icon_url(&slug, &hash, 180)), 1);
+        }
         if let Some(slug) = guest_slug(path) {
             match guest_head(&st, &headers, slug).await {
                 Ok(Some(head)) => {
@@ -88,6 +94,9 @@ fn app_start(path: &str, query: Option<&str>, hash: Option<&str>) -> String {
 /// Home screen icons in the sizes phones and computers ask for, made from the program's own icon.
 const ICONS: [(&str, u32); 3] = [("icon-192.png", 192), ("icon-512.png", 512), ("apple-touch-icon.png", 180)];
 
+/// The sizes of icons made from a restaurant's logo (public.rs).
+pub(crate) const ICON_SIZES: [u32; 3] = [180, 192, 512];
+
 fn icon_size(path: &str) -> Option<u32> {
     ICONS.iter().find(|(name, _)| *name == path).map(|(_, size)| *size)
 }
@@ -111,6 +120,37 @@ fn icon(size: u32) -> Response {
         }
     };
     ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")], png).into_response()
+}
+
+/// A square icon from a logo: the whole logo, centred on white with a margin, as phones round or
+/// cut the corners. None if the stored image cannot be read.
+pub(crate) fn logo_icon(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
+    let logo = image::load_from_memory(bytes).ok()?;
+    let inner = size * 4 / 5;
+    let fitted = logo.resize(inner, inner, image::imageops::FilterType::Lanczos3).to_rgba8();
+    let mut canvas = image::RgbaImage::from_pixel(size, size, image::Rgba([255, 255, 255, 255]));
+    let x = i64::from((size - fitted.width()) / 2);
+    let y = i64::from((size - fitted.height()) / 2);
+    image::imageops::overlay(&mut canvas, &fitted, x, y);
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(canvas).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    Some(png)
+}
+
+fn logo_icon_url(slug: &str, hash: &str, size: u32) -> String {
+    format!("/api/public/{slug}/icon/{size}?v={hash}")
+}
+
+/// The restaurant whose logo makes the icons: a guest page's own, or on staff pages the only
+/// restaurant on this server (with several, TableMan's icon). Its guest link and logo hash.
+async fn logo_for(st: &St, slug: Option<&str>) -> Option<(String, String)> {
+    let mut c = st.db.acquire().await.ok()?;
+    let rows = match slug {
+        Some(slug) => sqlx::query("SELECT slug,logo_hash FROM owners WHERE slug=$1").bind(slug).fetch_all(&mut *c).await.ok()?,
+        None => sqlx::query("SELECT slug,logo_hash FROM owners ORDER BY id LIMIT 2").fetch_all(&mut *c).await.ok()?,
+    };
+    let [row] = rows.as_slice() else { return None };
+    Some((row.text("slug").ok()?, row.text_opt("logo_hash").ok()??))
 }
 
 /// The web app manifest for adding TableMan to a home screen, for the page given as `start`:
@@ -142,15 +182,22 @@ async fn manifest(st: &St, query: Option<&str>) -> Response {
             }
         }
     }
+    let icons = match logo_for(st, start.strip_prefix("/r/")).await {
+        Some((slug, hash)) => json!([
+            {"src": logo_icon_url(&slug, &hash, 192), "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": logo_icon_url(&slug, &hash, 512), "sizes": "512x512", "type": "image/png", "purpose": "any"},
+        ]),
+        None => json!([
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+        ]),
+    };
     let body = json!({
         "name": name, "short_name": name, "id": start, "start_url": start, "scope": "/",
         "description": "Menus, table orders, reservations and team tools for restaurants.",
         "display": "standalone", "background_color": "#f7f8f3", "theme_color": "#245b45",
-        "icons": [
-            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-            {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
-        ],
+        "icons": icons,
     });
     ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-cache")], body.to_string()).into_response()
 }

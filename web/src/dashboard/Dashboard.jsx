@@ -26,6 +26,8 @@ import RefundAlerts from './RefundAlerts';
 import QuickStart from './QuickStart';
 import Addons from './Addons';
 import {SCREENS, deviceScreen, setDeviceScreen} from '../lib/screen';
+import {staffVars, useStaffBrand} from '../lib/brand';
+import {setPrintBrand} from '../components/QRCard';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
@@ -38,7 +40,7 @@ const MANAGE = [
   ['tables', 'Links & QR', 'manager', 'Table QR codes, your guest link and connecting tablets.'],
   ['reports', 'Reports', 'manager', 'Sales, best sellers, bookings and spreadsheet export.'],
   ['day', 'End of day', 'manager', 'Today\'s takings by cash, card and app payments, the cash count and a day report to print.'],
-  ['design', 'Guest page', 'manager', 'Colours, welcome message and title photo.'],
+  ['design', 'Brand kit', 'manager', 'Logo, colours and look of your guest pages, receipts, checkout screen and printed codes.'],
   ['google', 'Google', 'manager', 'Show your menu, bookings and ordering on Google, and collect reviews.'],
   ['settings', 'Settings', 'manager', 'Restaurant details, payment at the table, tax, opening hours and email.'],
   ['checkout', 'Checkout screen', 'manager', 'A touch screen where guests pay by card, WeChat Pay, Alipay, PayNow and more, with a receipt.'],
@@ -79,6 +81,8 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   const [active, setActive] = useState(fromHash);
   const [alerts, setAlerts] = useState(alertsEnabled);
   const [screen, setScreen] = useState(deviceScreen);
+  useStaffBrand(me);
+  useEffect(() => { setPrintBrand({logo: me.logo_url, color: staffVars(me)['--accent']}); }, [me.logo_url, me.brand_color, me.hero_style]);
   const live = useLive();
   useEffect(() => {
     const update = () => setActive(fromHash());
@@ -121,7 +125,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     <div className="top">
       <div>
         <p className="eyebrow">RESTAURANT DASHBOARD · {me.role.toUpperCase()}</p>
-        <h1>{me.name}</h1>
+        <h1 className="dashboard-name">{me.logo_url && <img className="brand-logo small" src={me.logo_url} alt=""/>}{me.name}</h1>
         <p>Signed in as {me.user_name}. Orders and requests update every 10 seconds.</p>
       </div>
       <div className="top-actions">
