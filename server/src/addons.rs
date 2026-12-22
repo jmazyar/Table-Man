@@ -56,6 +56,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     ("guests", "For your guests", "What guests can do from their phone: at the table, at the door and at home."),
     ("paying", "Taking payment", "Cash and your own card terminal always work. These add a checkout screen and payment services; each service charges its own fees."),
     ("delivery_apps", "Delivery apps", "Orders from delivery apps go straight to the kitchen, marked as paid in the app; accepting, starting, finishing or cancelling one tells the app. The apps and the services between them charge their own fees and connect only after an agreement: each card says whom to ask."),
+    ("couriers", "Couriers", "A courier for your own delivery orders, sent with one tap from the order. TableMan shows where the courier is and the service's tracking page; the service charges per delivery."),
     ("booking_sites", "Booking sites", "Bookings made on these sites come into the Bookings tab every two minutes, and cancelling one here cancels it there where the site allows it. Each site lets other software connect only after an agreement with it: each card says whom to ask."),
     ("extras", "More", "Being found online, and a menu in more languages."),
 ];
@@ -217,6 +218,18 @@ pub const CATALOG: &[Addon] = &[
         needs: None,
     },
     Addon {
+        id: "hubrise",
+        group: "delivery_apps",
+        name: "Uber Eats, Deliveroo, Just Eat, Glovo, Wolt and more (HubRise)",
+        summary: "Orders from Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and many ordering websites, through one HubRise connection.",
+        kind: Kind::Service(&crate::services::HUBRISE),
+        countries: &[
+            "AE", "AL", "AM", "AR", "AT", "AU", "AZ", "BE", "BG", "CA", "CH", "CI", "CL", "CR", "CY", "CZ", "DE", "DK", "DO", "EC", "EE", "ES", "FI", "FR", "GB", "GE", "GR", "GT", "HR", "HU", "IE", "IL", "IS", "IT", "JP", "KE", "KG", "KW", "KZ", "LK", "LT", "LU", "LV", "MA", "MD", "ME", "MK", "MT", "MX", "NG", "NL", "NO", "NZ", "PA", "PL", "PT", "RO", "RS", "SE", "SI", "SK", "SV", "TN", "TR", "TW", "UA", "UG", "US", "ZA",
+        ],
+        setup: None,
+        needs: None,
+    },
+    Addon {
         id: "ifood",
         group: "delivery_apps",
         name: "iFood",
@@ -255,6 +268,26 @@ pub const CATALOG: &[Addon] = &[
         countries: &["GB", "IE"],
         setup: None,
         needs: None,
+    },
+    Addon {
+        id: "doordash_drive",
+        group: "couriers",
+        name: "DoorDash Drive",
+        summary: "A DoorDash courier for your own delivery orders.",
+        kind: Kind::Service(&crate::couriers::DOORDASH_DRIVE),
+        countries: &["US", "CA", "AU", "NZ"],
+        setup: None,
+        needs: Some("delivery"),
+    },
+    Addon {
+        id: "stuart",
+        group: "couriers",
+        name: "Stuart",
+        summary: "A Stuart courier for your own delivery orders.",
+        kind: Kind::Service(&crate::couriers::STUART),
+        countries: &["FR", "GB", "ES", "PL", "PT"],
+        setup: None,
+        needs: Some("delivery"),
     },
     Addon {
         id: "google",

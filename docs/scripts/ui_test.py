@@ -221,6 +221,9 @@ with sync_playwright() as p:
     expect(page.locator(".dashboard-nav .badge").first).to_be_visible()
     page.get_by_role("button", name="Accept").click(); page.wait_for_timeout(800)
     expect(page.get_by_role("button", name="Start preparing")).to_be_visible()
+    # Dragging a ticket to another stage moves it, as its buttons do
+    page.locator(".kitchen-ticket").first.drag_to(page.locator('[data-drop="ready"]'), source_position={"x": 12, "y": 12})
+    expect(page.get_by_role("button", name="Mark served")).to_be_visible()
 
     page.goto(f"{BASE}/?owner=1#floor"); page.reload()
     page.get_by_role("button", name=re.compile("^Table 3,")).click()

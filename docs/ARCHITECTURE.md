@@ -63,12 +63,13 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
 | `migration-10.sql` | Marks payments that need a refund (`attention`, `refund`, `resolved_at`) and keeps the setup checklist with the restaurant (`owners.setup_done`). |
 | `migration-11.sql` | The `addons` table: add-ons a restaurant turned on or off, with a connected service's settings and keys (see `addons.rs`, `services.rs`); where an order or booking came from outside. |
+| `migration-12.sql` | A courier booked for an own delivery order: the courier service, its delivery id, status and tracking page (see `couriers.rs`). |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
-| `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the provider catalog (`countries.rs`). |
+| `restaurant.rs` | Restaurant profile and settings, guest page design, account deletion and the list of countries (`countries.rs`). |
 | `menu.rs` | Menu items, photos, availability, display order, and the menu's languages with each dish's translations. |
-| `orders.rs` | Placing orders for guests and staff, the staff order queue, status and payment, and kitchen tickets printed on the kitchen printer when an order is accepted. |
+| `orders.rs` | Placing orders for guests and staff (including staff typing in an order from a delivery app's tablet, paid in the app), the staff order queue, status and payment, and kitchen tickets printed on the kitchen printer when an order is accepted. |
 | `tunnel.rs` | "Go online": downloads Cloudflare's `cloudflared` into the data folder's `tools` folder (checked against the release checksum), runs it for a quick link or the owner's own domain, keeps it running and ends it with TableMan. Its home and app-data folders point into the data folder. |
 | `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash and bank transfer codes confirmed by staff, each with an optional tip. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
 | `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders, and the list of payments to refund (paid after cancelling, paid twice, overpaid). |
@@ -77,7 +78,8 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
 | `addons.rs` | The add-on catalog (guest features, payment services, extras), whether each is on for a restaurant, switching them, and `require` for routes of an add-on that is off. |
-| `services.rs` | Booking sites (TheFork, OpenTable, Collins) and delivery apps (Mergeport, iFood) connected with the restaurant's keys: connecting and checking keys, fetching bookings and orders on a timer and on request, saving them once (`external_service`, `external_id`), and telling the service when staff cancel a booking or change an order's status. |
+| `services.rs` | Booking sites (TheFork, OpenTable, Collins) and delivery apps (HubRise, Mergeport, iFood) connected with the restaurant's keys: connecting and checking keys, fetching bookings and orders on a timer and on request, saving them once (`external_service`, `external_id`), and telling the service when staff cancel a booking or change an order's status. |
+| `couriers.rs` | Couriers for own delivery orders (DoorDash Drive with its self-signed token, Stuart): sending and calling off a courier, and asking where each is every minute; a delivered order is completed. |
 | `setup.rs` | The setup checklist: progress counted from the restaurant's data, and steps marked by hand, kept with the restaurant. |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings, guest bookings with emails, and the bookings calendar (iCalendar) at a private address for calendar apps. |
 | `reports.rs` | Sales and activity report for a date range, the CSV order export with the tax included, and the end-of-day report with the cash count, tips and tax. |
@@ -87,14 +89,14 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `public.rs` | Everything guests call without signing in, under `/api/public/<slug>`. |
 | `web.rs` | The embedded web app and security headers. A guest page (`/r/<slug>`) also gets the restaurant's title, description, link preview tags and schema.org `Restaurant` data (address, menu with prices, opening hours, booking and ordering links) in the page itself, for search engines and link previews. |
 
-Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow. `fake_providers.py` stands in for Stripe, SumUp, Mollie, PayPal, Razorpay, Mercado Pago and Paystack there (`STRIPE_API_BASE`, `SUMUP_API_BASE`, `MOLLIE_API_BASE`, `PAYPAL_API_BASE`, `RAZORPAY_API_BASE`, `MERCADOPAGO_API_BASE`, `PAYSTACK_API_BASE`), so payments are tested without accounts or the internet. `fake_services.py` does the same for the booking sites and delivery apps (`THEFORK_AUTH_URL`, `THEFORK_API_BASE`, `OPENTABLE_OAUTH_BASE`, `OPENTABLE_API_BASE`, `COLLINS_API_BASE`, `MERGEPORT_API_BASE`, `IFOOD_API_BASE`).
+Unit tests sit next to the code they test (`cargo test`). The API checks in `docs/scripts` run against a started program, with SQLite and with PostgreSQL, in the Checks workflow. `fake_providers.py` stands in for Stripe, SumUp, Mollie, PayPal, Razorpay, Mercado Pago and Paystack there (`STRIPE_API_BASE`, `SUMUP_API_BASE`, `MOLLIE_API_BASE`, `PAYPAL_API_BASE`, `RAZORPAY_API_BASE`, `MERCADOPAGO_API_BASE`, `PAYSTACK_API_BASE`), so payments are tested without accounts or the internet. `fake_services.py` does the same for the booking sites and delivery apps (`THEFORK_AUTH_URL`, `THEFORK_API_BASE`, `OPENTABLE_OAUTH_BASE`, `OPENTABLE_API_BASE`, `COLLINS_API_BASE`, `MERGEPORT_API_BASE`, `IFOOD_API_BASE`, `HUBRISE_OAUTH_BASE`, `HUBRISE_API_BASE`, `DOORDASH_API_BASE`, `STUART_API_BASE`).
 
 ### Web (`web/src`)
 
 | Folder | Contents |
 | --- | --- |
 | `App.jsx`, `main.jsx` | Entry point and routing between the landing page, sign-in, password reset, dashboard, kitchen screen and guest page. |
-| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), guest page presets and dashboard sound alerts. |
+| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), drag and drop for fingers and mice (`drag.jsx`), guest page presets and dashboard sound alerts. |
 | `style.css` | All styles, in sections: tokens and base elements, layout, landing and sign-in, dashboard, guest page, guest themes and layouts, responsive rules. |
 | `fonts/` | DM Sans and Instrument Serif (WOFF2, Latin and Latin Extended), built into the program so pages need no internet and load nothing from other sites. Their SIL Open Font License is in `web/public/fonts` and served with the app. |
 | `components/` | Header, table QR card with printing, and the camera QR scanner. |
@@ -220,7 +222,7 @@ The waitlist (`owners.waitlist_enabled`) is a table of parties with a random gue
 | `restaurant_tables` | Staff-selected status per table number. |
 | `reservations` | Guest, contact, party size, start time, status, note, assigned table, guest token. |
 | `opening_hours` | Weekly opening periods per restaurant. |
-| `restaurant_provider_preferences` | Payment and delivery providers the owner works with. |
+| `restaurant_provider_preferences` | No longer used (the add-ons replaced it); kept so older backups restore. |
 | `payment_accounts` | The owner's connected payment providers: secret key, account name, SumUp merchant code or PayPal client id, whether it is a test account and whether guests pay online with it (Stripe, Mollie or PayPal; one at a time). |
 | `waitlist` | Walk-in parties: name, size, contact, status (`waiting`, `called`, `seated`, `left`), table, guest token and times. |
 | `day_closes` | One row per closed day: cash counted and expected, note, who closed it and when. |

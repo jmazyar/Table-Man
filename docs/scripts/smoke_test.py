@@ -89,9 +89,7 @@ def main():
     check(me["role"] == "owner" and me["tables_count"] == 1, "new owner profile")
     slug = me["slug"]
     call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "currency": "EUR", "delivery_enabled": True,
-                        "accept_cash": True, "accept_card": True, "country_code": "DE", "selected_providers": ["stripe", "wolt"]}, token=token)
-    call("PUT", "/me", {"name": "X", "tables_count": 4, "selected_providers": ["doordash"]}, token=token, expect=400)
-    check(call("GET", "/providers?country=DE", token=token)["selected"] == ["stripe", "wolt"], "provider preferences saved")
+                        "accept_cash": True, "accept_card": True, "country_code": "DE"}, token=token)
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "coastal"}, token=token)
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "guest_layout": "magazine"}, token=token, expect=400)
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "night", "guest_layout": "gallery"}, token=token)
@@ -855,6 +853,92 @@ def small_business(token, manager_token, menu):
         call("POST", "/orders", {"items": [dish["id"]], "table_number": 1, "app": "glovo"}, token=manager_token, expect=400)
         call("POST", "/orders", {"items": [dish["id"]], "app": "Not An App!"}, token=manager_token, expect=400)
         call("POST", f"/public/{slug}/orders", {"items": [dish["id"]], "fulfillment": "takeaway", "app": "glovo"}, expect=400)
+
+        # Couriers for the restaurant's own deliveries: DoorDash Drive, with a token TableMan signs itself
+        profile = call("GET", "/me", token=manager_token)
+        call("PUT", "/me", {"name": profile["name"], "tables_count": profile["tables_count"], "delivery_enabled": True,
+                            "address": "1 Market Street, Springfield", "phone": "+1 555 0100"}, token=token)
+        def delivery_order(name):
+            call("POST", f"/public/{slug}/orders", {"items": [dish["id"]], "fulfillment": "delivery", "delivery_name": name,
+                                                   "delivery_phone": "+1 555 0199", "delivery_address": "9 Elm Road, Springfield", "payment_method": "cash"})
+            return next(o for o in call("GET", "/orders", token=manager_token) if o.get("delivery_name") == name)
+        dora = delivery_order("Dora Dash")
+        call("POST", f"/orders/{dora['id']}/courier", {"service": "doordash_drive"}, token=manager_token, expect=400)  # not connected
+        key = site("GET", "/_test/doordash/key")
+        call("PUT", "/addons/doordash_drive/connect", {**key, "signing_secret": "d3Jvbmctc2VjcmV0"}, token=manager_token, expect=400)
+        call("PUT", "/addons/doordash_drive/connect", key, token=manager_token)
+        sent = call("POST", f"/orders/{dora['id']}/courier", {"service": "doordash_drive"}, token=manager_token)
+        trip = site("GET", "/_test/doordash/latest")
+        check(sent["courier_status"] == "requested" and sent["courier_url"].startswith("https://track.example/")
+              and trip["pickup_address"] == "1 Market Street, Springfield" and trip["dropoff_address"] == "9 Elm Road, Springfield"
+              and trip["dropoff_phone_number"] == "+1 555 0199" and trip["order_value"] == dora["total"], "a courier is requested for the delivery")
+        call("POST", f"/orders/{dora['id']}/courier", {"service": "doordash_drive"}, token=manager_token, expect=409)
+        site("POST", f"/_test/doordash/deliveries/{trip['external_delivery_id']}", {"delivery_status": "picked_up"})
+        check(call("POST", "/addons/doordash_drive/sync", {}, token=manager_token)["changed"] == 1, "the courier's progress is fetched")
+        dora = next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == dora["id"])
+        check(dora["courier_status"] == "picked_up" and dora["status"] != "completed", "picked up, on the way")
+        call("DELETE", f"/orders/{dora['id']}/courier", token=manager_token, expect=400)  # too late to call off
+        site("POST", f"/_test/doordash/deliveries/{trip['external_delivery_id']}", {"delivery_status": "delivered"})
+        call("POST", "/addons/doordash_drive/sync", {}, token=manager_token)
+        dora = next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == dora["id"])
+        check(dora["courier_status"] == "delivered" and dora["status"] == "completed", "a delivered order is completed")
+        dan = delivery_order("Dan Cancel")
+        call("POST", f"/orders/{dan['id']}/courier", {"service": "doordash_drive"}, token=manager_token)
+        call("DELETE", f"/orders/{dan['id']}/courier", token=manager_token)
+        check(site("GET", "/_test/doordash/latest")["delivery_status"] == "cancelled"
+              and next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == dan["id"])["courier_status"] == "cancelled", "a courier is called off")
+        call("PUT", f"/orders/{dan['id']}", {"status": "cancelled"}, token=manager_token)
+        call("DELETE", "/addons/doordash_drive/connect", token=manager_token)
+
+        # Stuart: the same, with a token for its client keys
+        call("PUT", "/addons/stuart/connect", {"client_id": "stu-client", "client_secret": "nope"}, token=manager_token, expect=400)
+        call("PUT", "/addons/stuart/connect", {"client_id": "stu-client", "client_secret": "stu-secret"}, token=manager_token)
+        stu = delivery_order("Stu Art")
+        sent = call("POST", f"/orders/{stu['id']}/courier", {"service": "stuart"}, token=manager_token)
+        job = site("GET", "/_test/stuart/latest")
+        check(sent["courier_status"] == "requested" and job["job"]["dropoffs"][0]["address"] == "9 Elm Road, Springfield"
+              and job["job"]["pickups"][0]["contact"]["phone"] == "+1 555 0100", "a Stuart courier is requested")
+        site("POST", f"/_test/stuart/jobs/{job['id']}", {"status": "in_progress", "delivery_status": "waiting_at_pickup"})
+        call("POST", "/addons/stuart/sync", {}, token=manager_token)
+        check(next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == stu["id"])["courier_status"] == "at_pickup", "the Stuart courier is here")
+        site("POST", f"/_test/stuart/jobs/{job['id']}", {"status": "finished", "delivery_status": "delivered"})
+        call("POST", "/addons/stuart/sync", {}, token=manager_token)
+        check(next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == stu["id"])["status"] == "completed", "a Stuart delivery completes the order")
+        call("DELETE", "/addons/stuart/connect", token=manager_token)
+
+        # HubRise: a one-time code becomes a lasting token; orders from any app it connects are polled
+        hub_id = site("POST", "/_test/hubrise/orders", {
+            "channel": "Uber Eats", "collection_code": "UE-55", "service_type": "collection", "customer_notes": "Ring twice",
+            "customer": {"first_name": "Hana", "last_name": "Hub", "phone": "+33 6 00"},
+            "items": [{"product_name": "Burger", "sku_name": "Double", "price": "8.50 EUR", "quantity": "2", "subtotal": "19.00 EUR",
+                       "options": [{"name": "Bacon", "price": "1.00 EUR"}, {"name": "Onions", "removed": True}]}]})["id"]
+        call("PUT", "/addons/hubrise/connect", {"client_id": "hub-client", "client_secret": "hub-secret", "code": "wrong"}, token=manager_token, expect=400)
+        page = call("PUT", "/addons/hubrise/connect", {"client_id": "hub-client", "client_secret": "hub-secret", "code": "hub-code"}, token=manager_token)
+        hub = next(a for a in page["addons"] if a["id"] == "hubrise")
+        check(hub["on"] and "hub-token" not in json.dumps(page) and hub["service"]["authorize"].startswith("https://"), "HubRise is connected, its token stays hidden")
+        state = site("GET", f"/_test/hubrise/orders/{hub_id}")
+        check(state["callback"] == {"url": None, "events": {"order": ["create", "update"]}} and state["events_waiting"] == 0, "a passive callback, its events read and deleted")
+        found = orders_from("hubrise")
+        check(len(found) == 1 and found[0]["total"] == 1900 and found[0]["fulfillment"] == "takeaway" and "Uber Eats #UE-55" in found[0]["note"]
+              and found[0]["items"][0]["name"] == "Burger Double (Bacon, no Onions)", f"the Uber Eats order came through HubRise: {found}")
+        call("PUT", f"/orders/{found[0]['id']}", {"status": "accepted"}, token=manager_token)
+        for _ in range(20):
+            if site("GET", f"/_test/hubrise/orders/{hub_id}")["status"] == "accepted":
+                break
+            time.sleep(0.25)
+        state = site("GET", f"/_test/hubrise/orders/{hub_id}")
+        check(state["status"] == "accepted" and state.get("confirmed_time"), "accepting it tells HubRise, with a time")
+        site("POST", f"/_test/hubrise/orders/{hub_id}", {"status": "cancelled"})
+        call("POST", "/addons/hubrise/sync", {}, token=manager_token)
+        check(orders_from("hubrise")[0]["status"] == "cancelled", "a cancellation through HubRise reaches the kitchen")
+        call("DELETE", "/addons/hubrise/connect", token=manager_token)
+
+    # The menu put in a new order at once, as dragged on a touch screen
+    ids = [d["id"] for d in call("GET", "/menu", token=manager_token)]
+    call("PUT", "/menu/order", {"ids": ids[::-1]}, token=manager_token)
+    check([d["id"] for d in call("GET", "/menu", token=manager_token)] == ids[::-1], "the menu takes a dragged order")
+    call("PUT", "/menu/order", {"ids": ids[1:]}, token=manager_token, expect=400)
+    call("PUT", "/menu/order", {"ids": ids}, token=manager_token)
 
     # Settings of the installation: only the person who set TableMan up changes them
     other = call("POST", "/register", {"email": f"installer-{uuid.uuid4().hex[:8]}@example.com", "password": "other-pass-1", "name": "Other"})["token"]

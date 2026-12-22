@@ -16,7 +16,7 @@ use crate::{auth::AuthUser, db::*, error::*, util::*, St};
 
 pub const STATUSES: [&str; 6] = ["new", "accepted", "preparing", "ready", "completed", "cancelled"];
 const COLUMNS: &str = "id,table_number,items,total,currency,status,fulfillment,payment_method,payment_status,paid_at,\
-    delivery_name,delivery_phone,delivery_address,note,source,external_service,external_id,created_at,updated_at";
+    delivery_name,delivery_phone,delivery_address,note,source,external_service,external_id,courier,courier_status,courier_url,created_at,updated_at";
 
 #[derive(Deserialize)]
 pub struct OrderRequest {

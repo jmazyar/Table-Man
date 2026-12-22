@@ -1,7 +1,7 @@
 //! The signed-in restaurant: profile, settings, guest page design and account deletion.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     net::SocketAddr,
 };
 
@@ -17,7 +17,7 @@ use sqlx::any::AnyRow;
 
 use crate::{
     auth::{verify_password, AuthUser, Role},
-    countries::{has_payment_and_delivery, is_country, providers_for, sorted},
+    countries::{is_country, sorted},
     db::*,
     error::*,
     util::*,
@@ -61,9 +61,7 @@ pub fn routes() -> Router<St> {
         .route("/me", get(me).put(save_settings).delete(delete_account))
         .route("/design", put(design))
         .route("/design/image", put(upload_hero).delete(delete_hero))
-        .route("/providers", get(providers))
         .route("/countries", get(countries))
-        .route("/provider-countries", get(provider_countries))
         .route("/network", get(network))
 }
 
@@ -127,7 +125,6 @@ struct Settings {
     /// Tax added on top of menu prices rather than included in them.
     #[serde(default, deserialize_with = "de::flag")]
     tax_added: Option<bool>,
-    selected_providers: Option<Vec<Option<String>>>,
     address: Option<String>,
     phone: Option<String>,
     cuisine: Option<String>,
@@ -167,29 +164,11 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
         return Err(bad("Enter a tax rate from 0 to 50 %."));
     }
     let verification = verification_code(&s.google_verification)?;
-    let selected: Option<Vec<String>> = match &s.selected_providers {
-        None => None,
-        Some(list) if list.len() > 20 => return Err(invalid()),
-        Some(list) => Some(list.iter().map(|p| required(p, usize::MAX)).collect::<Result<_, _>>()?),
-    };
-
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
-    let current: Option<String> = sqlx::query_scalar("SELECT country_code FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *tx).await?;
-    let country = s.country_code.clone().or(current).unwrap_or_default();
     if let Some(code) = s.country_code.as_deref() {
         if !code.is_empty() && !is_country(code) {
             return Err(bad("Select a valid country"));
-        }
-    }
-    if let Some(list) = &selected {
-        let allowed: HashSet<&str> = providers_for(&country).iter().map(|p| p.id).collect();
-        let unique: HashSet<&String> = list.iter().collect();
-        if !list.iter().all(|p| allowed.contains(p.as_str())) || unique.len() != list.len() {
-            return Err(bad("Invalid providers for the selected country"));
-        }
-        if country.is_empty() && !list.is_empty() {
-            return Err(bad("Select a country first"));
         }
     }
     if let Some(currency) = s.currency.as_deref() {
@@ -264,23 +243,6 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     sql.push(" WHERE id=").arg(owner);
     sql.query().execute(&mut *tx).await?;
 
-    if let Some(list) = selected {
-        if !country.is_empty() {
-            sqlx::query("DELETE FROM restaurant_provider_preferences WHERE owner_id=$1 AND country_code=$2")
-                .bind(owner)
-                .bind(country.as_str())
-                .execute(&mut *tx)
-                .await?;
-            for provider in list {
-                sqlx::query("INSERT INTO restaurant_provider_preferences (owner_id,country_code,provider_id) VALUES ($1,$2,$3)")
-                    .bind(owner)
-                    .bind(country.as_str())
-                    .bind(provider)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
-    }
     tx.commit().await?;
     ok()
 }
@@ -390,22 +352,6 @@ async fn delete_hero(State(st): State<St>, user: AuthUser) -> ApiResult {
     ok()
 }
 
-async fn providers(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<String, String>>) -> ApiResult {
-    let owner = user.require(Role::Manager)?;
-    let country = query.get("country").ok_or_else(invalid)?;
-    if !country.is_empty() && !is_country(country) {
-        return Err(bad("Select a valid country"));
-    }
-    let mut c = st.db.acquire().await?;
-    let selected: Vec<String> =
-        sqlx::query_scalar("SELECT provider_id FROM restaurant_provider_preferences WHERE owner_id=$1 AND country_code=$2 ORDER BY provider_id")
-            .bind(owner)
-            .bind(country.as_str())
-            .fetch_all(&mut *c)
-            .await?;
-    Ok(Json(json!({"providers": providers_for(country), "selected": selected})))
-}
-
 /// The address that staff devices and guests' phones use to reach this server.
 /// Addresses for other devices, and which signed-in devices reached TableMan recently.
 async fn network(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, user: AuthUser) -> ApiResult {
@@ -440,14 +386,6 @@ async fn network(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr
 
 async fn countries() -> Json<Value> {
     Json(json!(sorted().into_iter().map(|(code, name)| json!({"code": code, "name": name})).collect::<Vec<_>>()))
-}
-
-async fn provider_countries() -> Json<Value> {
-    Json(json!(sorted()
-        .into_iter()
-        .filter(|(code, _)| has_payment_and_delivery(code))
-        .map(|(code, name)| json!({"code": code, "name": name}))
-        .collect::<Vec<_>>()))
 }
 
 #[cfg(test)]

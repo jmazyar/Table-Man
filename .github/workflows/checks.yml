@@ -126,7 +126,8 @@ jobs:
           export SERVICES_STAND_IN=http://127.0.0.1:8092
           export THEFORK_AUTH_URL=$SERVICES_STAND_IN/thefork/oauth/token THEFORK_API_BASE=$SERVICES_STAND_IN/thefork/manager
           export OPENTABLE_OAUTH_BASE=$SERVICES_STAND_IN/opentable/oauth OPENTABLE_API_BASE=$SERVICES_STAND_IN/opentable/platform
-          export COLLINS_API_BASE=$SERVICES_STAND_IN/collins/v4 MERGEPORT_API_BASE=$SERVICES_STAND_IN/mergeport/v4 IFOOD_API_BASE=$SERVICES_STAND_IN/ifood
+          export COLLINS_API_BASE=$SERVICES_STAND_IN/collins/v4 MERGEPORT_API_BASE=$SERVICES_STAND_IN/mergeport/v4 IFOOD_API_BASE=$SERVICES_STAND_IN/ifood DOORDASH_API_BASE=$SERVICES_STAND_IN/doordash
+          export HUBRISE_OAUTH_BASE=$SERVICES_STAND_IN/hubrise/oauth HUBRISE_API_BASE=$SERVICES_STAND_IN/hubrise/v1 STUART_API_BASE=$SERVICES_STAND_IN/stuart
           STRIPE_API_BASE=http://127.0.0.1:8090 SUMUP_API_BASE=http://127.0.0.1:8090 MOLLIE_API_BASE=http://127.0.0.1:8090 PAYPAL_API_BASE=http://127.0.0.1:8090 RAZORPAY_API_BASE=http://127.0.0.1:8090/razorpay MERCADOPAGO_API_BASE=http://127.0.0.1:8090/mercadopago PAYSTACK_API_BASE=http://127.0.0.1:8090/paystack DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/health >/dev/null && break; sleep 1; done
           STRIPE_STAND_IN=http://127.0.0.1:8090 python docs/scripts/smoke_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-sqlite.log"
@@ -139,7 +140,8 @@ jobs:
           export SERVICES_STAND_IN=http://127.0.0.1:8093
           export THEFORK_AUTH_URL=$SERVICES_STAND_IN/thefork/oauth/token THEFORK_API_BASE=$SERVICES_STAND_IN/thefork/manager
           export OPENTABLE_OAUTH_BASE=$SERVICES_STAND_IN/opentable/oauth OPENTABLE_API_BASE=$SERVICES_STAND_IN/opentable/platform
-          export COLLINS_API_BASE=$SERVICES_STAND_IN/collins/v4 MERGEPORT_API_BASE=$SERVICES_STAND_IN/mergeport/v4 IFOOD_API_BASE=$SERVICES_STAND_IN/ifood
+          export COLLINS_API_BASE=$SERVICES_STAND_IN/collins/v4 MERGEPORT_API_BASE=$SERVICES_STAND_IN/mergeport/v4 IFOOD_API_BASE=$SERVICES_STAND_IN/ifood DOORDASH_API_BASE=$SERVICES_STAND_IN/doordash
+          export HUBRISE_OAUTH_BASE=$SERVICES_STAND_IN/hubrise/oauth HUBRISE_API_BASE=$SERVICES_STAND_IN/hubrise/v1 STUART_API_BASE=$SERVICES_STAND_IN/stuart
           STRIPE_API_BASE=http://127.0.0.1:8091 SUMUP_API_BASE=http://127.0.0.1:8091 MOLLIE_API_BASE=http://127.0.0.1:8091 PAYPAL_API_BASE=http://127.0.0.1:8091 RAZORPAY_API_BASE=http://127.0.0.1:8091/razorpay MERCADOPAGO_API_BASE=http://127.0.0.1:8091/mercadopago PAYSTACK_API_BASE=http://127.0.0.1:8091/paystack DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
             server/target/release/tableman > "$RUNNER_TEMP/postgres.log" 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://localhost:8081/api/health >/dev/null && break; sleep 1; done

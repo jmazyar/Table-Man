@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {api, send} from '../lib/api';
 import {useResource} from '../lib/hooks';
 
@@ -10,6 +10,13 @@ function ServicePanel({addon, setData}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const form = useRef(null);
+  // Services that hand out a one-time code: their sign-in page, for the client ID typed so far.
+  const authorize = () => {
+    const id = new FormData(form.current).get('client_id')?.toString().trim();
+    if (!id) { setMessage('Type the client ID first.'); return; }
+    window.open(service.authorize.replace('{client_id}', encodeURIComponent(id)), '_blank', 'noopener');
+  };
   async function act(work, done) {
     setBusy(true); setMessage('');
     try { await work(); if (done) setMessage(done); } catch (e) { setMessage(e.message); }
@@ -23,22 +30,23 @@ function ServicePanel({addon, setData}) {
   const fetchNow = () => act(async () => {
     try {
       const {changed} = await api(`/addons/${addon.id}/sync`, send('POST', {}));
-      const things = service.does === 'orders' ? ['order', 'orders'] : ['booking', 'bookings'];
+      const things = {orders: ['order', 'orders'], couriers: ['courier', 'couriers']}[service.does] || ['booking', 'bookings'];
       setMessage(changed ? `${changed} ${changed === 1 ? things[0] : things[1]} new or changed.` : 'Nothing new.');
     } finally { setData(await api('/addons')); }
   });
-  const disconnect = () => act(async () => setData(await api(`/addons/${addon.id}/connect`, send('DELETE'))), `${addon.name} is disconnected. Its ${service.does === 'orders' ? 'orders' : 'bookings'} stay in TableMan.`);
+  const disconnect = () => act(async () => setData(await api(`/addons/${addon.id}/connect`, send('DELETE'))), service.does === 'couriers' ? `${addon.name} is disconnected.` : `${addon.name} is disconnected. Its ${service.does === 'orders' ? 'orders' : 'bookings'} stay in TableMan.`);
   return <div className="service-panel">
     {service.connected
       ? <p className="service-status">
           {service.problem ? <span role="alert">Last problem: {service.problem}</span> : <>Connected. {service.checked_at ? `Last fetched ${when(service.checked_at)}.` : ''}</>}
         </p>
       : <p>{service.apply} <a href={service.apply_url} target="_blank" rel="noreferrer">How to get access</a></p>}
-    {(open || !service.connected) && <form className="service-form" onSubmit={connect}>
+    {(open || !service.connected) && <form className="service-form" ref={form} onSubmit={connect}>
       {service.fields.map(f => <label key={f.id}>{f.label}
         <input name={f.id} type={f.secret ? 'password' : 'text'} defaultValue={f.value || ''} autoComplete="off" required maxLength="500"/>
         {f.hint && <small>{f.hint}</small>}
       </label>)}
+      {service.authorize && <button type="button" className="secondary" onClick={authorize}>Get the code from {addon.name.match(/\(([^)]+)\)$/)?.[1] || addon.name}</button>}
       <button disabled={busy}>{service.connected ? 'Save' : 'Connect'}</button>
     </form>}
     {service.connected && <div className="service-actions">

@@ -13,6 +13,7 @@ mod bankqr;
 mod checkout;
 mod config;
 mod countries;
+mod couriers;
 mod db;
 pub mod embedded;
 mod error;
@@ -252,6 +253,7 @@ fn api() -> Router<St> {
         .merge(setup::routes())
         .merge(addons::routes())
         .merge(services::routes())
+        .merge(couriers::routes())
         .merge(staff::routes())
         .merge(reservations::routes())
         .merge(reports::routes())

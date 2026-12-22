@@ -49,7 +49,8 @@ Tables, the kitchen, orders, the menu, your team, reports and backups are always
 | --- | --- |
 | For your guests | Ordering from guests' phones, online bookings, your own delivery, the waitlist |
 | Taking payment | The checkout screen, tips, and payment services: Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack and SumUp card readers |
-| Delivery apps | Wolt, Uber Eats, Lieferando and Just Eat, foodora, Deliveroo and more through Mergeport; iFood |
+| Delivery apps | Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and more through HubRise; Wolt, Uber Eats, Lieferando, foodora, Deliveroo and more through Mergeport; iFood |
+| Couriers | DoorDash Drive, Stuart: a courier for your own delivery orders |
 | Booking sites | TheFork, OpenTable, Collins (DesignMyNight) |
 | More | Google, and the menu in more languages |
 
@@ -63,7 +64,11 @@ Payment services appear for the country chosen under **Settings**; the others ar
 
 **Orders from any other app** go in by hand, quickly: on **Tables**, tap **Order from an app**, tap the app (those common in your country come first, and the last one used is already picked), tap the dishes and **Send to kitchen**. It is marked paid in the app and shows the app's name in the kitchen. The app's order number is optional; if you type it, the same order cannot be entered twice.
 
-Apps that only send orders to one fixed internet address of the software maker (such as Deliverect, Otter, Glovo, Grab or Rappi on their own) cannot reach a TableMan running in your restaurant; Mergeport and iFood fetch-style connections can.
+**HubRise** is connected with a one-time code: type the client ID and secret of the OAuth client you created in HubRise (Settings → Developer), press **Get the code from HubRise**, allow access to your location, and paste the code it shows. TableMan keeps the lasting key it gets for the code.
+
+**Couriers** (DoorDash Drive, Stuart) bring your own delivery orders to the guest. Add your restaurant's address and phone number under **Settings** first. On **Orders**, a delivery order then has **Send a DoorDash courier** (or Stuart); the order shows where the courier is (looking for a courier, on the way to you, here, on the way to the guest, delivered) with a **Track** link, and the kitchen ticket shows it too. **Call off courier** works until the service no longer allows it. A delivered order is completed by itself.
+
+Apps that only send orders to one fixed internet address of the software maker (such as Deliverect, Otter, Glovo, Grab or Rappi on their own) cannot reach a TableMan running in your restaurant; HubRise, Mergeport and iFood can, because TableMan asks them.
 
 ### Who can do what
 
@@ -319,3 +324,13 @@ TableMan also saves a copy of the database every day on its own computer, in the
 - Add TableMan to the tablet's home screen so it opens full screen.
 - Give each staff member their own account. Signing out on a shared tablet takes one tap.
 - Keep the tablet charging at the counter, and set its screen to stay on longer during service.
+
+### Touch screens
+
+Everything works with a finger as with a mouse; buttons are bigger on touch screens.
+
+- **Kitchen:** drag a ticket to another stage. On a touch screen, hold the ticket a moment until it lifts, then move it; a quick swipe still scrolls. While dragging, **Served** (and **Reject** for new orders) appear at the bottom. The buttons on each ticket still work.
+- **Menu:** drag a dish onto another to take its place (hold it first on a touch screen), or use the arrows.
+- **Taking orders:** tap dishes to add them; each shows how many are in the order, and **−** / **+** change it.
+- **Reports:** tap a day in the chart to see its figures.
+

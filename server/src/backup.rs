@@ -60,6 +60,7 @@ const TABLES: &[(&str, &[(&str, T)])] = &[
         ("payment_method", OptText), ("payment_status", Text), ("paid_at", OptInt), ("delivery_name", OptText),
         ("delivery_phone", OptText), ("delivery_address", OptText), ("note", OptText), ("public_token", Text), ("source", Text),
         ("created_at", Int), ("updated_at", Int), ("paid_part", Int), ("tax_rate", Int), ("external_service", OptText), ("external_id", OptText),
+        ("courier", OptText), ("courier_id", OptText), ("courier_status", OptText), ("courier_url", OptText),
     ]),
     ("service_requests", &[("table_number", Int), ("request_type", Text), ("status", Text), ("created_at", Int), ("completed_at", OptInt)]),
     ("restaurant_tables", &[("table_number", Int), ("status", Text)]),

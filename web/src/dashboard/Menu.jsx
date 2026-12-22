@@ -3,6 +3,7 @@ import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {direction, money, priceInput, translator} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
+import {useDragDrop} from '../lib/drag';
 import MenuEditor from './MenuEditor';
 import MenuLanguages from './MenuLanguages';
 import MenuPaste from './MenuPaste';
@@ -80,10 +81,18 @@ export default function Menu({restaurant, canEdit}) {
   }
 
   const items = menu.data || [];
+  // Dragging a dish onto another puts it in that dish's place.
+  const {source, zone, ghost} = useDragDrop((id, target) => {
+    const order = items.map(item => item.id).filter(item => item !== id);
+    order.splice(order.indexOf(Number(target)) + (items.findIndex(i => i.id === id) < items.findIndex(i => i.id === Number(target)) ? 1 : 0), 0, id);
+    menu.setData(order.map(item => items.find(i => i.id === item)));
+    act(() => api('/menu/order', send('PUT', {ids: order})));
+  });
   const categories = [...new Set(items.map(item => item.category?.trim()).filter(Boolean))];
   return <section>
     <p className="eyebrow">YOUR OFFERING</p><h2>Menu</h2>
     {!canEdit && <p>Mark dishes as sold out or available again. A manager or the owner can change the menu.</p>}
+    {canEdit && items.length > 1 && <p className="hint">Drag a dish to change its place on the menu (on a touch screen, hold it first), or use the arrows.</p>}
     {(message || menu.error) && <p role="status">{message || menu.error}</p>}
     {canEdit && languages.data && restaurant.addons?.includes('languages') && <MenuLanguages languages={languages.data} categories={categories} onSaved={languages.setData}/>}
     {items.length > 0 && (paper
@@ -91,7 +100,7 @@ export default function Menu({restaurant, canEdit}) {
       : <p><button type="button" className="secondary" onClick={() => setPaper(true)}>Print the menu</button></p>)}
     <div className={canEdit ? 'grid' : ''}>
       <div className="card">
-        {!menu.data ? <p role="status">Loading menu…</p> : items.length ? items.map((item, index) => <div className="item" key={item.id}>
+        {!menu.data ? <p role="status">Loading menu…</p> : items.length ? items.map((item, index) => <div className="item" key={item.id} {...(canEdit && items.length > 1 ? {...source(item.id, item.name, String(item.id)), ...zone(String(item.id))} : {})}>
           {item.photo_url && <img className="owner-menu-photo" src={item.photo_url} alt=""/>}
           <div>
             <strong>{item.name}</strong>
@@ -137,5 +146,6 @@ export default function Menu({restaurant, canEdit}) {
         <button disabled={busy}>Add to menu</button>
       </form>}
     </div>
+    {ghost}
   </section>;
 }

@@ -1,16 +1,33 @@
 import React, {useState} from 'react';
 import {api, send} from '../lib/api';
-import {dateTime, fulfillmentLabel, money, orderStatuses, orderStatusLabel, sourceName, summarizeItems} from '../lib/format';
+import {COURIERS, courierStatusLabel, dateTime, fulfillmentLabel, money, orderStatuses, orderStatusLabel, sourceName, summarizeItems} from '../lib/format';
+import {ask} from '../components/Ask';
 import {useAction, useResource} from '../lib/hooks';
 import {useLive} from './live';
 import CardReader from '../components/CardReader';
 
-export default function Orders() {
+/** The courier of an own delivery order: send one with a tap, see where it is, or call it off. */
+function Courier({order, couriers, busy, run, onChange}) {
+  const active = order.courier_status && !['delivered', 'cancelled'].includes(order.courier_status);
+  const open = !['completed', 'cancelled', 'awaiting_payment'].includes(order.status);
+  if (!order.courier_status && (!open || !couriers.length)) return null;
+  const sendOne = service => run(async () => { await api(`/orders/${order.id}/courier`, send('POST', {service})); await onChange(); }, 'Courier requested.');
+  const callOff = async () => await ask(`Call off the courier for order #${order.id}?`, {action: 'Call off courier', danger: true})
+    && run(async () => { await api(`/orders/${order.id}/courier`, {method: 'DELETE'}); await onChange(); }, 'Courier called off.');
+  return <div className="courier">
+    {order.courier_status && <p><b>{courierStatusLabel[order.courier_status] || order.courier_status}</b>{order.courier_url && <> · <a href={order.courier_url} target="_blank" rel="noreferrer">Track</a></>}</p>}
+    {active ? <button type="button" className="text" disabled={busy} onClick={callOff}>Call off courier</button>
+      : open && couriers.map(id => <button type="button" key={id} className="secondary" disabled={busy} onClick={() => sendOne(id)}>Send a {COURIERS[id]} courier</button>)}
+  </div>;
+}
+
+export default function Orders({restaurant}) {
   const [status, setStatus] = useState('');
   const [charging, setCharging] = useState(null);
   const list = useResource(`/orders${status ? `?status=${status}` : ''}`, {poll: 15000});
   const live = useLive();
   const {busy, message, run} = useAction();
+  const couriers = Object.keys(COURIERS).filter(id => restaurant?.addons?.includes(id));
   const update = (id, body, path = '') => run(async () => { await api(`/orders/${id}${path}`, send('PUT', body)); await Promise.all([list.reload(), live.reload()]); });
 
   return <section>
@@ -31,6 +48,7 @@ export default function Orders() {
           {o.payment_status !== 'paid' && o.payment_method && o.status !== 'awaiting_payment' && <p>Payment preference: {o.payment_method === 'cash' ? 'Cash' : o.payment_method === 'online' ? 'Online (not paid)' : 'Card in person'}</p>}
           {charging === o.id && <CardReader target={{order_id: o.id}} nothingDue={o.payment_status === 'paid'} onPaid={() => Promise.all([list.reload(), live.reload()])}/>}
           {o.fulfillment === 'delivery' && <p>{o.delivery_name} · <a href={`tel:${o.delivery_phone}`}>{o.delivery_phone}</a><br/>{o.delivery_address}</p>}
+          {o.fulfillment === 'delivery' && !o.external_service && <Courier order={o} couriers={couriers} busy={busy} run={run} onChange={() => Promise.all([list.reload(), live.reload()])}/>}
           <small>{dateTime(o.created_at)}{o.source === 'staff' ? ' · entered by staff' : ''}</small>
           {o.external_service && <span className="source-badge">via {sourceName(o.external_service)}{o.external_id && o.source === 'staff' ? ` #${o.external_id}` : ''}</span>}
         </div>

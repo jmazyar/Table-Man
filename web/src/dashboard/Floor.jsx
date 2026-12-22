@@ -137,14 +137,27 @@ function DishPicker({menu, restaurant, cart, setCart, busy, children}) {
       </div>}
     </div>}
     <div className="floor-menu">
-      {items.map(item => <button key={item.id} className="secondary" disabled={busy || cart.length >= 100} onClick={() => setCart([...cart, item.id])}>
-        <span>{item.name}</span><strong>{money(item.price, restaurant.currency)}</strong>
-      </button>)}
+      {items.map(item => {
+        const count = cart.filter(id => id === item.id).length;
+        return <button key={item.id} className={count ? 'secondary picked' : 'secondary'} disabled={busy || cart.length >= 100} onClick={() => setCart([...cart, item.id])}
+          aria-label={`Add ${item.name}${count ? `, ${count} in the order` : ''}`}>
+          <span>{item.name}</span><strong>{money(item.price, restaurant.currency)}</strong>
+          {count > 0 && <b className="picked-count" aria-hidden="true">{count}</b>}
+        </button>;
+      })}
     </div>
     {!items.length && <p>{q ? `No dishes match “${query}”.` : 'No available menu items.'}</p>}
     {cart.length > 0 && <div className="floor-cart">
-      {countItems(cart).map(({id, count}) => <div key={id}><span>{count} × {menu.find(entry => entry.id === id)?.name || 'Unavailable item'}</span>
-        <button className="text" disabled={busy} onClick={() => remove(id)}>Remove one</button></div>)}
+      {countItems(cart).map(({id, count}) => {
+        const name = menu.find(entry => entry.id === id)?.name || 'Unavailable item';
+        return <div key={id} className="cart-line"><span>{name}</span>
+          <span className="stepper">
+            <button type="button" className="secondary" disabled={busy} aria-label={`Remove one ${name}`} onClick={() => remove(id)}>−</button>
+            <b aria-label={`${count} in the order`}>{count}</b>
+            <button type="button" className="secondary" disabled={busy || cart.length >= 100} aria-label={`Add one ${name}`} onClick={() => setCart([...cart, id])}>+</button>
+          </span>
+        </div>;
+      })}
       {children}
       <strong>Total {money(total, restaurant.currency)}{restaurant.tax_added && restaurant.tax_rate > 0 ? ` + ${restaurant.tax_label || 'tax'}` : ''}</strong>
     </div>}

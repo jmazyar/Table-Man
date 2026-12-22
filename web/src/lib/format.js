@@ -111,7 +111,7 @@ export const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximu
 /** Payment providers' names. */
 export const providerNames = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};
 /** Booking sites and delivery apps that orders and bookings come from (services.rs). */
-export const serviceNames = {thefork: 'TheFork', opentable: 'OpenTable', collins: 'Collins', mergeport: 'Mergeport', ifood: 'iFood'};
+export const serviceNames = {thefork: 'TheFork', opentable: 'OpenTable', collins: 'Collins', mergeport: 'Mergeport', ifood: 'iFood', hubrise: 'HubRise'};
 
 /** Delivery apps staff can pick when typing in an app's order, with the countries where each is
  * common: the order screen offers those of the restaurant's country first. */
@@ -149,6 +149,11 @@ export const DELIVERY_APPS = [
   ['didifood', 'DiDi Food', 'MX CO CR'],
   ['mrd', 'Mr D', 'ZA'],
 ];
+/** Courier services for the restaurant's own deliveries (couriers.rs), and where a courier is. */
+export const COURIERS = {doordash_drive: 'DoorDash', stuart: 'Stuart'};
+export const courierStatusLabel = {requested: 'Looking for a courier', assigned: 'Courier on the way to you', at_pickup: 'Courier is here',
+  picked_up: 'On the way to the guest', delivered: 'Delivered', cancelled: 'Courier called off'};
+
 /** Where an order came from, for its badge: a connected service, an app staff picked, or another app. */
 export const sourceName = key => serviceNames[key] || DELIVERY_APPS.find(([id]) => id === key)?.[1] || (key === 'other' ? 'a delivery app' : key);
 

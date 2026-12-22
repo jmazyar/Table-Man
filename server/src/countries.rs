@@ -1,8 +1,6 @@
 //! Countries (ISO 3166-1) and the payment and delivery services that operate in them. Owners can
 //! record which services they use; TableMan does not connect to these services.
 
-use serde::Serialize;
-
 pub const COUNTRIES: &[(&str, &str)] = &[
     ("AD", "Andorra"), ("AE", "United Arab Emirates"), ("AF", "Afghanistan"), ("AG", "Antigua & Barbuda"),
     ("AI", "Anguilla"), ("AL", "Albania"), ("AM", "Armenia"), ("AO", "Angola"), ("AQ", "Antarctica"),
@@ -61,72 +59,6 @@ pub const COUNTRIES: &[(&str, &str)] = &[
 
 pub fn is_country(code: &str) -> bool {
     COUNTRIES.iter().any(|(c, _)| *c == code)
-}
-
-#[derive(Serialize, Clone)]
-pub struct Provider {
-    pub id: &'static str,
-    pub name: &'static str,
-    #[serde(rename = "type")]
-    pub kind: &'static str,
-    pub website: &'static str,
-}
-
-const STRIPE_COUNTRIES: [&str; 44] = [
-    "AU", "AT", "BE", "BR", "BG", "CA", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GI", "GR", "HK", "HU", "IE", "IT", "JP", "LV",
-    "LI", "LT", "LU", "MY", "MT", "MX", "NL", "NZ", "NO", "PL", "PT", "RO", "SG", "SK", "SI", "ES", "SE", "CH", "TH", "AE", "GB", "US",
-];
-
-fn provider(id: &'static str, name: &'static str, kind: &'static str, website: &'static str) -> Provider {
-    Provider { id, name, kind, website }
-}
-
-pub fn providers_for(country: &str) -> Vec<Provider> {
-    let mut list = Vec::new();
-    let is = |codes: &[&str]| codes.contains(&country);
-    if STRIPE_COUNTRIES.contains(&country) {
-        list.push(provider("stripe", "Stripe", "payment", "https://stripe.com/global"));
-    }
-    if country == "DE" {
-        list.push(provider("paypal", "PayPal", "payment", "https://www.paypal.com/de/business"));
-        list.push(provider("lieferando", "Lieferando", "delivery", "https://www.lieferando.de/partner/anmelden/"));
-        list.push(provider("uber_eats", "Uber Eats", "delivery", "https://merchants.ubereats.com/de/de/business/restaurants/"));
-        list.push(provider("wolt", "Wolt", "delivery", "https://explore.wolt.com/en/aut/contact"));
-    }
-    if is(&["US", "GB", "CA", "AU", "ES", "CH"]) {
-        list.push(provider("uber_eats", "Uber Eats", "delivery", "https://merchants.ubereats.com/"));
-    }
-    if is(&["US", "CA", "AU"]) {
-        list.push(provider("doordash", "DoorDash", "delivery", "https://get.doordash.com/"));
-    }
-    if country == "GB" {
-        list.push(provider("just_eat", "Just Eat", "delivery", "https://restaurants.just-eat.co.uk/"));
-    }
-    if country == "ES" {
-        list.push(provider("glovo", "Glovo", "delivery", "https://sell.glovoapp.com/"));
-    }
-    if country == "CH" {
-        list.push(provider("just_eat_ch", "Just Eat", "delivery", "https://www.just-eat.ch/"));
-    }
-    if country == "HK" {
-        list.push(provider("foodpanda", "foodpanda", "delivery", "https://www.foodpanda.hk/"));
-    }
-    if country == "SG" {
-        list.push(provider("foodpanda", "foodpanda", "delivery", "https://partner.foodpanda.sg/"));
-        list.push(provider("grabfood", "GrabFood", "delivery", "https://www.grab.com/sg/merchant/food/"));
-    }
-    if country == "CN" {
-        list.push(provider("wechat_pay", "WeChat Pay", "payment", "https://pay.wechatpay.cn/"));
-        list.push(provider("alipay", "Alipay", "payment", "https://b.alipay.com/"));
-        list.push(provider("meituan", "Meituan Waimai", "delivery", "https://kd.meituan.com/"));
-        list.push(provider("eleme", "Ele.me", "delivery", "https://www.ele.me/"));
-    }
-    list
-}
-
-pub fn has_payment_and_delivery(country: &str) -> bool {
-    let list = providers_for(country);
-    list.iter().any(|p| p.kind == "payment") && list.iter().any(|p| p.kind == "delivery")
 }
 
 /// Countries sorted by English name, as `(code, name)`.

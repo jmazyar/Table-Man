@@ -11,6 +11,7 @@ export default function Reports({restaurant}) {
   const [range, setRange] = useState({from: localDateInput(new Date(today.getTime() - 29 * 864e5)), to: localDateInput(today)});
   const report = useResource(`/reports?from=${range.from}&to=${range.to}`);
   const {busy, message, run} = useAction();
+  const [day, setDay] = useState(null);
   const data = report.data;
   const currency = restaurant.currency;
   const daily = data ? data.daily.filter(d => d.currency === currency) : [];
@@ -39,11 +40,16 @@ export default function Reports({restaurant}) {
       </div>
       <div className="card">
         <h3>Daily revenue ({currency})</h3>
-        {daily.length ? <div className="bars" role="img" aria-label="Daily revenue chart">
-          {daily.map(d => <div className="bar" key={d.day} title={`${d.day}: ${money(d.total, currency)} from ${d.order_count} orders`}>
-            <span style={{height: `${Math.max(2, (d.total / max) * 100)}%`}}/><small>{d.day.slice(5)}</small>
-          </div>)}
-        </div> : <p>No completed orders in {currency} for this range.</p>}
+        {daily.length ? <>
+          {/* A tap (or a hover) on a day shows its figures: touch screens have no tooltips. */}
+          <div className="bars" aria-label="Daily revenue chart">
+            {daily.map(d => <button type="button" className={`bar${day?.day === d.day ? ' chosen' : ''}`} key={d.day} title={`${d.day}: ${money(d.total, currency)} from ${d.order_count} orders`}
+              aria-label={`${d.day}: ${money(d.total, currency)} from ${d.order_count} orders`} aria-pressed={day?.day === d.day} onClick={() => setDay(day?.day === d.day ? null : d)}>
+              <span style={{height: `${Math.max(2, (d.total / max) * 100)}%`}}/><small>{d.day.slice(5)}</small>
+            </button>)}
+          </div>
+          <p className="hint" role="status">{day ? `${day.day}: ${money(day.total, currency)} from ${day.order_count} ${day.order_count === 1 ? 'order' : 'orders'}` : 'Tap a day to see its figures.'}</p>
+        </> : <p>No completed orders in {currency} for this range.</p>}
       </div>
       <div className="grid report-grid">
         <div className="card">

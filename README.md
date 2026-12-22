@@ -43,9 +43,10 @@ More in [Screenshots](#screenshots) below.
 
 **For the restaurant**
 - Made for a tablet at the counter: four large service buttons (Tables, Kitchen, Orders, Bookings), everything else under More, and a checklist that walks a new restaurant to its first service.
-- Turn guest ordering, online booking and delivery on or off; with ordering off, the guest page is a menu to read.
+- Add-ons, turned on during setup or later: guest ordering, online booking, delivery, waitlist, checkout and tips, payment services, delivery apps (Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and more through HubRise or Mergeport; iFood), couriers for your own deliveries (DoorDash Drive, Stuart) and booking sites (TheFork, OpenTable, Collins), offered by country. Orders from any other app are typed in with a few taps.
+- Works by touch everywhere: drag kitchen tickets between stages and dishes into place on the menu, big buttons on tablets and phones.
 - Tables view with status, waiting table requests, open bills, quick dish search when adding to a bill, and settling the bill by cash, card or other method.
-- Kitchen board by stage with late-ticket highlighting, a full-screen kitchen display, kitchen tickets on a network printer, and sound and browser alerts for new orders and requests.
+- Kitchen board by stage, with tickets dragged or tapped to the next stage, late-ticket highlighting, a full-screen kitchen display, kitchen tickets on a network printer, and sound and browser alerts for new orders and requests.
 - Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff. The bookings also appear in Google Calendar, Apple Calendar or Outlook through a private calendar address.
 - Menu editing with photos, ordering and availability, and a printable paper menu in any of the menu's languages.
 - Reports for any date range: revenue, daily chart, best-selling dishes, order types, reservations, and CSV export.

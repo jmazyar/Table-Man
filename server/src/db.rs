@@ -13,7 +13,7 @@ use crate::{error::*, util::iso};
 pub type Conn = AnyConnection;
 
 /// Numbered schema changes, applied in order. Add new ones at the end; never edit an applied one.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql")), (7, include_str!("migration-7.sql")), (8, include_str!("migration-8.sql")), (9, include_str!("migration-9.sql")), (10, include_str!("migration-10.sql")), (11, include_str!("migration-11.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql")), (7, include_str!("migration-7.sql")), (8, include_str!("migration-8.sql")), (9, include_str!("migration-9.sql")), (10, include_str!("migration-10.sql")), (11, include_str!("migration-11.sql")), (12, include_str!("migration-12.sql"))];
 
 pub async fn connect(url: &str) -> Result<AnyPool, Box<dyn std::error::Error>> {
     sqlx::any::install_default_drivers();
@@ -132,7 +132,8 @@ enum Kind {
 }
 
 /// Column naming conventions: `*_at` are times, `*_id`, `*_count`, `*_number` and `*_total` are
-/// numbers, `items` is JSON, and a few known yes/no and number columns are listed here.
+/// numbers (except the ids other services give, which are text), `items` is JSON, and a few known
+/// yes/no and number columns are listed here.
 fn kind(name: &str) -> Kind {
     const FLAGS: [&str; 11] = ["tax_added", "available", "delivery_enabled", "accept_cash", "accept_card", "auto_confirm", "ordering_enabled", "reservations_enabled", "online_enabled", "waitlist_enabled", "tips_enabled"];
     const INTS: [&str; 12] = ["id", "total", "price", "position", "party_size", "weekday", "capacity", "token_version", "amount", "paid_part", "tax_rate", "tip"];
@@ -142,6 +143,8 @@ fn kind(name: &str) -> Kind {
         Kind::Flag
     } else if ["items", "split", "translations"].contains(&name) {
         Kind::Json
+    } else if ["external_id", "courier_id", "addon_id", "provider_id"].contains(&name) {
+        Kind::Text
     } else if INTS.contains(&name) || ["_id", "_count", "_number", "_total"].iter().any(|suffix| name.ends_with(suffix)) {
         Kind::Int
     } else {

@@ -48,6 +48,8 @@ pub struct Field {
 pub enum Does {
     Bookings,
     Orders,
+    /// Couriers for the restaurant's own deliveries (couriers.rs).
+    Couriers,
 }
 
 impl Does {
@@ -55,6 +57,7 @@ impl Does {
         match self {
             Does::Bookings => "bookings",
             Does::Orders => "orders",
+            Does::Couriers => "couriers",
         }
     }
 }
@@ -65,6 +68,9 @@ pub struct Service {
     /// How to get access: who to ask and what for.
     pub apply: &'static str,
     pub apply_url: &'static str,
+    /// Where the restaurant signs in to give TableMan a one-time code, with `{client_id}` for the
+    /// client ID typed in the form; empty when the keys alone are enough.
+    pub authorize: &'static str,
 }
 
 const OAUTH_KEYS: [Field; 2] = [
@@ -81,6 +87,7 @@ pub const THEFORK: Service = Service {
     ],
     apply: "TheFork connects other software only after an agreement. Email TheFork's integrations team: ask for access to the B2B API for your restaurant, with the reservations permission. They send a client ID and a client secret.",
     apply_url: "mailto:integrations@thefork.com?subject=B2B%20API%20access%20for%20my%20restaurant",
+    authorize: "",
 };
 
 pub const OPENTABLE: Service = Service {
@@ -92,6 +99,7 @@ pub const OPENTABLE: Service = Service {
     ],
     apply: "OpenTable connects partners only: the partner applies to OpenTable, and then the restaurant asks OpenTable to connect it to that partner's Sync API access. The partner's client ID and secret go here.",
     apply_url: "https://www.opentable.com/restaurant-solutions/api-partners/become-a-partner/",
+    authorize: "",
 };
 
 pub const COLLINS: Service = Service {
@@ -103,6 +111,7 @@ pub const COLLINS: Service = Service {
     ],
     apply: "Ask your Collins account manager for API access for your venue. They send a user ID and an API key. Collins marks its booking list for other software as old, so it may stop working.",
     apply_url: "https://developers.designmynight.com/epos-crm-integrations/epos-integration",
+    authorize: "",
 };
 
 pub const MERGEPORT: Service = Service {
@@ -110,6 +119,7 @@ pub const MERGEPORT: Service = Service {
     fields: &[Field { id: "api_key", label: "API key", hint: "Mergeport's key for your site.", secret: true }],
     apply: "Mergeport passes on orders from Wolt, Uber Eats, Lieferando and Just Eat, foodora, Deliveroo and more. Ask Mergeport for a site and its API key, then connect your delivery apps to that site in Mergeport. Mergeport charges a monthly fee.",
     apply_url: "mailto:hello@mergeport.com?subject=Ordering%20API%20site%20for%20my%20restaurant",
+    authorize: "",
 };
 
 pub const IFOOD: Service = Service {
@@ -121,6 +131,19 @@ pub const IFOOD: Service = Service {
     ],
     apply: "Create an app on iFood's developer portal (it gives a client ID and secret and a test store), then pass iFood's certification for orders before using it with your real store.",
     apply_url: "https://developer.ifood.com.br/",
+    authorize: "",
+};
+
+pub const HUBRISE: Service = Service {
+    does: Does::Orders,
+    fields: &[
+        Field { id: "client_id", label: "Client ID", hint: "From the OAuth client you create in HubRise: Settings → Developer.", secret: false },
+        Field { id: "client_secret", label: "Client secret", hint: "", secret: true },
+        Field { id: "code", label: "Code from HubRise", hint: "Type the client ID, press “Get the code from HubRise”, allow access to your location and copy the code it shows.", secret: true },
+    ],
+    apply: "HubRise passes on orders from Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and many ordering websites, and tells them when you accept, cook or finish an order. Open a HubRise account, connect your delivery apps to your location there, then create an OAuth client under Settings → Developer. HubRise charges per location and month.",
+    apply_url: "https://www.hubrise.com/apps",
+    authorize: "https://manager.hubrise.com/oauth2/v1/authorize?redirect_uri=urn:ietf:wg:oauth:2.0:oob&client_id={client_id}&scope=location[orders.write]",
 };
 
 /// The service of an add-on, if it is one.
@@ -131,16 +154,16 @@ pub fn of(addon: &str) -> Option<&'static Service> {
     }
 }
 
-fn base(variable: &str, default: &str) -> String {
+pub(crate) fn base(variable: &str, default: &str) -> String {
     std::env::var(variable).unwrap_or_else(|_| default.into()).trim_end_matches('/').to_string()
 }
 
-fn text<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
+pub(crate) fn text<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
     object.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
 /// Sends a request and reads its JSON answer; the error says what the service said.
-async fn call(name: &str, request: reqwest::RequestBuilder) -> Result<Value, String> {
+pub(crate) async fn call(name: &str, request: reqwest::RequestBuilder) -> Result<Value, String> {
     let response = request.send().await.map_err(|e| format!("Cannot reach {name}. Check this computer's internet connection. ({e})"))?;
     let status = response.status();
     let body: Value = response.json().await.unwrap_or(Value::Null);
@@ -157,12 +180,12 @@ fn tokens() -> &'static Mutex<HashMap<String, (String, i64)>> {
     TOKENS.get_or_init(Default::default)
 }
 
-fn cached(key: &str) -> Option<String> {
+pub(crate) fn cached(key: &str) -> Option<String> {
     let tokens = tokens().lock().unwrap_or_else(|e| e.into_inner());
     tokens.get(key).filter(|(_, until)| *until > now_ms()).map(|(token, _)| token.clone())
 }
 
-fn remember(key: &str, token: &str, seconds: i64) {
+pub(crate) fn remember(key: &str, token: &str, seconds: i64) {
     let until = now_ms() + (seconds - 120).max(60) * 1000;
     tokens().lock().unwrap_or_else(|e| e.into_inner()).insert(key.to_string(), (token.to_string(), until));
 }
@@ -632,6 +655,128 @@ mod ifood {
     }
 }
 
+mod hubrise {
+    use super::*;
+
+    fn api() -> String {
+        base("HUBRISE_API_BASE", "https://api.hubrise.com/v1")
+    }
+
+    /// The one-time code from HubRise for a token that does not expire, and the location it is for.
+    pub async fn exchange(secret: &Map<String, Value>) -> Result<(String, String), String> {
+        let url = format!("{}/token", base("HUBRISE_OAUTH_BASE", "https://manager.hubrise.com/oauth2/v1"));
+        let request = crate::payments::client()
+            .post(url)
+            .basic_auth(text(secret, "client_id"), Some(text(secret, "client_secret")))
+            .form(&[("code", text(secret, "code"))]);
+        let answer = call("HubRise", request).await?;
+        let token = answer["access_token"].as_str().ok_or("HubRise sent no access token: get a new code and try again.")?;
+        let location = answer["location_id"].as_str().ok_or("This code is not for a location: allow access to your location in HubRise.")?;
+        Ok((token.to_string(), location.to_string()))
+    }
+
+    fn request(secret: &Map<String, Value>, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        crate::payments::client().request(method, format!("{}{path}", api())).header("X-Access-Token", text(secret, "access_token"))
+    }
+
+    /// The keys work if HubRise takes TableMan's "passive callback": the list of changed orders
+    /// TableMan then asks for, as it needs no public address.
+    pub async fn check(secret: &Map<String, Value>) -> Result<(), String> {
+        let body = json!({"url": null, "events": {"order": ["create", "update"]}});
+        call("HubRise", request(secret, reqwest::Method::POST, "/callback").json(&body)).await.map(|_| ())
+    }
+
+    /// "9.00 EUR" as 900.
+    fn amount(value: &Value) -> i64 {
+        value.as_str().and_then(|t| t.split_whitespace().next()).and_then(|n| n.parse::<f64>().ok()).map(|v| (v * 100.0).round() as i64).unwrap_or(0)
+    }
+
+    fn number(value: &Value) -> i64 {
+        value.as_i64().or_else(|| value.as_str().and_then(|t| t.parse::<f64>().ok()).map(|q| q.round() as i64)).unwrap_or(1).max(1)
+    }
+
+    fn order(o: &Value) -> Option<Order> {
+        let lines = o["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| {
+                let mut name = item["product_name"].as_str().unwrap_or("Item").to_string();
+                if let Some(size) = item["sku_name"].as_str().filter(|s| !s.is_empty()) {
+                    name.push_str(&format!(" {size}"));
+                }
+                let options: Vec<String> = item["options"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|o| Some(if o["removed"].as_bool() == Some(true) { format!("no {}", o["name"].as_str()?) } else { o["name"].as_str()?.to_string() }))
+                    .collect();
+                if !options.is_empty() {
+                    name.push_str(&format!(" ({})", options.join(", ")));
+                }
+                if let Some(note) = item["customer_notes"].as_str().filter(|n| !n.is_empty()) {
+                    name.push_str(&format!(" – {note}"));
+                }
+                let quantity = number(&item["quantity"]);
+                let subtotal = amount(&item["subtotal"]);
+                Line { name, quantity, price: if subtotal > 0 { subtotal / quantity } else { amount(&item["price"]) } }
+            })
+            .collect();
+        let customer = &o["customer"];
+        let delivery = o["service_type"].as_str() == Some("delivery");
+        let address: Vec<&str> = ["address_1", "address_2", "postal_code", "city"].iter().filter_map(|k| customer[*k].as_str()).filter(|s| !s.is_empty()).collect();
+        let reference = o["collection_code"].as_str().or(o["ref"].as_str()).or(o["id"].as_str()).unwrap_or("");
+        Some(Order {
+            id: o["id"].as_str()?.to_string(),
+            label: format!("{} #{reference}", o["channel"].as_str().filter(|c| !c.is_empty()).unwrap_or("HubRise")),
+            lines,
+            customer: full_name(customer["first_name"].as_str().unwrap_or(""), customer["last_name"].as_str().unwrap_or(""), "Guest"),
+            phone: customer["phone"].as_str().unwrap_or("").to_string(),
+            address: delivery.then(|| address.join(" ")),
+            delivery,
+            note: o["customer_notes"].as_str().filter(|n| !n.is_empty()).map(str::to_string),
+            cancelled: matches!(o["status"].as_str(), Some("cancelled" | "rejected" | "delivery_failed")),
+        })
+    }
+
+    /// New and changed orders since the last time; each event is acknowledged once read.
+    pub async fn orders(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<Vec<Order>, String> {
+        let events = call("HubRise", request(secret, reqwest::Method::GET, "/callback/events")).await?;
+        let mut found = Vec::new();
+        for event in events.as_array().into_iter().flatten() {
+            let (Some(event_id), Some(order_id)) = (event["id"].as_str(), event["order_id"].as_str()) else { continue };
+            if event["resource_type"].as_str() == Some("order") {
+                let location = event["location_id"].as_str().unwrap_or(text(settings, "location_id"));
+                let path = format!("/locations/{}/orders/{}", urlencode(location), urlencode(order_id));
+                if let Some(order) = order(&call("HubRise", request(secret, reqwest::Method::GET, &path)).await?) {
+                    found.push(order);
+                }
+            }
+            call("HubRise", request(secret, reqwest::Method::DELETE, &format!("/callback/events/{}", urlencode(event_id)))).await?;
+        }
+        Ok(found)
+    }
+
+    /// TableMan's order status as HubRise's, which passes it on to the delivery app.
+    pub async fn status(settings: &Map<String, Value>, secret: &Map<String, Value>, id: &str, status: &str, previous: &str) -> Result<(), String> {
+        let mut body = json!({"status": match status {
+            "accepted" => "accepted",
+            "preparing" => "in_preparation",
+            "ready" => "awaiting_collection",
+            "completed" => "completed",
+            "cancelled" if previous == "new" => "rejected",
+            "cancelled" => "cancelled",
+            _ => return Ok(()),
+        }});
+        if status == "accepted" {
+            // When it will be ready, as HubRise asks with an accepted order: in 20 minutes.
+            body["confirmed_time"] = json!((Utc::now() + chrono::Duration::minutes(20)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        }
+        let path = format!("/locations/{}/orders/{}", urlencode(text(settings, "location_id")), urlencode(id));
+        call("HubRise", request(secret, reqwest::Method::PATCH, &path).json(&body)).await.map(|_| ())
+    }
+}
+
 /// Adds an order from a delivery app to the kitchen, or cancels one the app cancelled. Returns
 /// whether anything changed.
 async fn save_order(c: &mut Conn, owner: i64, addon: &str, o: &Order) -> Result<bool, ApiError> {
@@ -712,6 +857,7 @@ pub async fn order_changed(st: St, owner: i64, order: i64, status: String, previ
     let result = match addon.as_str() {
         "mergeport" => mergeport::status(&connection.secret, &id, &status, &previous).await,
         "ifood" => ifood::status(&connection.secret, &id, &status).await,
+        "hubrise" => hubrise::status(&connection.settings, &connection.secret, &id, &status, &previous).await,
         _ => return,
     };
     if let Err(problem) = result {
@@ -723,18 +869,18 @@ pub async fn order_changed(st: St, owner: i64, order: i64, status: String, previ
     }
 }
 
-fn urlencode(value: &str) -> String {
+pub(crate) fn urlencode(value: &str) -> String {
     url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
 }
 
 /// A connected service's settings, keys and when it was last fetched.
-struct Connection {
-    settings: Map<String, Value>,
-    secret: Map<String, Value>,
-    zone: chrono_tz::Tz,
+pub(crate) struct Connection {
+    pub settings: Map<String, Value>,
+    pub secret: Map<String, Value>,
+    pub zone: chrono_tz::Tz,
 }
 
-async fn connection(c: &mut Conn, owner: i64, addon: &str) -> Result<Option<Connection>, ApiError> {
+pub(crate) async fn connection(c: &mut Conn, owner: i64, addon: &str) -> Result<Option<Connection>, ApiError> {
     let row = sqlx::query("SELECT a.settings,a.secret,o.timezone FROM addons a JOIN owners o ON o.id=a.owner_id WHERE a.owner_id=$1 AND a.addon_id=$2 AND a.enabled=1")
         .bind(owner)
         .bind(addon)
@@ -748,7 +894,7 @@ async fn connection(c: &mut Conn, owner: i64, addon: &str) -> Result<Option<Conn
 }
 
 /// Remembers the result of a fetch with the add-on's settings: when, how many, and any problem.
-async fn note(st: &St, owner: i64, addon: &str, update: impl FnOnce(&mut Map<String, Value>)) -> Result<(), ApiError> {
+pub(crate) async fn note(st: &St, owner: i64, addon: &str, update: impl FnOnce(&mut Map<String, Value>)) -> Result<(), ApiError> {
     let mut c = st.db.acquire().await?;
     let stored: Option<Option<String>> = sqlx::query_scalar("SELECT settings FROM addons WHERE owner_id=$1 AND addon_id=$2")
         .bind(owner)
@@ -780,6 +926,9 @@ pub async fn sync(st: &St, owner: i64, addon: &str) -> Result<usize, ApiError> {
     }) else {
         return Err(bad("Connect this service first."));
     };
+    if of(addon).is_some_and(|s| s.does == Does::Couriers) {
+        return crate::couriers::refresh(st, owner, addon, &connection).await;
+    }
     // From a little before the last fetch, so nothing between two fetches is missed; the first
     // time, the last 30 days.
     let started = now_ms();
@@ -791,6 +940,7 @@ pub async fn sync(st: &St, owner: i64, addon: &str) -> Result<usize, ApiError> {
         "collins" => collins::bookings(settings, secret, since, connection.zone).await.map(Fetched::Bookings),
         "mergeport" => mergeport::orders(secret).await.map(Fetched::Orders),
         "ifood" => ifood::orders(settings, secret).await.map(Fetched::Orders),
+        "hubrise" => hubrise::orders(settings, secret).await.map(Fetched::Orders),
         _ => return Err(bad("This service has nothing to fetch.")),
     };
     let fetched = match fetched {
@@ -921,7 +1071,8 @@ pub async fn booking_cancelled(st: St, owner: i64, addon: String, id: String) {
 fn every(addon: &str) -> u64 {
     match addon {
         "ifood" => 1,
-        "mergeport" => 2,
+        "mergeport" | "hubrise" => 2,
+        "doordash_drive" | "stuart" => 2,
         _ => 4,
     }
 }
@@ -966,6 +1117,7 @@ pub fn view(service: &Service, settings: Option<&str>, has_secret: bool) -> Valu
         "fields": fields,
         "apply": service.apply,
         "apply_url": service.apply_url,
+        "authorize": service.authorize,
         "connected": has_secret,
         "checked_at": settings.get("_checked_at").and_then(Value::as_i64).map(iso),
         "last_change": settings.get("_last_change").and_then(Value::as_i64).map(iso),
@@ -990,13 +1142,21 @@ async fn connect(State(st): State<St>, user: AuthUser, Path(id): Path<String>, B
             secret.insert(key.into(), value);
         }
     }
+    // HubRise gives a one-time code: it becomes a lasting token and the location it is for.
+    if id == "hubrise" {
+        let (token, location) = hubrise::exchange(&secret).await.map_err(|problem| bad(format!("These details do not work yet. {problem}")))?;
+        secret.remove("code");
+        secret.insert("access_token".into(), json!(token));
+        settings.insert("location_id".into(), json!(location));
+    }
     let checked = match id.as_str() {
         "thefork" => thefork::check(&settings, &secret).await,
         "opentable" => opentable::check(&settings, &secret).await,
         "collins" => collins::check(&settings, &secret).await,
         "mergeport" => mergeport::check(&secret).await,
         "ifood" => ifood::check(&settings, &secret).await,
-        _ => Ok(()),
+        "hubrise" => hubrise::check(&secret).await,
+        courier => crate::couriers::check(courier, &settings, &secret).await,
     };
     checked.map_err(|problem| bad(format!("These details do not work yet. {problem}")))?;
     {

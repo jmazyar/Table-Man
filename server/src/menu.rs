@@ -136,6 +136,7 @@ pub fn routes() -> Router<St> {
         .route("/menu/{id}/availability", put(availability))
         .route("/menu/{id}/photo", put(upload_photo).delete(delete_photo))
         .route("/menu/{id}/move", post(move_item))
+        .route("/menu/order", put(set_order))
         .route("/menu/languages", get(get_languages).put(save_languages))
 }
 
@@ -433,6 +434,31 @@ async fn move_item(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(bod
     }
     for (position, item) in ids.iter().enumerate() {
         sqlx::query("UPDATE menu SET position=$1 WHERE id=$2").bind(position as i64 + 1).bind(*item).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    ok()
+}
+
+#[derive(Deserialize)]
+struct MenuOrder {
+    ids: Option<Vec<i64>>,
+}
+
+/// Puts the whole menu in a new order, as dragged on a screen: every dish of the menu, once.
+async fn set_order(State(st): State<St>, user: AuthUser, Body(body): Body<MenuOrder>) -> ApiResult {
+    let owner = user.require(Role::Manager)?;
+    let wanted = body.ids.ok_or_else(invalid)?;
+    let _guard = st.lock.lock().await;
+    let mut tx = st.db.begin().await?;
+    let mut current: Vec<i64> = sqlx::query_scalar("SELECT id FROM menu WHERE owner_id=$1").bind(owner).fetch_all(&mut *tx).await?;
+    let mut sorted = wanted.clone();
+    sorted.sort_unstable();
+    current.sort_unstable();
+    if sorted != current {
+        return Err(bad("The menu has changed. Refresh the page and try again."));
+    }
+    for (position, item) in wanted.iter().enumerate() {
+        sqlx::query("UPDATE menu SET position=$1 WHERE id=$2 AND owner_id=$3").bind(position as i64 + 1).bind(*item).bind(owner).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     ok()

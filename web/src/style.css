@@ -355,7 +355,10 @@ section[hidden] { display: none; }
 .stat { display: flex; flex-direction: column; gap: 4px; padding: 20px; }
 .stat strong { font-size: 1.8rem; letter-spacing: -.03em; }
 .bars { display: flex; align-items: flex-end; gap: 4px; height: 200px; margin-top: 16px; overflow-x: auto; }
-.bar { flex: 1 0 18px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.bar { flex: 1 0 18px; height: 100%; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px;
+  padding: 0; border-radius: 6px; background: transparent; color: var(--ink); font-weight: 400; }
+.bar:hover:not(:disabled) { transform: none; filter: none; }
+.bar.chosen span { background: var(--ink); }
 .bar span { width: 100%; border-radius: 6px 6px 2px 2px; background: linear-gradient(#3f7a5b, var(--accent)); }
 .bar small { font-size: .62rem; white-space: nowrap; }
 .report-grid { margin-top: 18px; grid-template-columns: 3fr 2fr; }
@@ -957,3 +960,44 @@ body:has(.guest-dark) .header-link:hover { background: #ffffff14; }
   .guest-hero-photo { width: 96px; height: 96px; }
   .layout-minimal .guest-hero { padding: 28px 0 22px; }
 }
+
+/* Touch: drag and drop (lib/drag.jsx). A held card lifts, the stage under the finger lights up. */
+[data-draggable] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: grab; }
+[data-lifted] { opacity: .35; }
+[data-over] { outline: 3px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+.drag-ghost { position: fixed; z-index: 100; transform: translate(-50%, -120%); padding: 12px 18px; border-radius: 12px; background: var(--ink); color: #fff;
+  font-weight: 700; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); pointer-events: none; white-space: nowrap; }
+.drop-bar { position: fixed; z-index: 90; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; padding: 12px max(4%, 16px) calc(12px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, .96); box-shadow: 0 -6px 20px rgba(0, 0, 0, .12); }
+.drop-target { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 72px; border: 2px dashed var(--accent); border-radius: 14px;
+  color: var(--accent); font-weight: 700; font-size: 1.1rem; }
+.drop-target.danger { border-color: var(--danger); }
+.hint { color: var(--muted); font-size: .9rem; }
+
+/* Staff picking dishes: how many of each are in the order, and steppers to change it. */
+.floor-menu button { position: relative; }
+.floor-menu button.picked { box-shadow: inset 0 0 0 2px var(--accent); }
+.picked-count { position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: .85rem; line-height: 26px; text-align: center; }
+.floor-cart .cart-line { padding: 4px 0; }
+.stepper { display: inline-flex; align-items: center; gap: 8px; }
+.stepper button { width: 46px; padding: 0; font-size: 1.4rem; }
+.stepper b { min-width: 24px; text-align: center; }
+
+/* Touch screens: bigger targets, no zoom when a field gets focus, no hover lift. */
+@media (pointer: coarse) {
+  button, .button-link { min-height: 48px; }
+  button.text { min-height: 44px; padding: 10px 12px; }
+  input, select, textarea { font-size: 16px; }
+  input[type='checkbox'], input[type='radio'] { width: 24px; height: 24px; min-height: 24px; }
+  button:hover:not(:disabled) { transform: none; filter: none; }
+  button:active:not(:disabled) { filter: brightness(.92); }
+  .item-actions { gap: 4px; }
+  .stepper button { width: 52px; min-height: 52px; }
+}
+
+/* A courier for an own delivery order (Orders), and its progress on the kitchen ticket. */
+.courier { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.courier p { margin: 0; }
+.ticket-courier { margin: 6px 0 0; font-weight: 700; color: var(--accent); }

@@ -107,7 +107,6 @@ function seed() {
       hero_color: '#355e43', hero_message: 'Make yourself at home. Good food is just a few taps away.', hero_style: 'garden',
       timezone: localZone(), duration: 90, capacity: null, auto_confirm: false, ordering_enabled: true, reservations_enabled: true,
     },
-    providers: {DE: ['stripe']},
     hours, menu, orders, reservations,
     tables: {2: 'occupied', 3: 'occupied', 5: 'occupied', 7: 'cleaning'},
     requests: [{id: 1, owner_id: 1, table_number: 2, request_type: 'bill', status: 'new', created_at: iso(now - 3 * MINUTE), completed_at: null}],
@@ -175,7 +174,10 @@ const ADDONS = [
   ['paystack', 'paying', 'Paystack', 'Online payment in Africa: cards, bank transfers, USSD and mobile money.', 'service', 'NG GH ZA KE CI', '#payments'],
   ['sumup', 'paying', 'SumUp card readers', "SumUp's card readers take the payment the checkout screen or staff send them.", 'service', 'AT BE BG BR CH CL CO CY CZ DE DK EE ES FI FR GB GR HR HU IE IT LT LU LV MT NL NO PE PL PT RO SE SI SK US', '#payments'],
   ['mergeport', 'delivery_apps', 'Wolt, Uber Eats, Lieferando and more (Mergeport)', 'Orders from Wolt, Uber Eats, Lieferando and Just Eat, foodora, Deliveroo and other apps, through one Mergeport connection.', 'service', 'AT BE CH CZ DE DK EE ES FI FR GB HU IE IT LT LU LV NL NO PL PT SE SK', null],
+  ['hubrise', 'delivery_apps', 'Uber Eats, Deliveroo, Just Eat, Glovo, Wolt and more (HubRise)', 'Orders from Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and many ordering websites, through one HubRise connection.', 'service', 'AE AL AM AR AT AU AZ BE BG CA CH CI CL CR CY CZ DE DK DO EC EE ES FI FR GB GE GR GT HR HU IE IL IS IT JP KE KG KW KZ LK LT LU LV MA MD ME MK MT MX NG NL NO NZ PA PL PT RO RS SE SI SK SV TN TR TW UA UG US ZA', null],
   ['ifood', 'delivery_apps', 'iFood', 'Orders from iFood, fetched every 30 seconds, which also keeps your store open on iFood.', 'service', 'BR', null],
+  ['doordash_drive', 'couriers', 'DoorDash Drive', 'A DoorDash courier for your own delivery orders.', 'service', 'US CA AU NZ', null, 'delivery'],
+  ['stuart', 'couriers', 'Stuart', 'A Stuart courier for your own delivery orders.', 'service', 'FR GB ES PL PT', null, 'delivery'],
   ['thefork', 'booking_sites', 'TheFork', 'Bookings from TheFork and TripAdvisor (formerly also Bookatable).', 'service', 'AT AU BE CH DE DK ES FR GB IT LU MC NL PT SE', null],
   ['opentable', 'booking_sites', 'OpenTable', 'Bookings from OpenTable.', 'service', 'AE AU CA DE GB HK IE JP MX NL NZ SG US', null],
   ['collins', 'booking_sites', 'Collins (DesignMyNight)', 'Bookings from Collins and DesignMyNight.', 'service', 'GB IE', null],
@@ -186,6 +188,7 @@ const ADDON_GROUPS = [
   {id: 'guests', title: 'For your guests', about: 'What guests can do from their phone: at the table, at the door and at home.'},
   {id: 'paying', title: 'Taking payment', about: 'Cash and your own card terminal always work. These add a checkout screen and payment services; each service charges its own fees.'},
   {id: 'delivery_apps', title: 'Delivery apps', about: 'Orders from delivery apps go straight to the kitchen, marked as paid in the app. The program on your computer connects them with the keys each service gives you; the demo cannot.'},
+  {id: 'couriers', title: 'Couriers', about: 'A courier for your own delivery orders, sent with one tap from the order. The program on your computer connects them with the keys each service gives you; the demo cannot.'},
   {id: 'booking_sites', title: 'Booking sites', about: 'Bookings made on these sites come into the Bookings tab. The program on your computer connects them with the keys each site gives you; the demo cannot.'},
   {id: 'extras', title: 'More', about: 'Being found online, and a menu in more languages.'},
 ];
@@ -393,34 +396,10 @@ function csv(query) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Payment and delivery services, as in the server's catalog
+// Countries, as in the server's list
 
 const COUNTRY_NAMES = {AU: 'Australia', CA: 'Canada', CH: 'Switzerland', CN: 'China', DE: 'Germany', ES: 'Spain', FR: 'France',
   GB: 'United Kingdom', HK: 'Hong Kong SAR China', IT: 'Italy', NL: 'Netherlands', SG: 'Singapore', US: 'United States'};
-const STRIPE = ['AU', 'CA', 'CH', 'DE', 'ES', 'FR', 'GB', 'HK', 'IT', 'NL', 'SG', 'US'];
-function providersFor(country) {
-  const list = [];
-  const add = (id, name, type, website) => list.push({id, name, type, website});
-  if (STRIPE.includes(country)) add('stripe', 'Stripe', 'payment', 'https://stripe.com/global');
-  if (country === 'DE') {
-    add('paypal', 'PayPal', 'payment', 'https://www.paypal.com/de/business');
-    add('lieferando', 'Lieferando', 'delivery', 'https://www.lieferando.de/partner/anmelden/');
-    add('uber_eats', 'Uber Eats', 'delivery', 'https://merchants.ubereats.com/de/de/business/restaurants/');
-    add('wolt', 'Wolt', 'delivery', 'https://explore.wolt.com/en/aut/contact');
-  }
-  if (['US', 'GB', 'CA', 'AU', 'ES', 'CH'].includes(country)) add('uber_eats', 'Uber Eats', 'delivery', 'https://merchants.ubereats.com/');
-  if (['US', 'CA', 'AU'].includes(country)) add('doordash', 'DoorDash', 'delivery', 'https://get.doordash.com/');
-  if (country === 'GB') add('just_eat', 'Just Eat', 'delivery', 'https://restaurants.just-eat.co.uk/');
-  if (country === 'ES') add('glovo', 'Glovo', 'delivery', 'https://sell.glovoapp.com/');
-  if (country === 'CH') add('just_eat_ch', 'Just Eat', 'delivery', 'https://www.just-eat.ch/');
-  if (country === 'HK') add('foodpanda', 'foodpanda', 'delivery', 'https://www.foodpanda.hk/');
-  if (country === 'SG') { add('foodpanda', 'foodpanda', 'delivery', 'https://partner.foodpanda.sg/'); add('grabfood', 'GrabFood', 'delivery', 'https://www.grab.com/sg/merchant/food/'); }
-  if (country === 'CN') {
-    add('wechat_pay', 'WeChat Pay', 'payment', 'https://pay.wechatpay.cn/'); add('alipay', 'Alipay', 'payment', 'https://b.alipay.com/');
-    add('meituan', 'Meituan Waimai', 'delivery', 'https://kd.meituan.com/'); add('eleme', 'Ele.me', 'delivery', 'https://www.ele.me/');
-  }
-  return list;
-}
 const countries = filter => Object.entries(COUNTRY_NAMES).filter(([code]) => filter(code))
   .sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => ({code, name}));
 
@@ -636,12 +615,6 @@ const routes = [
   ['PUT', /^\/me$/, (m, body) => {
     const name = trimmed(body.name), tables = int(body.tables_count);
     if (!name || name.length > 120 || !(tables >= 1 && tables <= 500)) throw invalid();
-    const country = body.country_code ?? r().country_code ?? '';
-    if (Array.isArray(body.selected_providers)) {
-      const allowed = providersFor(country).map(p => p.id);
-      if (!body.selected_providers.every(id => allowed.includes(id))) throw bad('Invalid providers for the selected country');
-      if (country) db.providers[country] = [...body.selected_providers];
-    }
     const review = trimmed(body.google_review_url);
     if (review && !/^https:\/\/([a-z0-9-]+\.)*(google\.com|g\.page|maps\.app\.goo\.gl)(\/|$)/i.test(review)) throw bad('Enter a valid HTTPS Google review link');
     Object.assign(r(), {name, tables_count: tables});
@@ -669,10 +642,6 @@ const routes = [
   }],
   ['PUT', /^\/design\/image$/, (m, body) => { photos.hero = photoUrl(body); return OK; }],
   ['DELETE', /^\/design\/image$/, () => { delete photos.hero; return OK; }],
-  ['GET', /^\/providers$/, (m, body, query) => {
-    const country = query.get('country') || '';
-    return {providers: providersFor(country), selected: [...(db.providers[country] || [])].sort()};
-  }],
   ['GET', /^\/network$/, () => ({address: location.origin, local_address: null, loopback_only: false, devices: [
     {address: '192.168.1.42', agent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1',
       user: 'Sam', seen_at: new Date(Date.now() - 180000).toISOString(), this_device: false},
@@ -780,10 +749,6 @@ const routes = [
     return {restored: {menu: db.menu.length, orders: db.orders.length}};
   }],
   ['GET', /^\/countries$/, () => countries(() => true)],
-  ['GET', /^\/provider-countries$/, () => countries(code => {
-    const list = providersFor(code);
-    return list.some(p => p.type === 'payment') && list.some(p => p.type === 'delivery');
-  })],
 
   ['GET', /^\/menu$/, () => menuItems()],
   ['GET', /^\/menu\/languages$/, () => ({...languagesView(), known: LANGUAGES.map(([code, name]) => ({code, name}))})],
@@ -833,6 +798,14 @@ const routes = [
     if (target === null) throw invalid();
     if (target >= 0 && target < items.length) [items[index], items[target]] = [items[target], items[index]];
     items.forEach((item, i) => { item.position = i + 1; });
+    return OK;
+  }],
+  ['POST', /^\/orders\/\d+\/courier$/, () => { throw bad('Couriers work in TableMan on your own computer, not in this demo.'); }],
+  ['PUT', /^\/menu\/order$/, (m, body) => {
+    const ids = Array.isArray(body.ids) ? body.ids : null;
+    if (!ids) throw invalid();
+    if ([...ids].sort((a, b) => a - b).join() !== db.menu.map(i => i.id).sort((a, b) => a - b).join()) throw bad('The menu has changed. Refresh the page and try again.');
+    ids.forEach((id, i) => { db.menu.find(entry => entry.id === id).position = i + 1; });
     return OK;
   }],
 
