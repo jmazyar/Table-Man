@@ -1,13 +1,11 @@
 import React, {useEffect, useState} from 'react';
 import QRCode from 'qrcode';
 import {api, send} from '../lib/api';
-import {money} from '../lib/format';
+import {money, percent} from '../lib/format';
 import {useAction} from '../lib/hooks';
 import {printReceipt} from '../guest/Receipt';
 
 /** A rate in hundredths of a percent: 19 %, 7.5 %. */
-const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximumFractionDigits: 2})} %`;
-
 /**
  * A table's open bill to hand to the guests, on paper from the browser or the receipt printer.
  * With bank details saved (More → Checkout screen), it carries a code the guests scan with their

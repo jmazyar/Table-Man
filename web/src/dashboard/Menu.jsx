@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
-import {direction, money, translator} from '../lib/format';
+import {direction, money, priceInput, translator} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import MenuEditor from './MenuEditor';
 import MenuLanguages from './MenuLanguages';
@@ -128,7 +128,7 @@ export default function Menu({restaurant, canEdit}) {
         <label>Description<textarea name="description" rows="4" maxLength="500"/></label>
         <label>Allergens<input name="allergens" maxLength="500" placeholder="e.g. milk, wheat"/></label>
         <label>Photo <span className="optional">(optional, JPEG or PNG, up to 5 MB)</span><input name="photo" type="file" accept="image/jpeg,image/png"/></label>
-        <label>Price in {restaurant.currency}<input name="price" type="number" min="0" max="100000" step="0.01" required/></label>
+        <label>Price in {restaurant.currency}<input name="price" type="number" min="0" {...priceInput(restaurant.currency)} required/></label>
         <button disabled={busy}>Add to menu</button>
       </form>}
     </div>

@@ -20,10 +20,13 @@ export function usePolling(callback, ms, deps = []) {
 export function useResource(path, {poll = 0, enabled = true} = {}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  // A slow answer for an earlier path (another day or filter) must not replace the current one.
+  const current = useRef(path);
+  current.current = path;
   const reload = useCallback(async () => {
     if (!enabled || !path) return;
-    try { setData(await api(path)); setError(''); }
-    catch (e) { setError(e.message); }
+    try { const result = await api(path); if (current.current === path) { setData(result); setError(''); } }
+    catch (e) { if (current.current === path) setError(e.message); }
   }, [path, enabled]);
   useEffect(() => { setData(null); }, [path]);
   usePolling(reload, poll || 24 * 3600 * 1000, [reload]);

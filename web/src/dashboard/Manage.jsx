@@ -6,7 +6,7 @@ import {useResource} from '../lib/hooks';
 /** Marks a checklist step done for the whole restaurant, on every device. The TableMan server
  * counts what it can see itself (dishes, orders, hours, team); these are the steps it cannot. */
 export function markSetup(me, step, done = true) {
-  return api('/setup', send('PUT', {step, done})).catch(() => null);
+  return api('/setup', send('PUT', {step, done}));
 }
 
 /** Everything that is not needed during service, as large tiles. */
@@ -26,10 +26,13 @@ export default function Manage({me, pages}) {
 export function SetupChecklist({me, compact = false}) {
   const setup = useResource('/setup');
   const [progress, setProgress] = useState(null);
+  const [failed, setFailed] = useState('');
   const data = progress || setup.data;
   if (!data) return null;
   const marked = data.marked || {};
-  const mark = async (step, done = true) => { const next = await markSetup(me, step, done); if (next) setProgress(next); };
+  const mark = async (step, done = true) => {
+    try { setProgress(await markSetup(me, step, done)); setFailed(''); } catch (e) { setFailed(e.message); }
+  };
 
   const essential = [
     {id: 'details', label: 'Check your restaurant details', hint: 'Name, number of tables, country and currency.', href: '#settings',
@@ -62,7 +65,7 @@ export function SetupChecklist({me, compact = false}) {
       <span className="setup-mark" aria-hidden="true">{step.done ? '✓' : ''}</span>
       <div><a href={step.href} {...(step.external ? {target: '_blank', rel: 'noreferrer'} : {})}>{step.label}</a>
         <small>{step.hint}</small></div>
-      {!step.done && <button type="button" className="text" onClick={() => mark(step.id)}>Mark done</button>}
+      {!step.done && <button type="button" className="text" aria-label={`Mark done: ${step.label}`} onClick={() => mark(step.id)}>Mark done</button>}
       <span className="visually-hidden">{step.done ? 'Done' : 'Not done yet'}</span>
     </li>)}
   </ol>;
@@ -73,6 +76,7 @@ export function SetupChecklist({me, compact = false}) {
       <div><h3>Ready for service</h3><p>{ready ? 'The essentials are done. You are ready for your first guests.' : `${done} of ${essential.length} essential steps done.`}</p></div>
       <button type="button" className="text" onClick={() => mark('hidden')}>Hide this list</button>
     </div>
+    {failed && <p role="alert">{failed}</p>}
     {list(essential)}
     <details className="setup-optional" open={ready}>
       <summary>When you have time: {optionalDone} of {optional.length} done</summary>

@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {api} from '../lib/api';
-import {money} from '../lib/format';
+import {money, percent} from '../lib/format';
 import {usePolling} from '../lib/hooks';
 
 /** Prints only the receipt on the page, on narrow receipt paper or a normal page. */
@@ -12,8 +12,6 @@ export function printReceipt() {
 }
 
 /** A rate in hundredths of a percent: 19 %, 7.5 %. */
-const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximumFractionDigits: 2})} %`;
-
 /** A paid bill: the restaurant, what was paid for and how, with any tip and the tax included. */
 export function ReceiptView({receipt}) {
   const {restaurant} = receipt;

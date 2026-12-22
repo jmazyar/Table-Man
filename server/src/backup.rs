@@ -198,6 +198,8 @@ async fn restore(State(st): State<St>, user: AuthUser, Body(body): Body<Restore>
     for (table, _) in TABLES.iter().rev() {
         sqlx::query(&format!("DELETE FROM {table} WHERE owner_id=$1")).bind(owner).execute(&mut *tx).await?;
     }
+    // Payments belong to the orders just removed; they are not in backups.
+    sqlx::query("DELETE FROM payments WHERE owner_id=$1").bind(owner).execute(&mut *tx).await?;
 
     let mut menu_ids: HashMap<i64, i64> = HashMap::new();
     let mut counts = Map::new();

@@ -69,7 +69,9 @@ async fn mark_step(State(st): State<St>, user: AuthUser, Body(body): Body<Mark>)
         return Err(invalid());
     }
     {
-        // The pool may hold one connection only: give it back before reading the list again.
+        // Two devices marking steps at once must not overwrite each other. The pool may hold one
+        // connection only: give it back before reading the list again.
+        let _guard = st.lock.lock().await;
         let mut c = st.db.acquire().await?;
         mark(&mut *c, owner, &step, body.done.unwrap_or(true)).await?;
     }

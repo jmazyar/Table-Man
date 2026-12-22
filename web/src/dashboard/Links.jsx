@@ -32,7 +32,9 @@ function ago(iso) {
 function DeviceCheck({restaurant}) {
   const network = useResource('/network', {poll: 5000});
   const devices = network.data?.devices || [];
-  useEffect(() => { if (devices.length) markSetup(restaurant, 'devices'); }, [devices.length]);
+  // Once per visit is enough: the step stays marked.
+  const marked = useRef(false);
+  useEffect(() => { if (devices.length && !marked.current) { marked.current = true; markSetup(restaurant, 'devices').catch(() => {}); } }, [devices.length]);
   if (!network.data) return null;
   return <div className="card device-check">
     <h3>Connected devices</h3>
@@ -114,7 +116,7 @@ export default function Links({restaurant, network}) {
   // Opened as localhost without a network address: links would point to this computer only.
   const local = isLocalAddress() && !network?.address;
   async function printAll() {
-    markSetup(restaurant, 'qr');
+    markSetup(restaurant, 'qr').catch(() => {});
     const codes = await Promise.all(Array.from({length: restaurant.tables_count}, async (_, i) =>
       ({label: `${restaurant.name} · Table ${i + 1}`, image: await tableCodeImage(restaurant.slug, i + 1)})));
     printCodes(`${restaurant.name} table codes`, codes);

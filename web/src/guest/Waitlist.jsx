@@ -9,7 +9,7 @@ import {useAction, usePolling} from '../lib/hooks';
  * the guest keeps this page open: it shows their place in line and says when their table is
  * ready, with a vibration on phones that have one.
  */
-export default function Waitlist({slug, restaurant, initialToken}) {
+export default function Waitlist({slug, restaurant, initialToken, shown = true}) {
   const key = `tableman_wait_${slug}`;
   const path = `/public/${encodeURIComponent(slug)}/waitlist`;
   const [token, setToken] = useState(() => initialToken || localStorage.getItem(key));
@@ -21,14 +21,17 @@ export default function Waitlist({slug, restaurant, initialToken}) {
   useEffect(() => { if (initialToken) localStorage.setItem(key, initialToken); }, [initialToken]);
   const forget = () => { localStorage.removeItem(key); setToken(null); setEntry(null); };
 
+  // Asked again only while it can change: a place in the queue, or the queue length while shown.
+  const finished = entry && !['waiting', 'called'].includes(entry.status);
   usePolling(async () => {
+    if (finished || (!token && !shown)) return;
     try {
       if (token) setEntry(await api(`${path}/${encodeURIComponent(token)}`));
       else setWaiting(await api(path));
     } catch (e) {
       if (e.status === 404 && token) forget();
     }
-  }, 10000, [token]);
+  }, 10000, [token, finished, shown]);
 
   useEffect(() => {
     if (!called) return;

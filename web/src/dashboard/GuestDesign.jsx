@@ -15,7 +15,7 @@ export default function GuestDesign({me, reload}) {
     event.preventDefault();
     act(async () => {
       await api('/design', send('PUT', {hero_style: style, guest_layout: layout, hero_color: presetFor(style).color, hero_message: message}));
-      markSetup(me, 'design');
+      markSetup(me, 'design').catch(() => {});
     }, 'Design saved.');
   }
   function upload(event) {

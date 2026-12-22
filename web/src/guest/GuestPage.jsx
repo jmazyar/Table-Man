@@ -86,7 +86,7 @@ export default function GuestPage({slug, initialTable, reservationToken, waitTok
     </div>
     <div hidden={tab !== 'order' && tabs}><OrderView slug={slug} restaurant={restaurant} table={table} lang={lang}/></div>
     {restaurant.reservations_enabled && <div hidden={tab !== 'book'}><Booking slug={slug} restaurant={restaurant} reservationToken={reservationToken}/></div>}
-    {(restaurant.waitlist_enabled || waitToken) && <div hidden={tab !== 'wait'}><Waitlist slug={slug} restaurant={restaurant} initialToken={waitToken}/></div>}
+    {(restaurant.waitlist_enabled || waitToken) && <div hidden={tab !== 'wait'}><Waitlist slug={slug} restaurant={restaurant} initialToken={waitToken} shown={tab === 'wait'}/></div>}
     {scanner && <Suspense fallback={<div className="modal-backdrop"><p role="status" className="scanner-panel">Starting camera…</p></div>}><Scanner slug={slug} onClose={() => setScanner(false)}/></Suspense>}
   </div>;
 }

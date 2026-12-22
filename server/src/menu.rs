@@ -219,7 +219,7 @@ impl Item {
         let name = required(&self.name, 120)?;
         let text = |value: &Option<String>, max| optional(value, max).map(|v| v.unwrap_or_default().trim().to_string());
         let price = self.price.unwrap_or(0);
-        if !(0..=10_000_000).contains(&price) {
+        if !(0..=10_000_000_000).contains(&price) {
             return Err(invalid());
         }
         Ok(CleanItem {

@@ -1,10 +1,8 @@
 import React from 'react';
 import {api, send} from '../lib/api';
-import {money} from '../lib/format';
+import {money, providerNames} from '../lib/format';
 import {useAction} from '../lib/hooks';
 import {useLive} from './live';
-
-const NAMES = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};
 
 /** What happened, in a sentence: "Order #42 was paid after it was cancelled". */
 function what(p) {
@@ -18,7 +16,7 @@ function what(p) {
 function how(p) {
   if (p.provider === 'cash') return 'Give it back in cash.';
   if (p.provider === 'bank') return 'Send it back by bank transfer.';
-  const name = NAMES[p.provider] || p.provider;
+  const name = providerNames[p.provider] || p.provider;
   return `Refund it in your ${name} dashboard; the payment reference is ${p.reference}.`;
 }
 

@@ -37,7 +37,7 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
             None => return (StatusCode::NOT_FOUND, "The web app is not part of this build.").into_response(),
         },
     };
-    let content_type = mime_guess::from_path(name).first_or_octet_stream().to_string();
+    let content_type = content_type(name).to_string();
     if name == "index.html" {
         // Added to a home screen, the app opens the page it was added from.
         let start: String = url::form_urlencoded::byte_serialize(app_start(path, uri.query()).as_bytes()).collect();
@@ -285,9 +285,36 @@ async fn guest_head(st: &St, headers: &HeaderMap, slug: &str) -> Result<Option<S
     Ok(Some(head))
 }
 
+/// The type of a file of the web app, from its extension: the few kinds a Vite build contains.
+fn content_type(name: &str) -> &'static str {
+    match name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).as_deref() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("txt") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_get_their_type() {
+        assert_eq!(content_type("assets/index-abc.js"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("fonts/dm-sans-latin.WOFF2"), "font/woff2");
+        assert_eq!(content_type("manifest.webmanifest"), "application/manifest+json");
+        assert_eq!(content_type("README"), "application/octet-stream");
+    }
 
     #[test]
     fn apps_open_the_page_they_were_added_from() {

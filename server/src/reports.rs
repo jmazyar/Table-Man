@@ -276,7 +276,7 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     // Orders paid off on the day, less what part payments of a split bill paid before.
     // The tax included in what was taken, and the tips on top.
     let mut tax = 0;
-    let paid = sqlx::query("SELECT total,paid_part,payment_method,tax_rate,items FROM orders WHERE owner_id=$1 AND payment_status='paid' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
+    let paid = sqlx::query("SELECT total,paid_part,payment_method,tax_rate,items FROM orders WHERE owner_id=$1 AND payment_status='paid' AND status<>'cancelled' AND paid_at >= $2 AND paid_at < $3 AND currency=$4")
         .bind(owner)
         .bind(start)
         .bind(end)

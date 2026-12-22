@@ -9,6 +9,7 @@ import {printReceipt, ReceiptView} from '../guest/Receipt';
 const READER = 'tableman_reader';
 /** Back to the start after this long without a touch, unless a payment is running. */
 const IDLE_MS = 120 * 1000;
+const SPLIT_IDLE_MS = 10 * 60 * 1000;
 
 /** One equal share of `total` among `people`, rounded up as the server does. */
 const shareOf = (total, people) => Math.ceil(total / people);
@@ -105,12 +106,15 @@ export default function CheckoutScreen() {
     setSplit(null); setPeople(2); setPicked({}); setLeft(0); setTip(0); setPlan(null);
   };
 
-  // An unattended screen goes back to the start; a finished one sooner.
+  // An unattended screen goes back to the start; a finished one sooner. While a split bill is
+  // partly paid, the next guest may take a while: the screen keeps who had what for 10 minutes.
+  const splitting = left > 0 || Boolean(plan?.paid.length);
   usePolling(() => {
     const idle = Date.now() - lastTouch.current;
+    if (splitting && idle < SPLIT_IDLE_MS) return;
     if (['review', 'split', 'assign', 'guests', 'tip', 'methods'].includes(step) && idle > IDLE_MS) reset();
     if (step === 'done' && idle > IDLE_MS / 2) reset();
-  }, 5000, [step]);
+  }, 5000, [step, splitting]);
 
   async function act(action) {
     setBusy(true);

@@ -450,7 +450,7 @@ async fn ensure_program(run: u64, data_dir: &Path) -> Result<PathBuf, String> {
         return Err("Unexpected download address for the tunnel program.".into());
     }
     let bytes = client.get(&url).send().await.and_then(|r| r.error_for_status()).map_err(offline)?.bytes().await.map_err(offline)?;
-    if hex::encode(Sha256::digest(&bytes)) != expected {
+    if format!("{:x}", Sha256::digest(&bytes)) != expected {
         return Err("The downloaded tunnel program did not match Cloudflare's checksum, so it was not used.".into());
     }
     let folder = tools(data_dir);

@@ -75,8 +75,9 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   useEffect(() => {
     const update = () => setActive(fromHash());
     window.addEventListener('hashchange', update);
+    update();
     return () => window.removeEventListener('hashchange', update);
-  }, [me.role]);
+  }, [me.role, me.waitlist_enabled]);
   const badges = {
     floor: live.requests.length,
     kitchen: live.orders.filter(o => o.status === 'new').length,

@@ -33,4 +33,3 @@ export const guestLayouts = [
   {id: 'minimal', name: 'Minimal', description: 'Plain text, thin lines and space. Coffee bars, ramen, modern kitchens.'},
 ];
 
-export const layoutFor = id => guestLayouts.find(layout => layout.id === id) || guestLayouts[0];

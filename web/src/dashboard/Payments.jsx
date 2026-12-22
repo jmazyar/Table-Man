@@ -1,11 +1,10 @@
 import React from 'react';
+import {providerNames} from '../lib/format';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {useAction, useResource} from '../lib/hooks';
 
 const link = (href, text) => <a href={href} target="_blank" rel="noreferrer">{text}</a>;
-
-const NAMES = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};
 
 /** Regional providers that only need their keys: how to get them, and the fields to fill in. */
 const REGIONAL = {
@@ -45,7 +44,7 @@ export default function Payments() {
   return <section>
     <p className="eyebrow">PAYMENTS</p><h2>Payments</h2>
     <p>Connect your own payment account. The money goes straight to it; TableMan never sees card details.
-      Guests pay online with one account at a time{online ? <>: now <strong>{NAMES[online.provider]}</strong></> : ''}. The checkout screen (More → Checkout screen) uses all of them.</p>
+      Guests pay online with one account at a time{online ? <>: now <strong>{providerNames[online.provider]}</strong></> : ''}. The checkout screen (More → Checkout screen) uses all of them.</p>
     <p className="qr-notice">
       <strong>What it costs.</strong> TableMan takes nothing, but each provider charges a fee on every payment, usually a percentage plus a fixed amount, and some have monthly plans. Card readers are bought or rented from the provider and need Wi-Fi or mobile data. Check the provider's current prices before you connect it. Cash and the bank transfer codes under More → Checkout screen need no provider.
     </p>
@@ -111,7 +110,7 @@ function Stripe({account, setData, reloadReaders}) {
 
 /** The switch for online payment with one provider; turning it on turns the others off. */
 function OnlineSwitch({account, setData, action}) {
-  const name = NAMES[account.provider];
+  const name = providerNames[account.provider];
   function setOnline(online_enabled) {
     action.run(async () => setData(await api(`/payments/${account.provider}`, send('PUT', {online_enabled}))),
       online_enabled ? `Guests now pay online with ${name}.` : 'Online payment is off. Guests pay in person.');
@@ -192,7 +191,7 @@ function PayPal({account, setData}) {
 
 function Regional({account, setData}) {
   const action = useAction();
-  const name = NAMES[account.provider];
+  const name = providerNames[account.provider];
   const {about, steps, fields} = REGIONAL[account.provider];
   function connect(event) {
     event.preventDefault();
@@ -272,14 +271,14 @@ function Readers({readers, connected}) {
     {readers.error && <p role="alert">{readers.error}</p>}
     {readers.data?.problems.map(problem => <p role="alert" key={problem}>{problem}</p>)}
     {!readers.data ? <p role="status">Looking for readers…</p> : list.length
-      ? <ul>{list.map(r => <li key={r.id}><strong>{r.label}</strong> · {r.provider === 'stripe' ? 'Stripe' : 'SumUp'}
+      ? <ul>{list.map(r => <li key={r.id}><strong>{r.label}</strong> · {providerNames[r.provider]}
         {r.online === true ? ' · online' : r.online === false ? ' · offline' : ''}{r.simulated ? ' · simulated' : ''}</li>)}</ul>
       : <p>No readers yet.</p>}
     <form onSubmit={pair}>
       <h3>Pair a reader</h3>
       <p><strong>SumUp Solo:</strong> on the reader, open Connections → API → Connect and enter the code it shows. <strong>Stripe:</strong> enter the registration code the reader shows (Stripe needs a location under Terminal → Locations first); in test mode, <code>simulated-wpe</code> adds a simulated reader.</p>
       <label>Account<select name="provider" defaultValue={connected[0].provider}>
-        {connected.map(p => <option key={p.provider} value={p.provider}>{NAMES[p.provider]}</option>)}
+        {connected.map(p => <option key={p.provider} value={p.provider}>{providerNames[p.provider]}</option>)}
       </select></label>
       <label>Code<input name="code" required autoComplete="off"/></label>
       <label>Name<input name="label" placeholder="Counter" maxLength={60}/></label>

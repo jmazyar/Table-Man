@@ -1,7 +1,14 @@
 export const currencies = ['EUR', 'USD', 'GBP', 'CHF', 'CNY', 'CAD', 'AUD', 'INR', 'HKD', 'SGD', 'BRL', 'MXN', 'ARS', 'COP', 'PEN', 'NGN', 'GHS', 'ZAR', 'KES', 'THB', 'MYR', 'IDR', 'VND'];
 
+/** Currencies paid in whole units only (no cents in practice), with large menu prices. */
+export const wholeUnits = currency => ['IDR', 'VND'].includes(currency);
+
+/** Attributes of a price field in the currency: up to 100 million units for IDR and VND. */
+export const priceInput = currency => wholeUnits(currency) ? {max: '100000000', step: '1'} : {max: '100000', step: '0.01'};
+
 export const money = (value, currency) =>
-  new Intl.NumberFormat(undefined, {style: 'currency', currency: currency || 'EUR'}).format((Number(value) || 0) / 100);
+  new Intl.NumberFormat(undefined, {style: 'currency', currency: currency || 'EUR', ...(wholeUnits(currency) ? {maximumFractionDigits: 0} : {})})
+    .format((Number(value) || 0) / 100);
 
 export const dateTime = value => new Date(value).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 export const time = value => new Date(value).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});
@@ -97,3 +104,9 @@ export function translator(languages, lang) {
     category: category => (own ? null : languages.categories?.[lang]?.[category]) || category,
   };
 }
+
+/** A tax rate in hundredths of a percent, such as 1900 → "19 %". */
+export const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximumFractionDigits: 2})} %`;
+
+/** Payment providers' names. */
+export const providerNames = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};

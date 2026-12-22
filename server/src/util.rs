@@ -49,7 +49,7 @@ pub fn random_token(bytes: usize) -> String {
 }
 
 pub fn sha256_hex(value: &[u8]) -> String {
-    hex::encode(Sha256::digest(value))
+    format!("{:x}", Sha256::digest(value))
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -230,7 +230,7 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
         Way::Transfer(_) => "bank".to_string(),
     };
     let tip = body.tip.unwrap_or(0);
-    if !(0..=10_000_000).contains(&tip) {
+    if !(0..=10_000_000_000).contains(&tip) {
         return Err(invalid());
     }
     let account = match &way {
@@ -475,11 +475,9 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
         // Paid once staff confirm it, here or by settling the table.
         let ids: Vec<i64> = serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
         let mut c = st.db.acquire().await?;
-        let mut open = 0;
-        for id in ids {
-            let unpaid: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE id=$1 AND payment_status='unpaid' AND status<>'cancelled'").bind(id).fetch_one(&mut *c).await?;
-            open += unpaid;
-        }
+        let mut sql = Sql::new("SELECT COUNT(*) AS unpaid FROM orders WHERE payment_status='unpaid' AND status<>'cancelled' AND id IN ");
+        sql.ids(&ids);
+        let open = sql.query().fetch_one(&mut *c).await?.int("unpaid")?;
         if open == 0 { Outcome::Paid } else { Outcome::Waiting }
     } else {
         if row.text_opt("secret")?.is_none() {
@@ -499,7 +497,8 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
         }
     };
     match outcome {
-        Outcome::Paid => record_paid(st, payment).await,
+        // A cash payment the sweep finds paid was settled with the table: no money came twice.
+        Outcome::Paid => record_paid(st, payment, method == "cash").await,
         Outcome::Failed(message) if status == "pending" => finish(st, payment, "failed", &message).await,
         _ if status == "pending" && now_ms() - row.int("created_at")? > GIVE_UP_MS => {
             let message = match method.as_str() {
@@ -589,7 +588,7 @@ async fn finish(st: &St, payment: i64, status: &str, message: &str) -> Result<()
 
 /// Marks the payment's orders paid by card. For a table whose bill is then fully paid, it also
 /// does what settling the table does: completes served orders, closes requests, table to cleaning.
-async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
+async fn record_paid(st: &St, payment: i64, settled_elsewhere: bool) -> Result<(), ApiError> {
     let now = now_ms();
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
@@ -615,15 +614,9 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
     if let (Some(split), false) = (&split, ids.is_empty()) {
         // A part of a split bill: the orders it pays off are marked paid, the others keep what
         // they received so far.
-        let mut sql = Sql::new("SELECT id,total,paid_part,items FROM orders WHERE payment_status='unpaid' AND owner_id=");
-        sql.arg(owner).push(" AND id IN (");
-        for (i, id) in ids.iter().enumerate() {
-            if i > 0 {
-                sql.push(",");
-            }
-            sql.arg(*id);
-        }
-        sql.push(") ORDER BY id");
+        let mut sql = Sql::new("SELECT id,total,paid_part,items FROM orders WHERE payment_status='unpaid' AND status<>'cancelled' AND owner_id=");
+        sql.arg(owner).push(" AND id IN ");
+        sql.ids(&ids).push(" ORDER BY id");
         let rows = sql.query().fetch_all(&mut *tx).await?;
         let mut orders = rows.iter().map(checkout::OpenOrder::from_row).collect::<Result<Vec<_>, _>>()?;
         let extra = checkout::apply(&mut orders, split, row.int("amount")? - row.int("tip")?);
@@ -644,32 +637,20 @@ async fn record_paid(st: &St, payment: i64) -> Result<(), ApiError> {
         }
     } else if !ids.is_empty() {
         // Orders paid some other way while the guest paid by card: what they cost is paid twice.
-        let mut sql = Sql::new("SELECT CAST(COALESCE(SUM(total-paid_part),0) AS BIGINT) AS owed FROM orders WHERE payment_status='unpaid' AND owner_id=");
-        sql.arg(owner).push(" AND id IN (");
-        for (i, id) in ids.iter().enumerate() {
-            if i > 0 {
-                sql.push(",");
-            }
-            sql.arg(*id);
-        }
-        sql.push(")");
+        let mut sql = Sql::new("SELECT CAST(COALESCE(SUM(total-paid_part),0) AS BIGINT) AS owed FROM orders WHERE payment_status='unpaid' AND status<>'cancelled' AND owner_id=");
+        sql.arg(owner).push(" AND id IN ");
+        sql.ids(&ids);
         let open = sql.query().fetch_one(&mut *tx).await?.int("owed")?;
         let extra = row.int("amount")? - row.int("tip")? - open;
-        if extra > 0 {
+        if extra > 0 && !settled_elsewhere {
             tracing::warn!("Bill payment {payment} paid {extra} for orders that were already paid: refund it to the guest.");
             let reason = if open == 0 { "paid_twice" } else { "overpaid" };
             sqlx::query("UPDATE payments SET attention=$1, refund=$2 WHERE id=$3").bind(reason).bind(extra).bind(payment).execute(&mut *tx).await?;
         }
         let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method=");
         sql.arg(paid_with).push(", paid_at=").arg(now).push(", updated_at=").arg(now).push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END WHERE owner_id=").arg(owner);
-        sql.push(" AND payment_status='unpaid' AND id IN (");
-        for (i, id) in ids.iter().enumerate() {
-            if i > 0 {
-                sql.push(",");
-            }
-            sql.arg(*id);
-        }
-        sql.push(")");
+        sql.push(" AND payment_status='unpaid' AND status<>'cancelled' AND id IN ");
+        sql.ids(&ids);
         sql.query().execute(&mut *tx).await?;
     }
     if let Some(table) = row.int_opt("table_number")? {
@@ -754,7 +735,7 @@ async fn cancel(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResul
             }
             // Paid just before the cancel arrived: it stays paid.
             if let Ok(Outcome::Paid) = stripe_outcome(&account, &reference, &reader).await {
-                record_paid(&st, id).await?;
+                record_paid(&st, id, false).await?;
             }
         }
         "sumup" => {
@@ -788,7 +769,7 @@ async fn cancel_code(st: &St, owner: i64, id: i64, provider: &str, method: &str)
         _ => {}
     }
     if let Ok(Outcome::Paid) = code_outcome(&account, method, reference).await {
-        record_paid(st, id).await?;
+        record_paid(st, id, false).await?;
     }
     Ok(())
 }
@@ -807,7 +788,7 @@ async fn confirm_cash(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(
     }
     crate::auth::confirm_password(&st, user, &body.password).await?;
     if view["status"] == "pending" {
-        record_paid(&st, id).await?;
+        record_paid(&st, id, false).await?;
     }
     payment_view(&st, user.restaurant_id, id).await
 }

@@ -83,7 +83,7 @@ async fn resolve(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResu
     if changed == 0 {
         return Err(not_found("Payment not found"));
     }
-    Ok(ok())
+    ok()
 }
 
 pub(crate) fn client() -> &'static reqwest::Client {
@@ -440,7 +440,7 @@ pub(crate) async fn page_state(account: &Account, reference: &str) -> Result<Pay
 
 async fn set_payment(st: &St, payment: i64, status: &str) -> Result<(), ApiError> {
     let mut c = st.db.acquire().await?;
-    sqlx::query("UPDATE payments SET status=$1, updated_at=$2 WHERE id=$3").bind(status).bind(now_ms()).bind(payment).execute(&mut *c).await?;
+    sqlx::query("UPDATE payments SET status=$1, updated_at=$2 WHERE id=$3 AND status='pending'").bind(status).bind(now_ms()).bind(payment).execute(&mut *c).await?;
     Ok(())
 }
 
@@ -448,7 +448,11 @@ async fn mark_paid(st: &St, payment: i64, order_id: i64) -> Result<(), ApiError>
     let now = now_ms();
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
-    sqlx::query("UPDATE payments SET status='paid', updated_at=$1 WHERE id=$2").bind(now).bind(payment).execute(&mut *tx).await?;
+    // The guest's page and the sweep may both hear "paid" for the same payment: only the first counts.
+    let changed = sqlx::query("UPDATE payments SET status='paid', updated_at=$1 WHERE id=$2 AND status='pending'").bind(now).bind(payment).execute(&mut *tx).await?.rows_affected();
+    if changed == 0 {
+        return Ok(());
+    }
     let order = sqlx::query("SELECT status,payment_status FROM orders WHERE id=$1").bind(order_id).fetch_one(&mut *tx).await?;
     // A payment that arrives after the order was cancelled, or for an order that was already
     // paid, is shown on the dashboard until someone refunds it.

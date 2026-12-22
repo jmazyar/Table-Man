@@ -687,14 +687,8 @@ async fn receipt(c: &mut Conn, payment: &sqlx::any::AnyRow) -> Result<Value, Api
     let mut taxed = 0;
     if !ids.is_empty() {
         let mut sql = Sql::new("SELECT id,items,total,tax_rate FROM orders WHERE owner_id=");
-        sql.arg(owner).push(" AND id IN (");
-        for (i, id) in ids.iter().enumerate() {
-            if i > 0 {
-                sql.push(",");
-            }
-            sql.arg(*id);
-        }
-        sql.push(") ORDER BY id");
+        sql.arg(owner).push(" AND id IN ");
+        sql.ids(&ids).push(" ORDER BY id");
         for row in sql.query().fetch_all(&mut *c).await? {
             let id = row.int("id")?;
             bill_total += row.int("total")?;

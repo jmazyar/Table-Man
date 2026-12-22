@@ -213,6 +213,21 @@ impl Sql {
         self
     }
 
+    /// A parenthesised list of ids, for `IN`: "($1,$2,$3)". An empty list matches nothing.
+    pub fn ids(&mut self, ids: &[i64]) -> &mut Self {
+        self.push("(");
+        if ids.is_empty() {
+            self.push("NULL");
+        }
+        for (i, id) in ids.iter().enumerate() {
+            if i > 0 {
+                self.push(",");
+            }
+            self.arg(*id);
+        }
+        self.push(")")
+    }
+
     pub fn query(&self) -> Query<'_, Any, AnyArguments<'_>> {
         let mut query = sqlx::query(&self.text);
         for arg in &self.args {
@@ -250,5 +265,8 @@ mod tests {
         let mut sql = Sql::new("UPDATE x SET a=");
         sql.arg(1i64).push(", b=").arg(Option::<String>::None);
         assert_eq!(sql.text, "UPDATE x SET a=$1, b=CAST($2 AS TEXT)");
+        let mut sql = Sql::new("SELECT 1 WHERE id IN ");
+        sql.ids(&[4, 5]);
+        assert_eq!(sql.text, "SELECT 1 WHERE id IN ($1,$2)");
     }
 }

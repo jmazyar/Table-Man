@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {api, send} from '../lib/api';
 import {money, orderStatusLabel, summarizeItems, time} from '../lib/format';
 import {usePolling} from '../lib/hooks';
@@ -15,11 +15,14 @@ export default function MyOrders({slug, stored, setStored, reviewUrl}) {
   const [orders, setOrders] = useState({});
   const [offline, setOffline] = useState(false);
   const [payError, setPayError] = useState('');
+  const paying = useRef(false);
   const recent = stored.filter(entry => Date.now() - entry.at < 12 * 3600 * 1000).slice(-5);
   usePolling(async () => {
     // null: the restaurant says the order does not exist. undefined: no answer (for example a Wi-Fi
     // drop), so the order is kept and checked again on the next round.
-    const results = await Promise.all(recent.map(entry =>
+    // Completed and cancelled orders no longer change: they are not asked for again.
+    const open = recent.filter(entry => !['completed', 'cancelled'].includes(orders[entry.token]?.status));
+    const results = await Promise.all(open.map(entry =>
       api(`/public/${encodeURIComponent(slug)}/orders/${encodeURIComponent(entry.token)}`).then(order => [entry.token, order])
         .catch(error => [entry.token, error.status === 404 ? null : undefined])));
     setOffline(results.some(([, order]) => order === undefined));
@@ -30,13 +33,15 @@ export default function MyOrders({slug, stored, setStored, reviewUrl}) {
     });
     const missing = results.filter(([, order]) => order === null).map(([token]) => token);
     if (missing.length || recent.length !== stored.length) setStored(previous => previous.filter(e => recent.some(r => r.token === e.token) && !missing.includes(e.token)));
-  }, 10000, [recent.map(e => e.token).join()]);
+  }, 10000, [recent.map(e => e.token).join(), Object.values(orders).map(o => o?.status).join()]);
   async function pay(token) {
+    if (paying.current) return;
+    paying.current = true;
     setPayError('');
     try {
       const result = await api(`/public/${encodeURIComponent(slug)}/orders/${encodeURIComponent(token)}/pay`, send('POST', {return_url: returnUrl()}));
       window.location.assign(result.payment_url);
-    } catch (e) { setPayError(e.message); }
+    } catch (e) { setPayError(e.message); paying.current = false; }
   }
   if (!recent.length) return null;
   return <section className="my-orders" aria-live="polite">

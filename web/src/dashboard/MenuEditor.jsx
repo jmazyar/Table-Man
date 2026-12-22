@@ -1,4 +1,5 @@
 import React from 'react';
+import {priceInput, wholeUnits} from '../lib/format';
 
 /** Edit form for one menu item, with its translations. Prices are entered in major units and
  * stored in hundredths. */
@@ -23,7 +24,7 @@ export default function MenuEditor({item, currency, languages, onSave, onCancel,
     <label>Category<input name="category" maxLength="100" defaultValue={item.category || ''}/></label>
     <label>Description<textarea name="description" rows="4" maxLength="500" defaultValue={item.description}/></label>
     <label>Allergens<input name="allergens" maxLength="500" defaultValue={item.allergens || ''} placeholder="e.g. milk, wheat"/></label>
-    <label>Price in {currency}<input name="price" type="number" min="0" max="100000" step="0.01" required defaultValue={(item.price / 100).toFixed(2)}/></label>
+    <label>Price in {currency}<input name="price" type="number" min="0" {...priceInput(currency)} required defaultValue={(item.price / 100).toFixed(wholeUnits(currency) ? 0 : 2)}/></label>
     <label className="delivery-toggle"><input type="checkbox" name="available" defaultChecked={item.available}/> Available to order</label>
     {extra.map(code => <details key={code} className="translation" lang={code} open={!item.translations?.[code]?.name}>
       <summary>{languages.names[code] || code}</summary>
