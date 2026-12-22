@@ -78,6 +78,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Downloaded while the web app and the program are built; the tests wait for it.
+      - name: Install the browser for the UI test (in the background)
+        run: |
+          { ( pip install playwright==1.49.1 && python -m playwright install --with-deps chromium ) > "$RUNNER_TEMP/browser.log" 2>&1; echo $? > "$RUNNER_TEMP/browser.done"; } &
+
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -110,54 +119,65 @@ jobs:
           mkdir -p ../.cache
           cargo build --release 2>&1 | tee ../.cache/cargo.log || { python3 ../docs/scripts/cargo_errors.py ../.cache/cargo.log; exit 1; }
 
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install the browser for the UI test
+      # The three test runs below each start their own TableMan, with their own ports, data folder
+      # and stand-ins, so they run at the same time; the step fails if SQLite or PostgreSQL fails.
+      - name: End-to-end, browser and online-link tests (SQLite, PostgreSQL and Cloudflare at once)
         run: |
-          pip install playwright==1.49.1
-          python -m playwright install --with-deps chromium
+          # The browser download finished in the background while the program was built.
+          for _ in $(seq 1 600); do [ -f "$RUNNER_TEMP/browser.done" ] && break; sleep 1; done
+          if [ "$(cat "$RUNNER_TEMP/browser.done" 2>/dev/null)" != "0" ]; then cat "$RUNNER_TEMP/browser.log"; echo "::error title=Browser::Installing the browser for the UI test failed."; exit 1; fi
 
-      - name: End-to-end and browser tests with SQLite
-        run: |
-          python docs/scripts/fake_providers.py 8090 > "$RUNNER_TEMP/providers-sqlite.log" 2>&1 &
-          python docs/scripts/fake_services.py 8092 > "$RUNNER_TEMP/services-sqlite.log" 2>&1 &
-          export SERVICES_STAND_IN=http://127.0.0.1:8092
-          export THEFORK_AUTH_URL=$SERVICES_STAND_IN/thefork/oauth/token THEFORK_API_BASE=$SERVICES_STAND_IN/thefork/manager
-          export OPENTABLE_OAUTH_BASE=$SERVICES_STAND_IN/opentable/oauth OPENTABLE_API_BASE=$SERVICES_STAND_IN/opentable/platform
-          export COLLINS_API_BASE=$SERVICES_STAND_IN/collins/v4 MERGEPORT_API_BASE=$SERVICES_STAND_IN/mergeport/v4 IFOOD_API_BASE=$SERVICES_STAND_IN/ifood DOORDASH_API_BASE=$SERVICES_STAND_IN/doordash
-          export HUBRISE_OAUTH_BASE=$SERVICES_STAND_IN/hubrise/oauth HUBRISE_API_BASE=$SERVICES_STAND_IN/hubrise/v1 STUART_API_BASE=$SERVICES_STAND_IN/stuart
-          STRIPE_API_BASE=http://127.0.0.1:8090 SUMUP_API_BASE=http://127.0.0.1:8090 MOLLIE_API_BASE=http://127.0.0.1:8090 PAYPAL_API_BASE=http://127.0.0.1:8090 RAZORPAY_API_BASE=http://127.0.0.1:8090/razorpay MERCADOPAGO_API_BASE=http://127.0.0.1:8090/mercadopago PAYSTACK_API_BASE=http://127.0.0.1:8090/paystack DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
-          for _ in $(seq 1 60); do curl -sf http://localhost:8080/api/health >/dev/null && break; sleep 1; done
-          STRIPE_STAND_IN=http://127.0.0.1:8090 python docs/scripts/smoke_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-sqlite.log"
-          SCREENSHOTS=.cache/ui-screenshots python docs/scripts/ui_test.py http://localhost:8080 2>&1 | tee "$RUNNER_TEMP/tests-ui.log"
-
-      - name: End-to-end tests with PostgreSQL
-        run: |
-          python docs/scripts/fake_providers.py 8091 > "$RUNNER_TEMP/providers-postgres.log" 2>&1 &
-          python docs/scripts/fake_services.py 8093 > "$RUNNER_TEMP/services-postgres.log" 2>&1 &
-          export SERVICES_STAND_IN=http://127.0.0.1:8093
-          export THEFORK_AUTH_URL=$SERVICES_STAND_IN/thefork/oauth/token THEFORK_API_BASE=$SERVICES_STAND_IN/thefork/manager
-          export OPENTABLE_OAUTH_BASE=$SERVICES_STAND_IN/opentable/oauth OPENTABLE_API_BASE=$SERVICES_STAND_IN/opentable/platform
-          export COLLINS_API_BASE=$SERVICES_STAND_IN/collins/v4 MERGEPORT_API_BASE=$SERVICES_STAND_IN/mergeport/v4 IFOOD_API_BASE=$SERVICES_STAND_IN/ifood DOORDASH_API_BASE=$SERVICES_STAND_IN/doordash
-          export HUBRISE_OAUTH_BASE=$SERVICES_STAND_IN/hubrise/oauth HUBRISE_API_BASE=$SERVICES_STAND_IN/hubrise/v1 STUART_API_BASE=$SERVICES_STAND_IN/stuart
-          STRIPE_API_BASE=http://127.0.0.1:8091 SUMUP_API_BASE=http://127.0.0.1:8091 MOLLIE_API_BASE=http://127.0.0.1:8091 PAYPAL_API_BASE=http://127.0.0.1:8091 RAZORPAY_API_BASE=http://127.0.0.1:8091/razorpay MERCADOPAGO_API_BASE=http://127.0.0.1:8091/mercadopago PAYSTACK_API_BASE=http://127.0.0.1:8091/paystack DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
-            server/target/release/tableman > "$RUNNER_TEMP/postgres.log" 2>&1 &
-          for _ in $(seq 1 60); do curl -sf http://localhost:8081/api/health >/dev/null && break; sleep 1; done
-          STRIPE_STAND_IN=http://127.0.0.1:8091 python docs/scripts/smoke_test.py http://localhost:8081 2>&1 | tee "$RUNNER_TEMP/tests-postgres.log"
-
-      # "Go online" against the real Cloudflare. Quick links come without any guarantee from
-      # Cloudflare, so a problem here is reported as a warning and does not fail the run.
-      - name: Online link through Cloudflare
-        continue-on-error: true
-        run: |
-          DATA_DIR="$RUNNER_TEMP/tunnel" PORT=8082 TUNNEL=quick server/target/release/tableman > "$RUNNER_TEMP/tunnel.log" 2>&1 &
-          for _ in $(seq 1 60); do curl -sf http://localhost:8082/api/health >/dev/null && break; sleep 1; done
-          python docs/scripts/tunnel_test.py http://localhost:8082 "$RUNNER_TEMP/tunnel" 2>&1 | tee "$RUNNER_TEMP/tests-tunnel.log" || {
-            echo "::warning title=Online link::$(tail -n 30 "$RUNNER_TEMP/tests-tunnel.log" "$RUNNER_TEMP/tunnel.log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
-            exit 1
+          stand_ins() {  # $1 payments port, $2 services port
+            python docs/scripts/fake_providers.py "$1" > "$RUNNER_TEMP/providers-$1.log" 2>&1 &
+            python docs/scripts/fake_services.py "$2" > "$RUNNER_TEMP/services-$2.log" 2>&1 &
+            local P=http://127.0.0.1:$1 S=http://127.0.0.1:$2
+            export SERVICES_STAND_IN=$S STRIPE_STAND_IN=$P
+            export THEFORK_AUTH_URL=$S/thefork/oauth/token THEFORK_API_BASE=$S/thefork/manager
+            export OPENTABLE_OAUTH_BASE=$S/opentable/oauth OPENTABLE_API_BASE=$S/opentable/platform
+            export COLLINS_API_BASE=$S/collins/v4 MERGEPORT_API_BASE=$S/mergeport/v4 IFOOD_API_BASE=$S/ifood DOORDASH_API_BASE=$S/doordash
+            export HUBRISE_OAUTH_BASE=$S/hubrise/oauth HUBRISE_API_BASE=$S/hubrise/v1 STUART_API_BASE=$S/stuart
+            export STRIPE_API_BASE=$P SUMUP_API_BASE=$P MOLLIE_API_BASE=$P PAYPAL_API_BASE=$P
+            export RAZORPAY_API_BASE=$P/razorpay MERCADOPAGO_API_BASE=$P/mercadopago PAYSTACK_API_BASE=$P/paystack
           }
+          ready() { for _ in $(seq 1 60); do curl -sf "http://localhost:$1/api/health" >/dev/null && return 0; sleep 1; done; return 1; }
+
+          (
+            stand_ins 8090 8092
+            DATA_DIR="$RUNNER_TEMP/sqlite" PORT=8080 server/target/release/tableman > "$RUNNER_TEMP/sqlite.log" 2>&1 &
+            ready 8080 && python docs/scripts/smoke_test.py http://localhost:8080 \
+              && SCREENSHOTS=.cache/ui-screenshots python docs/scripts/ui_test.py http://localhost:8080
+          ) > "$RUNNER_TEMP/tests-sqlite.log" 2>&1 &
+          sqlite=$!
+          (
+            stand_ins 8091 8093
+            DATA_DIR="$RUNNER_TEMP/postgres" PORT=8081 DATABASE_URL=postgres://tableman:tableman@localhost:5432/tableman \
+              server/target/release/tableman > "$RUNNER_TEMP/postgres.log" 2>&1 &
+            ready 8081 && python docs/scripts/smoke_test.py http://localhost:8081
+          ) > "$RUNNER_TEMP/tests-postgres.log" 2>&1 &
+          postgres=$!
+          # "Go online" against the real Cloudflare. Quick links come without any guarantee from
+          # Cloudflare, so a problem here is only a warning.
+          (
+            DATA_DIR="$RUNNER_TEMP/tunnel" PORT=8082 TUNNEL=quick server/target/release/tableman > "$RUNNER_TEMP/tunnel.log" 2>&1 &
+            ready 8082 && python docs/scripts/tunnel_test.py http://localhost:8082 "$RUNNER_TEMP/tunnel"
+          ) > "$RUNNER_TEMP/tests-tunnel.log" 2>&1 &
+          tunnel=$!
+
+          failed=0
+          for run in sqlite postgres tunnel; do
+            result=0; wait "${!run}" || result=$?
+            echo "::group::Tests with $run (exit $result)"
+            cat "$RUNNER_TEMP/tests-$run.log"
+            echo "::endgroup::"
+            if [ "$result" != 0 ]; then
+              if [ "$run" = tunnel ]; then
+                echo "::warning title=Online link::$(tail -n 30 "$RUNNER_TEMP/tests-tunnel.log" "$RUNNER_TEMP/tunnel.log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+              else
+                failed=1
+              fi
+            fi
+          done
+          exit $failed
 
       # The end of each test and server log, also as annotations, which are readable without signing in.
       - name: Server logs
