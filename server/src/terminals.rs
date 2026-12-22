@@ -478,7 +478,20 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
         let mut sql = Sql::new("SELECT COUNT(*) AS unpaid FROM orders WHERE payment_status='unpaid' AND status<>'cancelled' AND id IN ");
         sql.ids(&ids);
         let open = sql.query().fetch_one(&mut *c).await?.int("unpaid")?;
-        if open == 0 { Outcome::Paid } else { Outcome::Waiting }
+        // Settled with the table, not by another payment: if another payment of the last day
+        // paid these orders, this one stays open, and confirming it shows the money came twice.
+        let others: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT order_ids FROM payments WHERE owner_id=(SELECT owner_id FROM payments WHERE id=$1) AND id<>$1 AND status='paid' AND updated_at > $2",
+        )
+        .bind(payment)
+        .bind(now_ms() - 86_400_000)
+        .fetch_all(&mut *c)
+        .await?;
+        let paid_by_another = others
+            .iter()
+            .flatten()
+            .any(|text| serde_json::from_str::<Vec<i64>>(text).unwrap_or_default().iter().any(|id| ids.contains(id)));
+        if open == 0 && !paid_by_another { Outcome::Paid } else { Outcome::Waiting }
     } else {
         if row.text_opt("secret")?.is_none() {
             return Ok(()); // the account was disconnected
