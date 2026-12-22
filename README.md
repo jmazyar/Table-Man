@@ -4,7 +4,6 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
 
 [![Latest release](https://img.shields.io/github/v/release/jmazyar/Table-Man?label=latest%20release&logo=github&sort=semver)](https://github.com/jmazyar/Table-Man/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/jmazyar/Table-Man/total?logo=github)](https://github.com/jmazyar/Table-Man/releases)
-[![Checks](https://github.com/jmazyar/Table-Man/actions/workflows/checks.yml/badge.svg)](https://github.com/jmazyar/Table-Man/actions/workflows/checks.yml)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Built with FLTK](https://img.shields.io/badge/built%20with-FLTK-2379F4)](https://www.fltk.org)
 [![Web app: React](https://img.shields.io/badge/web%20app-React-149ECA?logo=react&logoColor=white)](https://react.dev)
@@ -106,16 +105,6 @@ Every setting is optional. Set them as environment variables before starting the
 | `RATE_LIMIT_PER_MINUTE` | Sign-in, registration and reset requests per client address per minute (default 30; guest submissions get four times this). |
 | `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Real-IP`. |
 | `TUNNEL` | `quick` goes online with a free Cloudflare quick link at start; `off` keeps it off. Otherwise the window's **Go online** switch decides. |
-
-## Project structure
-
-- `server/` is the program, written in Rust. It serves the API and the web app, which is built into it.
-- `web/` is the React web app, built with Vite.
-- `android/` is the Android app: the same server from `server/` (through the small bridge in `android/native/`) with a status screen like the computer's TableMan window. On other tablets the same app can instead show a screen, full screen, from the TableMan on the Wi-Fi (`ScreenActivity`, a WebView that finds it by its `_http._tcp` announcement).
-- `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
-- `.github/workflows/checks.yml` (**Check and publish**) tests everything and builds the programs (downloadable from the run's page) when a commit message ends with ", check". Under Actions → Check and publish → Run workflow, choose **Check only** or **Publish**: once every check has passed, Publish turns the programs into a release and puts the website and online demo live. Leave **Version** empty for the next version (v0.0.2 → v0.0.3), or enter one such as `v1.0.0`. Tick **Update README screenshots** to refresh the screenshots too, with either. Once, set Settings → Pages → Source to "GitHub Actions".
-
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design, permissions, reservation rules, data model and security measures.
 
 ## Scope
 

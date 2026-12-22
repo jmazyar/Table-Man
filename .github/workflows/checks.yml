@@ -1,8 +1,13 @@
 # Checks and publishes TableMan on GitHub, never on your own computer.
 #
 # Check: push a commit whose message ends with ", check", such as "New control panel, check".
-# Every check also builds the programs for Windows, macOS and Linux and the Android app, ready to
-# download from the run's page for 7 days.
+# That runs the tests on Linux only (server, SQLite, PostgreSQL, the browser test): the quick
+# check for everyday changes.
+#
+# Full check: end the message with ", full check" instead. It also runs the Windows tests and
+# builds every program (Windows, macOS, Linux) and the Android app, ready to download from the
+# run's page for 3 days. Use it for changes to the window, the Android app, the workflow or
+# anything for one system only, and before publishing. Publishing always does all of it.
 #
 # By hand: Actions tab -> "Check and publish" -> "Run workflow":
 #  - What to do: "Check only", or "Publish": once every check has passed, the programs become a
@@ -202,7 +207,7 @@ jobs:
           name: screenshots
           path: .cache/ui-screenshots
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
 
       - name: Commit README screenshots
         id: screenshots
@@ -255,7 +260,7 @@ jobs:
   windows:
     # After the version check of a release (skipped otherwise), so a wrong version stops the run at once.
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -302,7 +307,7 @@ jobs:
         with:
           name: tableman-windows-x64
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || 3 }}
 
       - uses: actions/setup-python@v6
         with:
@@ -416,7 +421,7 @@ jobs:
   programs:
     name: Build ${{ matrix.name }}
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -585,14 +590,14 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || 3 }}
 
   # The Android app: the same server as the programs (android/native wraps server/), in a
   # small app that keeps it running and shows its address. One APK for ARM phones and tablets.
   android:
     name: Build tableman-android
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -669,7 +674,7 @@ jobs:
         with:
           name: tableman-android
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || 3 }}
 
   release:
     needs: [version, checks, windows, programs, android]
