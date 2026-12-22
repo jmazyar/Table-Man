@@ -3,7 +3,9 @@ package io.github.jmazyar.tableman;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -30,6 +32,8 @@ import org.json.JSONObject;
 /**
  * The status screen: the same as the control panel window on a computer. It shows the address and
  * QR code for tablets, the connected devices and backups, and opens the dashboard in the browser.
+ * On first start it asks what the tablet is for: running TableMan, or showing a screen from the
+ * TableMan on another device (ScreenActivity).
  */
 public final class MainActivity extends Activity {
     private static final int INK = Color.rgb(0x21, 0x35, 0x2f);
@@ -50,9 +54,74 @@ public final class MainActivity extends Activity {
         }
     };
 
+    static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences("tableman", MODE_PRIVATE);
+    }
+
+    /** "server" runs TableMan here, "screen" shows it from another device. */
+    static void setMode(Context context, String mode) {
+        prefs(context).edit().putString("mode", mode).apply();
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        String mode = prefs(this).getString("mode", null);
+        // A tablet that already runs TableMan, from before this question, keeps doing so.
+        String[] data = ServerService.dataFolder(this).list();
+        if (mode == null && (ServerService.started || (data != null && data.length > 0))) {
+            mode = "server";
+            setMode(this, mode);
+        }
+        if ("screen".equals(mode)) {
+            startActivity(new Intent(this, ScreenActivity.class));
+            finish();
+        } else if (mode == null) {
+            choose();
+        } else {
+            runServer();
+        }
+    }
+
+    /** First start: what is this tablet for? */
+    private void choose() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(24);
+        page.setPadding(pad, pad, pad, pad);
+        page.setBackgroundColor(Color.WHITE);
+        TextView title = text(page, 26, INK, true);
+        title.setText("TableMan");
+        TextView question = text(page, 17, INK, false);
+        question.setText("What is this tablet for?");
+        button(page, "Run TableMan here", v -> {
+            setMode(this, "server");
+            recreate();
+        });
+        TextView server = text(page, 15, MUTED, false);
+        server.setText("The restaurant's main tablet: it keeps the menu, orders and bookings, and the other tablets and phones connect to it. Choose this if TableMan does not run anywhere yet.");
+        button(page, "Show a screen from TableMan", v -> {
+            setMode(this, "screen");
+            startActivity(new Intent(this, ScreenActivity.class));
+            finish();
+        });
+        TextView screen = text(page, 15, MUTED, false);
+        screen.setText("Another tablet, such as the kitchen display, the front desk or the checkout screen. TableMan already runs on another tablet or computer on this Wi-Fi.");
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.WHITE);
+        scroll.addView(page);
+        if (Build.VERSION.SDK_INT >= 30) {
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
+        setContentView(scroll);
+    }
+
+    private void runServer() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
@@ -83,6 +152,7 @@ public final class MainActivity extends Activity {
         button(page, "Back up now", v -> Native.backUp());
         battery = button(page, "Keep running with the screen off", v -> askBattery());
         button(page, "Stop TableMan", v -> confirmStop());
+        button(page, "Use this tablet as a screen instead", v -> confirmScreen());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -107,7 +177,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        handler.post(refresh);
+        if (battery != null) handler.post(refresh);
     }
 
     @Override
@@ -201,6 +271,21 @@ public final class MainActivity extends Activity {
                     stopService(new Intent(this, ServerService.class));
                     finishAndRemoveTask();
                     // The server lives in this process: ending it stops TableMan.
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                })
+                .show();
+    }
+
+    /** Switching: TableMan stops here, and its data stays on this tablet for if it runs here again. */
+    private void confirmScreen() {
+        new AlertDialog.Builder(this)
+                .setTitle("Use this tablet as a screen?")
+                .setMessage("TableMan stops on this tablet, so other tablets and guests can no longer reach it here. Its data stays on this tablet. Open the app again to choose the TableMan to show.")
+                .setNegativeButton("Keep running", null)
+                .setPositiveButton("Use as a screen", (d, w) -> {
+                    getSharedPreferences("tableman", MODE_PRIVATE).edit().putString("mode", "screen").commit();
+                    stopService(new Intent(this, ServerService.class));
+                    finishAndRemoveTask();
                     android.os.Process.killProcess(android.os.Process.myPid());
                 })
                 .show();

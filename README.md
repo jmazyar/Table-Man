@@ -111,7 +111,7 @@ Every setting is optional. Set them as environment variables before starting the
 
 - `server/` is the program, written in Rust. It serves the API and the web app, which is built into it.
 - `web/` is the React web app, built with Vite.
-- `android/` is the Android app: the same server from `server/` (through the small bridge in `android/native/`) with a status screen like the computer's TableMan window.
+- `android/` is the Android app: the same server from `server/` (through the small bridge in `android/native/`) with a status screen like the computer's TableMan window. On other tablets the same app can instead show a screen, full screen, from the TableMan on the Wi-Fi (`ScreenActivity`, a WebView that finds it by its `_http._tcp` announcement).
 - `docs/` is the website: home page, install guide, user guide and architecture guide, plus the screenshots and helper scripts.
 - `.github/workflows/checks.yml` (**Check and publish**) tests everything and builds the programs (downloadable from the run's page) when a commit message ends with ", check". Under Actions → Check and publish → Run workflow, choose **Check only** or **Publish**: once every check has passed, Publish turns the programs into a release and puts the website and online demo live. Leave **Version** empty for the next version (v0.0.2 → v0.0.3), or enter one such as `v1.0.0`. Tick **Update README screenshots** to refresh the screenshots too, with either. Once, set Settings → Pages → Source to "GitHub Actions".
 

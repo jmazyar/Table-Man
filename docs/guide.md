@@ -322,6 +322,11 @@ TableMan also saves a copy of the database every day on its own computer, in the
 ## Tips for tablets
 
 - Add TableMan to the tablet's home screen so it opens full screen.
+- **This device opens**, at the top of the dashboard, picks the screen this tablet or phone starts on: for example the kitchen display at the pass, **Bookings** at the front desk, or the checkout screen at the counter. Every device can use the same TableMan icon, and each opens where it is used. The choice stays on that device; the tabs still lead everywhere else.
+- Each screen can also be its own app icon. Open the screen you want, such as **Kitchen**, **Bookings**, the kitchen display or the checkout screen, then add it to the home screen: the icon is named after it (for example "TableMan kitchen") and always opens straight to it. Add as many as you like, one per screen.
+  - **iPhone and iPad:** in Safari, tap Share, then **Add to Home Screen**.
+  - **Android and computers:** in Chrome or Edge, open the menu and choose **Add to home screen** or **Install**. On the restaurant's own network this makes a shortcut; through the online link (https) it installs as a full app with its own window.
+- **Android tablets as screens:** install the TableMan Android app on the extra tablet too, and at first start choose **Show a screen from TableMan**. It finds TableMan on the Wi-Fi by itself (or type the address shown on the TableMan tablet or window) and shows it full screen, with the screen kept on, no browser bar and no internet needed. **This device opens** then picks the screen. Back, at the start, offers to choose another TableMan. Printing and saved files (reports, backups) work from there too; files go to **Downloads**. The tablet that runs TableMan can switch with **Use this tablet as a screen instead**, and a screen tablet with **Run TableMan on this tablet instead**.
 - Give each staff member their own account. Signing out on a shared tablet takes one tap.
 - Keep the tablet charging at the counter, and set its screen to stay on longer during service.
 

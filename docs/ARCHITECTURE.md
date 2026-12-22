@@ -104,7 +104,7 @@ Unit tests sit next to the code they test (`cargo test`). The API checks in `doc
 | `dashboard/` | One file per dashboard tab. `live.jsx` polls active orders and requests every 10 seconds and shares them with the tabs, badges and alerts. `Dashboard.jsx` shows the tabs that the signed-in role may use. |
 | `guest/` | Guest page with menu and ordering, live order tracking (`MyOrders.jsx`) and booking with availability (`Booking.jsx`). |
 
-The large QR scanner library loads only when a guest opens the scanner, and React and the QR code generator are built into separate files that browsers keep cached between releases. `package-lock.json` pins every dependency, and ESLint (`npm run lint`) checks for undefined names, unused code and hook misuse. `public/manifest.webmanifest` lets phones and tablets install TableMan to the home screen.
+The large QR scanner library loads only when a guest opens the scanner, and React and the QR code generator are built into separate files that browsers keep cached between releases. `package-lock.json` pins every dependency, and ESLint (`npm run lint`) checks for undefined names, unused code and hook misuse. `public/manifest.webmanifest` serves the demo; the server answers `/manifest.webmanifest?start=...` itself (web.rs), so each screen a device adds to its home screen (an owner area, the kitchen display, checkout, a guest page) becomes its own app with its own name and start page. `main.jsx` keeps the manifest link and the Apple title in step with the page shown. The server also makes the 192, 512 and 180 pixel PNG icons from `assets/icon-1024.png` on first request.
 
 ## Accounts and permissions
 

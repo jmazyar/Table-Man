@@ -1013,6 +1013,9 @@ def google_details(token, slug):
     kitchen = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=" + urllib.parse.quote("/?kitchen=1", safe="")).read())
     elsewhere = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=https://elsewhere.example/").read())
     check(kitchen["start_url"] == "/?kitchen=1" and elsewhere["start_url"] == "/?owner=1", "the kitchen display installs as its own app; other addresses open the dashboard")
+    bookings = json.loads(urllib.request.urlopen(f"{BASE}/manifest.webmanifest?start=" + urllib.parse.quote("/?owner=1#reservations", safe="")).read())
+    check(bookings["start_url"] == "/?owner=1#reservations" and bookings["name"] == "TableMan bookings" and bookings["id"] != kitchen["id"], "each area installs as its own app")
+    check(urllib.request.urlopen(f"{BASE}/icon-192.png").read()[:4] == b"\x89PNG" and urllib.request.urlopen(f"{BASE}/apple-touch-icon.png").read()[:4] == b"\x89PNG", "home screen icons served")
     other = urllib.request.urlopen(f"{BASE}/r/no-such-restaurant-here").read().decode()
     check("<title>TableMan</title>" in other and "ld+json" not in other, "unknown restaurant gets the plain app")
     # Search Console's tag, robots.txt and the sitemap

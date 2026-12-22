@@ -18,6 +18,7 @@
         android:label="TableMan"
         android:icon="@drawable/icon"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
@@ -29,6 +30,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Screen mode: shows TableMan from the tablet or computer that runs it, over the
+             restaurant's Wi-Fi (plain http on the local network, hence usesCleartextTraffic). -->
+        <activity
+            android:name=".ScreenActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
 
         <service
             android:name=".ServerService"

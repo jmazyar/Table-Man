@@ -30,6 +30,9 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
     if path == "manifest.webmanifest" {
         return manifest(&st, uri.query()).await;
     }
+    if let Some(size) = icon_size(path) {
+        return icon(size);
+    }
     let (name, file) = match Assets::get(path).filter(|_| !path.is_empty()) {
         Some(file) => (path, file),
         None => match Assets::get("index.html") {
@@ -40,7 +43,7 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
     let content_type = content_type(name).to_string();
     if name == "index.html" {
         // Added to a home screen, the app opens the page it was added from.
-        let start: String = url::form_urlencoded::byte_serialize(app_start(path, uri.query()).as_bytes()).collect();
+        let start: String = url::form_urlencoded::byte_serialize(app_start(path, uri.query(), None).as_bytes()).collect();
         let mut page = String::from_utf8_lossy(&file.data).replacen(r#"href="/manifest.webmanifest""#, &format!(r#"href="/manifest.webmanifest?start={start}""#), 1);
         if let Some(slug) = guest_slug(path) {
             match guest_head(&st, &headers, slug).await {
@@ -61,17 +64,53 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
     ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, cache.to_string())], file.data).into_response()
 }
 
+/// The areas of the dashboard that install as their own app, each opening straight on its tab:
+/// the hash after `#`, and the app's name.
+const AREAS: [(&str, &str); 5] = [("floor", "Tables"), ("kitchen", "Kitchen"), ("orders", "Orders"), ("reservations", "Bookings"), ("waitlist", "Waitlist")];
+
 /// The page an app added to a home screen opens: a restaurant's guest page, the kitchen display,
-/// the checkout screen, or else the dashboard.
-fn app_start(path: &str, query: Option<&str>) -> String {
+/// the checkout screen, one area of the dashboard (`hash`, such as "kitchen"), or else the
+/// dashboard.
+fn app_start(path: &str, query: Option<&str>, hash: Option<&str>) -> String {
     if let Some(slug) = guest_slug(path.trim_start_matches('/')) {
         return format!("/r/{slug}");
     }
     let asked = |page: &str| url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).any(|(key, value)| key == page && value == "1");
-    match ["kitchen", "checkout"].into_iter().find(|page| asked(*page)) {
-        Some(page) => format!("/?{page}=1"),
+    if let Some(page) = ["kitchen", "checkout"].into_iter().find(|page| asked(*page)) {
+        return format!("/?{page}=1");
+    }
+    match AREAS.iter().find(|(area, _)| hash == Some(*area)) {
+        Some((area, _)) => format!("/?owner=1#{area}"),
         None => "/?owner=1".into(),
     }
+}
+
+/// Home screen icons in the sizes phones and computers ask for, made from the program's own icon.
+const ICONS: [(&str, u32); 3] = [("icon-192.png", 192), ("icon-512.png", 512), ("apple-touch-icon.png", 180)];
+
+fn icon_size(path: &str) -> Option<u32> {
+    ICONS.iter().find(|(name, _)| *name == path).map(|(_, size)| *size)
+}
+
+fn icon(size: u32) -> Response {
+    use std::{collections::HashMap, io::Cursor, sync::{Mutex, OnceLock}};
+    static MADE: OnceLock<Mutex<HashMap<u32, Vec<u8>>>> = OnceLock::new();
+    let made = MADE.get_or_init(Default::default);
+    let cached = made.lock().unwrap_or_else(|e| e.into_inner()).get(&size).cloned();
+    let png = match cached {
+        Some(png) => png,
+        None => {
+            let resized = image::load_from_memory(include_bytes!("../assets/icon-1024.png"))
+                .map(|full| full.resize_exact(size, size, image::imageops::FilterType::Lanczos3));
+            let mut png = Vec::new();
+            if resized.and_then(|image| image.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)).is_err() {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            made.lock().unwrap_or_else(|e| e.into_inner()).insert(size, png.clone());
+            png
+        }
+    };
+    ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")], png).into_response()
 }
 
 /// The web app manifest for adding TableMan to a home screen, for the page given as `start`:
@@ -80,15 +119,19 @@ async fn manifest(st: &St, query: Option<&str>) -> Response {
     let wanted = url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).find(|(key, _)| key == "start").map(|(_, value)| value.into_owned());
     let start = match wanted {
         Some(wanted) => {
-            let (path, query) = wanted.split_once('?').map_or((wanted.as_str(), None), |(path, query)| (path, Some(query)));
-            app_start(path, query)
+            let (page, hash) = wanted.split_once('#').map_or((wanted.as_str(), None), |(page, hash)| (page, Some(hash)));
+            let (path, query) = page.split_once('?').map_or((page, None), |(path, query)| (path, Some(query)));
+            app_start(path, query, hash)
         }
-        None => app_start("", None),
+        None => app_start("", None, None),
     };
     let mut name: String = match start.as_str() {
-        "/?kitchen=1" => "TableMan kitchen".into(),
+        "/?kitchen=1" => "TableMan kitchen display".into(),
         "/?checkout=1" => "TableMan checkout".into(),
-        _ => "TableMan".into(),
+        other => match other.strip_prefix("/?owner=1#").and_then(|hash| AREAS.iter().find(|(area, _)| *area == hash)) {
+            Some((_, title)) => format!("TableMan {}", title.to_lowercase()),
+            None => "TableMan".into(),
+        },
     };
     // A guest page: the restaurant's name.
     if let Some(slug) = start.strip_prefix("/r/") {
@@ -103,7 +146,11 @@ async fn manifest(st: &St, query: Option<&str>) -> Response {
         "name": name, "short_name": name, "id": start, "start_url": start, "scope": "/",
         "description": "Menus, table orders, reservations and team tools for restaurants.",
         "display": "standalone", "background_color": "#f7f8f3", "theme_color": "#245b45",
-        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}],
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+        ],
     });
     ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-cache")], body.to_string()).into_response()
 }
@@ -318,13 +365,21 @@ mod tests {
 
     #[test]
     fn apps_open_the_page_they_were_added_from() {
-        assert_eq!(app_start("r/garden-table", Some("table=3")), "/r/garden-table");
-        assert_eq!(app_start("/r/garden-table", None), "/r/garden-table");
-        assert_eq!(app_start("", Some("kitchen=1")), "/?kitchen=1");
-        assert_eq!(app_start("", Some("checkout=1&x=2")), "/?checkout=1");
-        assert_eq!(app_start("", Some("owner=1")), "/?owner=1");
-        assert_eq!(app_start("r/<script>", None), "/?owner=1");
-        assert_eq!(app_start("//elsewhere.example", None), "/?owner=1");
+        assert_eq!(app_start("r/garden-table", Some("table=3"), None), "/r/garden-table");
+        assert_eq!(app_start("/r/garden-table", None, None), "/r/garden-table");
+        assert_eq!(app_start("", Some("kitchen=1"), None), "/?kitchen=1");
+        assert_eq!(app_start("", Some("checkout=1&x=2"), None), "/?checkout=1");
+        assert_eq!(app_start("", Some("owner=1"), None), "/?owner=1");
+        assert_eq!(app_start("r/<script>", None, None), "/?owner=1");
+        assert_eq!(app_start("//elsewhere.example", None, None), "/?owner=1");
+        // Each area of the dashboard installs on its own; anything else is the dashboard.
+        assert_eq!(app_start("", Some("owner=1"), Some("kitchen")), "/?owner=1#kitchen");
+        assert_eq!(app_start("", Some("owner=1"), Some("reservations")), "/?owner=1#reservations");
+        assert_eq!(app_start("", Some("owner=1"), Some("staff")), "/?owner=1");
+        assert_eq!(app_start("", Some("kitchen=1"), Some("orders")), "/?kitchen=1");
+        assert_eq!(icon_size("icon-512.png"), Some(512));
+        assert_eq!(icon_size("icon-9.png"), None);
+        assert_eq!(icon(192).status(), StatusCode::OK);
     }
 
     #[test]

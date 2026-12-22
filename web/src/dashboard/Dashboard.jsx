@@ -25,6 +25,7 @@ import Manage, {SetupChecklist} from './Manage';
 import RefundAlerts from './RefundAlerts';
 import QuickStart from './QuickStart';
 import Addons from './Addons';
+import {SCREENS, deviceScreen, setDeviceScreen} from '../lib/screen';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
@@ -77,6 +78,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
   const [active, setActive] = useState(fromHash);
   const [alerts, setAlerts] = useState(alertsEnabled);
+  const [screen, setScreen] = useState(deviceScreen);
   const live = useLive();
   useEffect(() => {
     const update = () => setActive(fromHash());
@@ -125,6 +127,12 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
       <div className="top-actions">
         <button type="button" className={alerts ? '' : 'secondary'} aria-pressed={alerts} onClick={toggleAlerts}>{alerts ? 'Sound alerts on' : 'Turn on sound alerts'}</button>
         <a className="button-link secondary-link" href={`${base}?kitchen=1`} target="_blank" rel="noreferrer">Kitchen screen</a>
+        <label className="device-screen">This device opens
+          <select value={screen} onChange={e => { setDeviceScreen(e.target.value); setScreen(e.target.value); }}>
+            {SCREENS.filter(([id]) => !id || ids.includes(id) || id.endsWith('-display') || id.endsWith('-screen'))
+              .map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
       </div>
     </div>
     <nav className="dashboard-nav" aria-label="Restaurant management">

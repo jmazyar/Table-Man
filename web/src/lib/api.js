@@ -45,7 +45,14 @@ export async function download(path, filename) {
     const data = await response.json().catch(() => ({}));
     throw Error(data.detail || 'Download failed');
   }
-  const url = URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  // In the TableMan Android app's screen mode there is no browser to save files: the app does.
+  if (window.TableManScreen) {
+    const data = await new Promise(done => { const reader = new FileReader(); reader.onload = () => done(reader.result); reader.readAsDataURL(blob); });
+    window.TableManScreen.save(filename, blob.type || 'application/octet-stream', String(data).split(',')[1] || '');
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   const link = Object.assign(document.createElement('a'), {href: url, download: filename});
   document.body.append(link);
   link.click();
