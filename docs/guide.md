@@ -49,9 +49,21 @@ Tables, the kitchen, orders, the menu, your team, reports and backups are always
 | --- | --- |
 | For your guests | Ordering from guests' phones, online bookings, your own delivery, the waitlist |
 | Taking payment | The checkout screen, tips, and payment services: Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack and SumUp card readers |
+| Delivery apps | Wolt, Uber Eats, Lieferando and Just Eat, foodora, Deliveroo and more through Mergeport; iFood |
+| Booking sites | TheFork, OpenTable, Collins (DesignMyNight) |
 | More | Google, and the menu in more languages |
 
 Payment services appear for the country chosen under **Settings**; the others are under **Not offered in your country**. They are on once their account is connected under **More → Payments**, and each service charges its own fees. Turning an add-on off hides it for staff and guests: for example a tablet showing the checkout screen then says it is turned off, and the guest page loses its booking form. Its data and settings are kept, so turning it on again brings everything back.
+
+**Delivery apps and booking sites** connect with the keys each service gives you. Each of them lets other software in only after an agreement, so each card says whom to ask and links there; type the keys you get into the card and press **Connect**. TableMan checks them right away and fetches what is waiting.
+
+- Orders from delivery apps arrive in the kitchen within a minute (iFood every 30 seconds), marked **Paid in the app**, with the app's order number and the guest's note. Accepting, starting, finishing or cancelling one in the kitchen tells the app; an order the app cancels is cancelled in the kitchen. The end-of-day report lists them under **Paid in delivery apps**.
+- Bookings from booking sites come into **Bookings** every two minutes, marked with the site. Changes made on the site follow; cancelling or declining one here cancels it on the site where the site allows it.
+- **Fetch now** fetches at once. A problem, such as keys that stopped working, shows on the card. **Disconnect** forgets the keys; what came in stays in TableMan.
+
+**Orders from any other app** go in by hand, quickly: on **Tables**, tap **Order from an app**, tap the app (those common in your country come first, and the last one used is already picked), tap the dishes and **Send to kitchen**. It is marked paid in the app and shows the app's name in the kitchen. The app's order number is optional; if you type it, the same order cannot be entered twice.
+
+Apps that only send orders to one fixed internet address of the software maker (such as Deliverect, Otter, Glovo, Grab or Rappi on their own) cannot reach a TableMan running in your restaurant; Mergeport and iFood fetch-style connections can.
 
 ### Who can do what
 

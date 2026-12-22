@@ -2,8 +2,56 @@ import React, {useState} from 'react';
 import {api, send} from '../lib/api';
 import {useResource} from '../lib/hooks';
 
+const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : null;
+
+/** A service connected with its own keys: where to get them, the form, and how fetching goes. */
+function ServicePanel({addon, setData}) {
+  const service = addon.service;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function act(work, done) {
+    setBusy(true); setMessage('');
+    try { await work(); if (done) setMessage(done); } catch (e) { setMessage(e.message); }
+    setBusy(false);
+  }
+  function connect(event) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    act(async () => { setData(await api(`/addons/${addon.id}/connect`, send('PUT', fields))); setOpen(false); }, `${addon.name} is connected.`);
+  }
+  const fetchNow = () => act(async () => {
+    try {
+      const {changed} = await api(`/addons/${addon.id}/sync`, send('POST', {}));
+      const things = service.does === 'orders' ? ['order', 'orders'] : ['booking', 'bookings'];
+      setMessage(changed ? `${changed} ${changed === 1 ? things[0] : things[1]} new or changed.` : 'Nothing new.');
+    } finally { setData(await api('/addons')); }
+  });
+  const disconnect = () => act(async () => setData(await api(`/addons/${addon.id}/connect`, send('DELETE'))), `${addon.name} is disconnected. Its ${service.does === 'orders' ? 'orders' : 'bookings'} stay in TableMan.`);
+  return <div className="service-panel">
+    {service.connected
+      ? <p className="service-status">
+          {service.problem ? <span role="alert">Last problem: {service.problem}</span> : <>Connected. {service.checked_at ? `Last fetched ${when(service.checked_at)}.` : ''}</>}
+        </p>
+      : <p>{service.apply} <a href={service.apply_url} target="_blank" rel="noreferrer">How to get access</a></p>}
+    {(open || !service.connected) && <form className="service-form" onSubmit={connect}>
+      {service.fields.map(f => <label key={f.id}>{f.label}
+        <input name={f.id} type={f.secret ? 'password' : 'text'} defaultValue={f.value || ''} autoComplete="off" required maxLength="500"/>
+        {f.hint && <small>{f.hint}</small>}
+      </label>)}
+      <button disabled={busy}>{service.connected ? 'Save' : 'Connect'}</button>
+    </form>}
+    {service.connected && <div className="service-actions">
+      <button type="button" className="secondary" disabled={busy} onClick={fetchNow}>Fetch now</button>
+      {!open && <button type="button" className="secondary" disabled={busy} onClick={() => setOpen(true)}>Change keys</button>}
+      <button type="button" className="secondary" disabled={busy} onClick={disconnect}>Disconnect</button>
+    </div>}
+    {message && <p role="status">{message}</p>}
+  </div>;
+}
+
 /** One add-on: what it does, a large switch, and where to set it up. */
-function AddonCard({addon, busy, toggle}) {
+function AddonCard({addon, busy, toggle, setData}) {
   const blocked = addon.needs && !addon.needsOn && !addon.on;
   return <li className={`addon${addon.on ? ' on' : ''}`}>
     <div className="addon-text">
@@ -20,6 +68,7 @@ function AddonCard({addon, busy, toggle}) {
         : <span className={`addon-state${addon.on ? ' on' : ''}`}>{addon.on ? 'Connected' : 'Not connected'}</span>}
       {addon.setup && (addon.on || !addon.switch) && <a className="button-link secondary-link" href={addon.setup}>{addon.on ? 'Settings' : 'Set up'}</a>}
     </div>
+    {addon.service && <ServicePanel addon={addon} setData={setData}/>}
   </li>;
 }
 
@@ -52,10 +101,10 @@ export default function Addons({me, reload, only, embedded = false}) {
       return <div className="card addon-group" key={group.id}>
         <h3>{group.title}</h3>
         <p>{group.about}</p>
-        <ul className="addon-list">{here.map(a => <AddonCard key={a.id} addon={a} busy={busy} toggle={toggle}/>)}</ul>
+        <ul className="addon-list">{here.map(a => <AddonCard key={a.id} addon={a} busy={busy} toggle={toggle} setData={setData}/>)}</ul>
         {elsewhere.length > 0 && <details className="addon-elsewhere">
           <summary>{data.country ? 'Not offered in your country' : 'Only in some countries'} ({elsewhere.length})</summary>
-          <ul className="addon-list">{elsewhere.map(a => <AddonCard key={a.id} addon={a} busy={busy} toggle={toggle}/>)}</ul>
+          <ul className="addon-list">{elsewhere.map(a => <AddonCard key={a.id} addon={a} busy={busy} toggle={toggle} setData={setData}/>)}</ul>
         </details>}
       </div>;
     })}

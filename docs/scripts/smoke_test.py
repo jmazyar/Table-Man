@@ -739,6 +739,123 @@ def small_business(token, manager_token, menu):
     call("GET", path, expect=404)
     call("GET", path.replace(".ics", "x.ics"), expect=404)
 
+    # Booking sites, against the stand-ins of fake_services.py (SERVICES_STAND_IN is their address)
+    sites = os.environ.get("SERVICES_STAND_IN")
+    if sites:
+        def site(method, path, body=None):
+            request = urllib.request.Request(sites + path, data=json.dumps(body or {}).encode() if method == "POST" else None,
+                                             method=method, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read())
+
+        def bookings_from(service):
+            return [r for r in call("GET", "/reservations", token=manager_token) if r.get("external_service") == service]
+
+        soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=4)).replace(hour=19, minute=0, second=0, microsecond=0)
+        fork_id = site("POST", "/_test/thefork/bookings", {"mealDate": soon.strftime("%Y-%m-%dT%H:%M:%SZ"), "partySize": 4, "customerNote": "Window please",
+                                                             "customer": {"firstName": "Lena", "lastName": "Fork", "phone": "+49 30 1234"}})["id"]
+        call("PUT", "/addons/thefork/connect", {"restaurant_uuid": "rest-uuid-1", "client_id": "fork-client", "client_secret": "wrong"}, token=manager_token, expect=400)
+        call("PUT", "/addons/thefork/connect", {"restaurant_uuid": "rest-uuid-1", "client_id": "fork-client"}, token=manager_token, expect=400)
+        call("PUT", "/addons/thefork/connect", {"restaurant_uuid": "x", "client_id": "fork-client", "client_secret": "fork-secret"}, token=staff_token, expect=403)
+        connected = {a["id"]: a for a in call("PUT", "/addons/thefork/connect",
+                                              {"restaurant_uuid": "rest-uuid-1", "client_id": "fork-client", "client_secret": "fork-secret"}, token=manager_token)["addons"]}
+        fork = connected["thefork"]
+        check(fork["on"] and fork["service"]["connected"] and not fork["service"]["problem"], "TheFork connects with its keys")
+        check(all(f["value"] is None for f in fork["service"]["fields"] if f["secret"]), "the secret is never sent back")
+        found = bookings_from("thefork")
+        check(len(found) == 1 and found[0]["guest_name"] == "Lena Fork" and found[0]["party_size"] == 4 and found[0]["contact"] == "+49 30 1234"
+              and found[0]["status"] == "confirmed" and found[0]["note"] == "Window please", "TheFork's booking arrives when it is connected")
+        check(call("POST", "/addons/thefork/sync", {}, token=manager_token)["changed"] == 0 and len(bookings_from("thefork")) == 1, "a booking arrives once")
+        site("POST", f"/_test/thefork/bookings/{fork_id}", {"partySize": 5})
+        check(call("POST", "/addons/thefork/sync", {}, token=manager_token)["changed"] == 1 and bookings_from("thefork")[0]["party_size"] == 5, "changes on TheFork follow")
+        call("PUT", f"/reservations/{found[0]['id']}", {"status": "seated"}, token=manager_token)
+        call("POST", "/addons/thefork/sync", {}, token=manager_token)
+        check(bookings_from("thefork")[0]["status"] == "seated", "a seated table stays seated")
+        call("PUT", f"/reservations/{found[0]['id']}", {"status": "cancelled"}, token=manager_token)
+        for _ in range(20):
+            if site("GET", f"/_test/thefork/bookings/{fork_id}")["status"] == "CANCELED":
+                break
+            time.sleep(0.25)
+        check(site("GET", f"/_test/thefork/bookings/{fork_id}")["status"] == "CANCELED", "cancelling here cancels on TheFork")
+
+        site("POST", "/_test/opentable/bookings", {"scheduled_time_utc": soon.strftime("%Y-%m-%dT%H:%M:%SZ"), "party_size": 2, "guest_request": "Birthday",
+                                                    "guest": {"first_name": "Omar", "last_name": "Table", "email": "omar@example.com"}})
+        call("PUT", "/addons/opentable/connect", {"rid": "1", "client_id": "ot-client", "client_secret": "ot-secret"}, token=manager_token, expect=400)
+        call("PUT", "/addons/opentable/connect", {"rid": "4242", "client_id": "ot-client", "client_secret": "ot-secret"}, token=manager_token)
+        found = bookings_from("opentable")
+        check(len(found) == 1 and found[0]["guest_name"] == "Omar Table" and found[0]["contact"] == "omar@example.com" and found[0]["party_size"] == 2,
+              "OpenTable's booking arrives with the guest's details")
+
+        site("POST", "/_test/collins/bookings", {"date": soon.strftime("%Y-%m-%d"), "time": "20:00", "num_people": 6, "first_name": "Cleo",
+                                                  "last_name": "Collins", "phone": "+44 20 7946", "status": "new"})
+        call("PUT", "/addons/collins/connect", {"venue_id": "venue-1", "user_id": "col-user", "api_key": "col-key"}, token=manager_token)
+        found = bookings_from("collins")
+        check(len(found) == 1 and found[0]["status"] == "pending" and found[0]["party_size"] == 6, "Collins's new booking waits for confirmation")
+        page = {a["id"]: a for a in call("DELETE", "/addons/collins/connect", token=manager_token)["addons"]}
+        check(not page["collins"]["on"] and len(bookings_from("collins")) == 1, "disconnecting keeps the bookings")
+        call("POST", "/addons/collins/sync", {}, token=manager_token, expect=400)
+        call("DELETE", "/addons/thefork/connect", token=manager_token)
+        call("DELETE", "/addons/opentable/connect", token=manager_token)
+
+        # Delivery apps: orders straight to the kitchen, paid in the app; the app hears what the kitchen does
+        def orders_from(service):
+            return [o for o in call("GET", "/orders", token=manager_token) if o.get("source") == service]
+
+        mp_id = site("POST", "/_test/mergeport/orders", {
+            "orderId": "W-981", "orderReference": "4821", "providerName": "Wolt", "notes": "No onions",
+            "items": [{"orderItemId": "a", "orderItemName": "Margherita", "quantity": 2, "rowTotal": {"value": 1900, "currency": "EUR"}},
+                      {"orderItemId": "b", "orderItemName": "Extra cheese", "parentId": "a", "quantity": 2, "rowTotal": {"value": 0, "currency": "EUR"}},
+                      {"orderItemId": "c", "orderItemName": "Cola", "quantity": 1, "singlePrice": {"value": 300, "currency": "EUR"}}],
+            "deliveryInfo": {"firstName": "Mia", "lastName": "Wolt", "phone": "+49 151 000", "street": "Hauptstr.", "number": "5", "zip": "10115", "city": "Berlin"}})["id"]
+        call("PUT", "/addons/mergeport/connect", {"api_key": "wrong"}, token=manager_token, expect=400)
+        call("PUT", "/addons/mergeport/connect", {"api_key": "mp-key"}, token=manager_token)
+        found = orders_from("mergeport")
+        check(len(found) == 1 and found[0]["total"] == 2200 and found[0]["fulfillment"] == "delivery" and found[0]["payment_status"] == "paid"
+              and found[0]["payment_method"] == "delivery_app" and "Wolt #4821" in found[0]["note"] and found[0]["delivery_address"] == "Hauptstr. 5 10115 Berlin"
+              and [i["name"] for i in found[0]["items"]].count("Margherita (Extra cheese)") == 2, "the Wolt order is in the kitchen, paid in the app")
+        call("POST", "/addons/mergeport/sync", {}, token=manager_token)
+        check(len(orders_from("mergeport")) == 1, "an order arrives once")
+        call("PUT", f"/orders/{found[0]['id']}", {"status": "accepted"}, token=manager_token)
+        for _ in range(20):
+            if site("GET", f"/_test/mergeport/orders/{mp_id}")["status"] == "acceptedByPOS":
+                break
+            time.sleep(0.25)
+        check(site("GET", f"/_test/mergeport/orders/{mp_id}")["status"] == "acceptedByPOS", "accepting it tells Mergeport")
+        site("POST", f"/_test/mergeport/orders/{mp_id}/cancel")
+        call("POST", "/addons/mergeport/sync", {}, token=manager_token)
+        check(orders_from("mergeport")[0]["status"] == "cancelled", "the app's cancellation reaches the kitchen")
+        call("DELETE", "/addons/mergeport/connect", token=manager_token)
+
+        food_id = site("POST", "/_test/ifood/orders", {"displayId": "7731", "orderType": "TAKEOUT", "customer": {"name": "João", "phone": {"number": "0800 123"}},
+                                                        "items": [{"name": "Açaí", "quantity": 2, "unitPrice": 12.5, "totalPrice": 25.0, "observations": "sem granola"}]})["id"]
+        call("PUT", "/addons/ifood/connect", {"merchant_id": "merchant-1", "client_id": "food-client", "client_secret": "nope"}, token=manager_token, expect=400)
+        call("PUT", "/addons/ifood/connect", {"merchant_id": "merchant-1", "client_id": "food-client", "client_secret": "food-secret"}, token=manager_token)
+        found = orders_from("ifood")
+        check(len(found) == 1 and found[0]["total"] == 2500 and found[0]["fulfillment"] == "takeaway" and "iFood #7731" in found[0]["note"]
+              and found[0]["items"][0]["name"] == "Açaí – sem granola", "the iFood order is in the kitchen")
+        call("POST", "/addons/ifood/sync", {}, token=manager_token)
+        check(len(orders_from("ifood")) == 1, "iFood's events are acknowledged once")
+        call("PUT", f"/orders/{found[0]['id']}", {"status": "accepted"}, token=manager_token)
+        for _ in range(20):
+            if "confirm" in site("GET", f"/_test/ifood/orders/{food_id}")["actions"]:
+                break
+            time.sleep(0.25)
+        check("confirm" in site("GET", f"/_test/ifood/orders/{food_id}")["actions"], "accepting it confirms it on iFood")
+        call("DELETE", "/addons/ifood/connect", token=manager_token)
+
+        # Staff typing in an order from an app's own tablet: one tap for the app, the number optional
+        dish = next(d for d in call("GET", "/menu", token=manager_token) if d["available"])
+        typed = call("POST", "/orders", {"items": [dish["id"]], "fulfillment": "takeaway", "app": "glovo", "app_order": "G-77"}, token=manager_token)
+        found = next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == typed["id"])
+        check(found["payment_status"] == "paid" and found["payment_method"] == "delivery_app" and found["external_service"] == "glovo"
+              and found["external_id"] == "G-77" and found["status"] == "new", "an app order typed in is paid in the app")
+        call("POST", "/orders", {"items": [dish["id"]], "fulfillment": "takeaway", "app": "glovo", "app_order": "G-77"}, token=manager_token, expect=409)
+        call("POST", "/orders", {"items": [dish["id"]], "fulfillment": "takeaway", "app": "glovo"}, token=manager_token)
+        call("POST", "/orders", {"items": [dish["id"]], "app": "glovo", "payment_method": "cash"}, token=manager_token, expect=400)
+        call("POST", "/orders", {"items": [dish["id"]], "table_number": 1, "app": "glovo"}, token=manager_token, expect=400)
+        call("POST", "/orders", {"items": [dish["id"]], "app": "Not An App!"}, token=manager_token, expect=400)
+        call("POST", f"/public/{slug}/orders", {"items": [dish["id"]], "fulfillment": "takeaway", "app": "glovo"}, expect=400)
+
     # Settings of the installation: only the person who set TableMan up changes them
     other = call("POST", "/register", {"email": f"installer-{uuid.uuid4().hex[:8]}@example.com", "password": "other-pass-1", "name": "Other"})["token"]
     check(call("GET", "/me", token=other)["installation_owner"] is False, "a second restaurant does not set up the installation")

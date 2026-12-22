@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {api, send} from '../lib/api';
-import {dayLabel, reservationStatuses, reservationStatusLabel, time} from '../lib/format';
+import {dayLabel, reservationStatuses, reservationStatusLabel, serviceNames, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 
 /** Options "Table 1" … "Table N" for table pickers. */
@@ -73,7 +73,8 @@ export default function Reservations({restaurant}) {
         {group.items.map(r => <div className={`order reservation-${r.status}`} key={r.id}>
           <div>
             <strong>{time(r.starts_at)} · {r.guest_name} · {r.party_size} {r.party_size === 1 ? 'guest' : 'guests'}</strong>
-            <p>{r.contact.includes('@') ? <a href={`mailto:${r.contact}`}>{r.contact}</a> : <a href={`tel:${r.contact}`}>{r.contact}</a>}</p>
+            {r.external_service && <span className="source-badge">via {serviceNames[r.external_service] || r.external_service}</span>}
+            {r.contact && <p>{r.contact.includes('@') ? <a href={`mailto:${r.contact}`}>{r.contact}</a> : <a href={`tel:${r.contact}`}>{r.contact}</a>}</p>}
             {r.note && <p>Note: {r.note}</p>}
             {['pending', 'confirmed', 'seated'].includes(r.status) && r.table_number && clashes(r).map(o =>
               <p key={o.id} className="clash" role="status">Table {r.table_number} is also booked at {time(o.starts_at)} for {o.guest_name}.</p>)}

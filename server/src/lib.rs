@@ -28,6 +28,7 @@ mod reports;
 mod reservations;
 mod restaurant;
 mod service;
+mod services;
 mod setup;
 pub mod status;
 mod staff;
@@ -224,6 +225,7 @@ async fn run(ready: Option<mpsc::Sender<Result<Ready, String>>>) -> Result<(), B
     }
     tokio::spawn(autobackup::daily(state.clone()));
     tokio::spawn(payments::watch(state.clone()));
+    tokio::spawn(services::watch(state.clone()));
     // cloudflared reaches the program on this computer, at the address it listens on.
     let origin = match state.cfg.host {
         std::net::IpAddr::V4(ip) if ip.is_unspecified() || ip.is_loopback() => format!("http://127.0.0.1:{}", state.cfg.port),
@@ -249,6 +251,7 @@ fn api() -> Router<St> {
         .merge(service::routes())
         .merge(setup::routes())
         .merge(addons::routes())
+        .merge(services::routes())
         .merge(staff::routes())
         .merge(reservations::routes())
         .merge(reports::routes())

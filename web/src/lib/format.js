@@ -110,6 +110,47 @@ export const percent = rate => `${(rate / 100).toLocaleString(undefined, {maximu
 
 /** Payment providers' names. */
 export const providerNames = {stripe: 'Stripe', mollie: 'Mollie', paypal: 'PayPal', razorpay: 'Razorpay', mercadopago: 'Mercado Pago', paystack: 'Paystack', sumup: 'SumUp'};
+/** Booking sites and delivery apps that orders and bookings come from (services.rs). */
+export const serviceNames = {thefork: 'TheFork', opentable: 'OpenTable', collins: 'Collins', mergeport: 'Mergeport', ifood: 'iFood'};
+
+/** Delivery apps staff can pick when typing in an app's order, with the countries where each is
+ * common: the order screen offers those of the restaurant's country first. */
+export const DELIVERY_APPS = [
+  ['ubereats', 'Uber Eats', 'US CA MX AU NZ JP TW GB IE FR BE NL DE ES PT CH CL CR GT PA DO ZA KE'],
+  ['doordash', 'DoorDash', 'US CA AU NZ JP DE'],
+  ['grubhub', 'Grubhub', 'US'],
+  ['skipthedishes', 'SkipTheDishes', 'CA'],
+  ['deliveroo', 'Deliveroo', 'GB IE FR BE IT AE KW QA HK SG'],
+  ['justeat', 'Just Eat', 'GB IE ES IT CH DK'],
+  ['lieferando', 'Lieferando', 'DE AT'],
+  ['thuisbezorgd', 'Thuisbezorgd', 'NL'],
+  ['takeaway', 'Takeaway.com', 'BE LU'],
+  ['pyszne', 'Pyszne.pl', 'PL'],
+  ['wolt', 'Wolt', 'FI SE NO DK EE LV LT PL CZ SK HU HR SI RS GR CY MT DE AT LU JP IL KZ GE AZ'],
+  ['foodora', 'foodora', 'SE NO AT HU CZ FI'],
+  ['bolt', 'Bolt Food', 'EE LV LT PL CZ SK HR GE UA MT'],
+  ['glovo', 'Glovo', 'ES IT PT PL RO UA GE KZ MA KE NG GH UG CI'],
+  ['talabat', 'talabat', 'AE KW QA BH OM JO EG IQ'],
+  ['yemeksepeti', 'Yemeksepeti', 'TR'],
+  ['trendyol', 'Trendyol Yemek', 'TR'],
+  ['swiggy', 'Swiggy', 'IN'],
+  ['zomato', 'Zomato', 'IN'],
+  ['foodpanda', 'foodpanda', 'TW HK SG MY TH PH PK BD KH LA'],
+  ['grab', 'GrabFood', 'SG MY TH PH VN ID KH MM'],
+  ['gofood', 'GoFood', 'ID'],
+  ['shopeefood', 'ShopeeFood', 'ID VN'],
+  ['baemin', 'Baemin', 'KR'],
+  ['coupangeats', 'Coupang Eats', 'KR'],
+  ['demaecan', 'Demae-can', 'JP'],
+  ['menulog', 'Menulog', 'AU NZ'],
+  ['ifood', 'iFood', 'BR'],
+  ['rappi', 'Rappi', 'CO MX BR AR CL PE EC CR UY'],
+  ['pedidosya', 'PedidosYa', 'AR UY PY BO CL EC CR DO GT HN NI PA SV VE PE'],
+  ['didifood', 'DiDi Food', 'MX CO CR'],
+  ['mrd', 'Mr D', 'ZA'],
+];
+/** Where an order came from, for its badge: a connected service, an app staff picked, or another app. */
+export const sourceName = key => serviceNames[key] || DELIVERY_APPS.find(([id]) => id === key)?.[1] || (key === 'other' ? 'a delivery app' : key);
 
 /** The currency of a country, among the currencies TableMan offers. */
 const COUNTRY_CURRENCY = {

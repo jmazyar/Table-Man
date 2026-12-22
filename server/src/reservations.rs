@@ -397,7 +397,7 @@ pub fn routes() -> Router<St> {
 
 async fn list(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<String, String>>) -> ApiResult {
     let since = now_ms() - 3 * 3_600_000;
-    let columns = "id,guest_name,contact,party_size,starts_at,status,note,table_number,created_at";
+    let columns = "id,guest_name,contact,party_size,starts_at,status,note,table_number,created_at,external_service";
     let sql = match query.get("scope").map(String::as_str).unwrap_or("upcoming") {
         "upcoming" => format!("SELECT {columns} FROM reservations WHERE owner_id=$1 AND starts_at >= $2 ORDER BY starts_at LIMIT 300"),
         "past" => format!("SELECT {columns} FROM reservations WHERE owner_id=$1 AND starts_at < $2 ORDER BY starts_at DESC LIMIT 200"),
@@ -446,7 +446,7 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
     let _guard = st.lock.lock().await;
     let mut c = st.db.acquire().await?;
     let row = sqlx::query(
-        "SELECT r.status,r.guest_name,r.contact,r.party_size,r.starts_at,r.public_token,o.name,o.slug,o.timezone,o.tables_count \
+        "SELECT r.status,r.guest_name,r.contact,r.party_size,r.starts_at,r.public_token,r.external_service,r.external_id,o.name,o.slug,o.timezone,o.tables_count \
          FROM reservations r JOIN owners o ON o.id=r.owner_id WHERE r.id=$1 AND r.owner_id=$2",
     )
     .bind(id)
@@ -471,6 +471,13 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
     sql.query().execute(&mut *c).await?;
 
     let Some(status) = body.status else { return ok() };
+    // A booking from a booking site: the site hears of a cancellation, and emails its guest itself.
+    if let (Some(service), Some(external)) = (row.text_opt("external_service")?, row.text_opt("external_id")?) {
+        if matches!(status.as_str(), "cancelled" | "declined") && status != row.text("status")? {
+            tokio::spawn(crate::services::booking_cancelled(st.clone(), user.restaurant_id, service, external));
+        }
+        return ok();
+    }
     let contact = row.text("contact")?;
     if status == row.text("status")? || !looks_like_email(&contact) {
         return ok();

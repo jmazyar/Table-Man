@@ -174,12 +174,19 @@ const ADDONS = [
   ['mercadopago', 'paying', 'Mercado Pago', 'Online payment in Latin America: cards, Pix, Mercado Pago accounts and local methods.', 'service', 'AR BR CL CO MX PE UY', '#payments'],
   ['paystack', 'paying', 'Paystack', 'Online payment in Africa: cards, bank transfers, USSD and mobile money.', 'service', 'NG GH ZA KE CI', '#payments'],
   ['sumup', 'paying', 'SumUp card readers', "SumUp's card readers take the payment the checkout screen or staff send them.", 'service', 'AT BE BG BR CH CL CO CY CZ DE DK EE ES FI FR GB GR HR HU IE IT LT LU LV MT NL NO PE PL PT RO SE SI SK US', '#payments'],
+  ['mergeport', 'delivery_apps', 'Wolt, Uber Eats, Lieferando and more (Mergeport)', 'Orders from Wolt, Uber Eats, Lieferando and Just Eat, foodora, Deliveroo and other apps, through one Mergeport connection.', 'service', 'AT BE CH CZ DE DK EE ES FI FR GB HU IE IT LT LU LV NL NO PL PT SE SK', null],
+  ['ifood', 'delivery_apps', 'iFood', 'Orders from iFood, fetched every 30 seconds, which also keeps your store open on iFood.', 'service', 'BR', null],
+  ['thefork', 'booking_sites', 'TheFork', 'Bookings from TheFork and TripAdvisor (formerly also Bookatable).', 'service', 'AT AU BE CH DE DK ES FR GB IT LU MC NL PT SE', null],
+  ['opentable', 'booking_sites', 'OpenTable', 'Bookings from OpenTable.', 'service', 'AE AU CA DE GB HK IE JP MX NL NZ SG US', null],
+  ['collins', 'booking_sites', 'Collins (DesignMyNight)', 'Bookings from Collins and DesignMyNight.', 'service', 'GB IE', null],
   ['google', 'extras', 'Google', 'Your menu, bookings and ordering from Google Search and Maps, and a button asking guests for a review.', 'on', '', '#google'],
   ['languages', 'extras', 'Menu in more languages', 'Guests choose their language on the guest page; you add the translations of your dishes.', 'on', '', '#menu'],
 ];
 const ADDON_GROUPS = [
   {id: 'guests', title: 'For your guests', about: 'What guests can do from their phone: at the table, at the door and at home.'},
   {id: 'paying', title: 'Taking payment', about: 'Cash and your own card terminal always work. These add a checkout screen and payment services; each service charges its own fees.'},
+  {id: 'delivery_apps', title: 'Delivery apps', about: 'Orders from delivery apps go straight to the kitchen, marked as paid in the app. The program on your computer connects them with the keys each service gives you; the demo cannot.'},
+  {id: 'booking_sites', title: 'Booking sites', about: 'Bookings made on these sites come into the Bookings tab. The program on your computer connects them with the keys each site gives you; the demo cannot.'},
   {id: 'extras', title: 'More', about: 'Being found online, and a menu in more languages.'},
 ];
 const addonOn = ([id, , , , kind]) => kind.startsWith('column:') ? Boolean(r()[kind.slice(7)] ?? ['ordering_enabled', 'reservations_enabled'].includes(kind.slice(7)))
@@ -241,6 +248,11 @@ function placeOrder(body, source) {
   if (delivery && !r().delivery_enabled) throw bad('Delivery is not available');
   const [name, phone, address] = [trimmed(body.delivery_name), trimmed(body.delivery_phone), trimmed(body.delivery_address)];
   if (delivery && !(name && phone && address)) throw bad('Enter a name, phone number and delivery address');
+  // Staff typing in a delivery app's order: paid in the app (orders.rs).
+  const app = trimmed(body.app), appOrder = trimmed(body.app_order);
+  if (app && (source !== 'staff' || !/^[a-z0-9_]{1,30}$/.test(app) || table !== null || body.payment_method)) throw invalid();
+  const twice = app && appOrder && db.orders.find(o => o.external_service === app && o.external_id === appOrder);
+  if (twice) throw new Fail(409, `This app order is already in TableMan as order #${twice.id}.`);
   const payment = trimmed(body.payment_method);
   if (payment && !['cash', 'card'].includes(payment)) throw bad('Invalid payment method');
   if (payment && !r()[payment === 'cash' ? 'accept_cash' : 'accept_card']) throw bad('This payment method is not available');
@@ -255,7 +267,8 @@ function placeOrder(body, source) {
   const now = iso(Date.now());
   const order = {
     id: nextId(), table_number: table, items, total: items.reduce((sum, item) => sum + item.price, 0), currency: r().currency,
-    status: 'new', fulfillment, payment_method: payment, payment_status: 'unpaid', paid_at: null,
+    status: 'new', fulfillment, payment_method: app ? 'delivery_app' : payment, payment_status: app ? 'paid' : 'unpaid', paid_at: app ? now : null,
+    external_service: app, external_id: app ? appOrder : null,
     delivery_name: delivery ? name : null, delivery_phone: delivery ? phone : null, delivery_address: delivery ? address : null,
     note: trimmed(body.note), source, created_at: now, updated_at: now, public_token: token(),
   };

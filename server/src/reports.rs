@@ -224,8 +224,8 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
 // End of day
 
 /// How money was taken, in the order the report lists them, with their printed names.
-const TAKINGS: [(&str, &str); 6] = [
-    ("cash", "Cash"), ("card", "Card"), ("transfer", "Bank transfer"), ("online", "Online and app payments"), ("other", "Other"), ("unrecorded", "Not recorded"),
+const TAKINGS: [(&str, &str); 7] = [
+    ("cash", "Cash"), ("card", "Card"), ("transfer", "Bank transfer"), ("online", "Online and app payments"), ("delivery_app", "Paid in delivery apps"), ("other", "Other"), ("unrecorded", "Not recorded"),
 ];
 
 fn taking(method: Option<&str>) -> &'static str {
@@ -234,6 +234,7 @@ fn taking(method: Option<&str>) -> &'static str {
         Some("card") => "card",
         Some("transfer") => "transfer",
         Some("online") => "online",
+        Some("delivery_app") => "delivery_app",
         Some("other") => "other",
         _ => "unrecorded",
     }

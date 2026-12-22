@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
-import {fulfillmentLabel, minutesAgo, orderStatusLabel, summarizeItems, time} from '../lib/format';
+import {fulfillmentLabel, minutesAgo, orderStatusLabel, sourceName, summarizeItems, time} from '../lib/format';
 import {useResource} from '../lib/hooks';
 import {useLive} from './live';
 
@@ -45,6 +45,7 @@ export default function Kitchen({standalone = false}) {
             return <article className={`card kitchen-ticket ${age >= 20 ? 'late' : ''}`} key={order.id}>
               <div className="ticket-head"><strong>#{order.id} · {fulfillmentLabel(order)}</strong><span className="table-pill">{age} min</span></div>
               <small>{time(order.created_at)} · {orderStatusLabel[order.status]}{order.source === 'staff' ? ' · by staff' : ''}</small>
+              {order.external_service && <span className="source-badge">via {sourceName(order.external_service)}{order.external_id && order.source === 'staff' ? ` #${order.external_id}` : ''}</span>}
               <ul>{summarizeItems(order.items).map(item => <li key={item.name}><b>{item.count}×</b> {item.name}</li>)}</ul>
               {order.note && <p className="ticket-note">Note: {order.note}</p>}
               <div className="guest-actions">

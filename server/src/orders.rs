@@ -16,7 +16,7 @@ use crate::{auth::AuthUser, db::*, error::*, util::*, St};
 
 pub const STATUSES: [&str; 6] = ["new", "accepted", "preparing", "ready", "completed", "cancelled"];
 const COLUMNS: &str = "id,table_number,items,total,currency,status,fulfillment,payment_method,payment_status,paid_at,\
-    delivery_name,delivery_phone,delivery_address,note,source,created_at,updated_at";
+    delivery_name,delivery_phone,delivery_address,note,source,external_service,external_id,created_at,updated_at";
 
 #[derive(Deserialize)]
 pub struct OrderRequest {
@@ -29,6 +29,10 @@ pub struct OrderRequest {
     delivery_address: Option<String>,
     pub payment_method: Option<String>,
     note: Option<String>,
+    /// Staff typing in an order from a delivery app: the app (such as "glovo"), and its order
+    /// number if they have it. The app has been paid; a courier collects it.
+    app: Option<String>,
+    app_order: Option<String>,
     /// For orders paid online: the guest page to come back to after paying.
     pub return_url: Option<String>,
 }
@@ -58,6 +62,15 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     optional(&order.delivery_phone, 60)?;
     optional(&order.delivery_address, 500)?;
     optional(&order.note, 300)?;
+    optional(&order.app_order, 60)?;
+    let app = trim_to_none(&order.app);
+    let app_order = trim_to_none(&order.app_order);
+    if let Some(app) = app.as_deref() {
+        let known = app.len() <= 30 && app.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if source != "staff" || !known || order.table_number.is_some() || order.payment_method.is_some() {
+            return Err(invalid());
+        }
+    }
 
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
@@ -72,6 +85,17 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     if let Some(table) = order.table_number {
         if table > restaurant.int("tables_count")? {
             return Err(not_found("Table not found"));
+        }
+    }
+    if let (Some(app), Some(number)) = (app.as_deref(), app_order.as_deref()) {
+        let exists = sqlx::query("SELECT id FROM orders WHERE owner_id=$1 AND external_service=$2 AND external_id=$3")
+            .bind(restaurant_id)
+            .bind(app)
+            .bind(number)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(row) = exists {
+            return Err(conflict(format!("This app order is already in TableMan as order #{}.", row.int("id")?)));
         }
     }
     let requested = order.fulfillment.as_deref();
@@ -143,7 +167,11 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     }
     let now = now_ms();
     let currency = restaurant.text("currency")?;
-    let mut sql = Sql::new("INSERT INTO orders (owner_id,table_number,items,total,currency,tax_rate,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,note,public_token,source,status,created_at,updated_at) VALUES (");
+    let paid_in_app = app.is_some();
+    let mut sql = Sql::new(
+        "INSERT INTO orders (owner_id,table_number,items,total,currency,tax_rate,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,\
+         payment_status,paid_at,external_service,external_id,note,public_token,source,status,created_at,updated_at) VALUES (",
+    );
     sql.arg(restaurant_id)
         .push(",")
         .arg(order.table_number)
@@ -165,7 +193,15 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .push(",")
         .arg(if delivery { address } else { None })
         .push(",")
-        .arg(payment)
+        .arg(if paid_in_app { Some("delivery_app".to_string()) } else { payment })
+        .push(",")
+        .arg(if paid_in_app { "paid" } else { "unpaid" })
+        .push(",")
+        .arg(paid_in_app.then_some(now))
+        .push(",")
+        .arg(app)
+        .push(",")
+        .arg(app_order)
         .push(",")
         .arg(trim_to_none(&order.note))
         .push(",")
@@ -241,6 +277,10 @@ async fn set_status(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(bo
         return Err(not_found("Order not found"));
     }
     drop(c);
+    // An order from a delivery app: the app hears of the change.
+    if previous.as_deref().is_some_and(|p| p != status) {
+        tokio::spawn(crate::services::order_changed(st.clone(), user.restaurant_id, id, status.clone(), previous.clone().unwrap_or_default()));
+    }
     // The kitchen accepted it: its ticket prints in the background.
     if status == "accepted" && previous.as_deref() == Some("new") {
         let st = st.clone();

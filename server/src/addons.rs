@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Where an add-on's on/off state is kept.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub enum Kind {
     /// A column of `owners`.
     Column(&'static str),
@@ -33,6 +33,8 @@ pub enum Kind {
     Switch { default_on: bool },
     /// A payment service: on while its account is connected under Payments.
     Connected(&'static str),
+    /// Another service (services.rs): on while connected with its keys on the add-on page.
+    Service(&'static crate::services::Service),
 }
 
 pub struct Addon {
@@ -53,6 +55,8 @@ pub struct Addon {
 pub const GROUPS: &[(&str, &str, &str)] = &[
     ("guests", "For your guests", "What guests can do from their phone: at the table, at the door and at home."),
     ("paying", "Taking payment", "Cash and your own card terminal always work. These add a checkout screen and payment services; each service charges its own fees."),
+    ("delivery_apps", "Delivery apps", "Orders from delivery apps go straight to the kitchen, marked as paid in the app; accepting, starting, finishing or cancelling one tells the app. The apps and the services between them charge their own fees and connect only after an agreement: each card says whom to ask."),
+    ("booking_sites", "Booking sites", "Bookings made on these sites come into the Bookings tab every two minutes, and cancelling one here cancels it there where the site allows it. Each site lets other software connect only after an agreement with it: each card says whom to ask."),
     ("extras", "More", "Being found online, and a menu in more languages."),
 ];
 
@@ -201,6 +205,58 @@ pub const CATALOG: &[Addon] = &[
         needs: None,
     },
     Addon {
+        id: "mergeport",
+        group: "delivery_apps",
+        name: "Wolt, Uber Eats, Lieferando and more (Mergeport)",
+        summary: "Orders from Wolt, Uber Eats, Lieferando and Just Eat, foodora, Deliveroo and other apps, through one Mergeport connection.",
+        kind: Kind::Service(&crate::services::MERGEPORT),
+        countries: &[
+            "AT", "BE", "CH", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GB", "HU", "IE", "IT", "LT", "LU", "LV", "NL", "NO", "PL", "PT", "SE", "SK",
+        ],
+        setup: None,
+        needs: None,
+    },
+    Addon {
+        id: "ifood",
+        group: "delivery_apps",
+        name: "iFood",
+        summary: "Orders from iFood, fetched every 30 seconds, which also keeps your store open on iFood.",
+        kind: Kind::Service(&crate::services::IFOOD),
+        countries: &["BR"],
+        setup: None,
+        needs: None,
+    },
+    Addon {
+        id: "thefork",
+        group: "booking_sites",
+        name: "TheFork",
+        summary: "Bookings from TheFork and TripAdvisor (formerly also Bookatable).",
+        kind: Kind::Service(&crate::services::THEFORK),
+        countries: &["AT", "AU", "BE", "CH", "DE", "DK", "ES", "FR", "GB", "IT", "LU", "MC", "NL", "PT", "SE"],
+        setup: None,
+        needs: None,
+    },
+    Addon {
+        id: "opentable",
+        group: "booking_sites",
+        name: "OpenTable",
+        summary: "Bookings from OpenTable.",
+        kind: Kind::Service(&crate::services::OPENTABLE),
+        countries: &["AE", "AU", "CA", "DE", "GB", "HK", "IE", "JP", "MX", "NL", "NZ", "SG", "US"],
+        setup: None,
+        needs: None,
+    },
+    Addon {
+        id: "collins",
+        group: "booking_sites",
+        name: "Collins (DesignMyNight)",
+        summary: "Bookings from Collins and DesignMyNight.",
+        kind: Kind::Service(&crate::services::COLLINS),
+        countries: &["GB", "IE"],
+        setup: None,
+        needs: None,
+    },
+    Addon {
         id: "google",
         group: "extras",
         name: "Google",
@@ -230,12 +286,17 @@ pub fn find(id: &str) -> Option<&'static Addon> {
 pub async fn enabled(c: &mut Conn, owner: i64) -> Result<Vec<&'static str>, ApiError> {
     let columns: Vec<&str> = CATALOG.iter().filter_map(|a| if let Kind::Column(column) = a.kind { Some(column) } else { None }).collect();
     let row = sqlx::query(&format!("SELECT {} FROM owners WHERE id=$1", columns.join(","))).bind(owner).fetch_one(&mut *c).await?;
-    let switches: Vec<(String, bool)> = sqlx::query("SELECT addon_id,enabled FROM addons WHERE owner_id=$1")
+    // A service is on while it has its keys.
+    let switches: Vec<(String, bool)> = sqlx::query("SELECT addon_id,enabled,CASE WHEN secret IS NULL THEN 0 ELSE 1 END AS keyed FROM addons WHERE owner_id=$1")
         .bind(owner)
         .fetch_all(&mut *c)
         .await?
         .iter()
-        .map(|r| -> Result<(String, bool), ApiError> { Ok((r.text("addon_id")?, r.flag("enabled")?)) })
+        .map(|r| -> Result<(String, bool), ApiError> {
+            let id = r.text("addon_id")?;
+            let service = find(&id).is_some_and(|a| matches!(a.kind, Kind::Service(_)));
+            Ok((id, r.flag("enabled")? && (!service || r.flag("keyed")?)))
+        })
         .collect::<Result<_, ApiError>>()?;
     let connected: Vec<String> = sqlx::query_scalar("SELECT provider FROM payment_accounts WHERE owner_id=$1").bind(owner).fetch_all(&mut *c).await?;
     let mut on = Vec::new();
@@ -244,6 +305,7 @@ pub async fn enabled(c: &mut Conn, owner: i64) -> Result<Vec<&'static str>, ApiE
             Kind::Column(column) => row.flag(column)?,
             Kind::Switch { default_on } => switches.iter().find(|(id, _)| id == addon.id).map(|(_, v)| *v).unwrap_or(default_on),
             Kind::Connected(provider) => connected.iter().any(|p| p == provider),
+            Kind::Service(_) => switches.iter().find(|(id, _)| id == addon.id).is_some_and(|(_, v)| *v),
         };
         if state {
             on.push(addon.id);
@@ -273,10 +335,28 @@ pub fn routes() -> Router<St> {
 
 async fn list(State(st): State<St>, user: AuthUser) -> ApiResult {
     let owner = user.require(Role::Manager)?;
+    page(&st, owner).await
+}
+
+/// The add-on page's data: every add-on, whether it is on, and for services their fields and
+/// how their last fetch went.
+pub async fn page(st: &St, owner: i64) -> ApiResult {
     let mut c = st.db.acquire().await?;
     let country: Option<String> = sqlx::query_scalar("SELECT country_code FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
     let on = enabled(&mut c, owner).await?;
-    Ok(Json(view(country.as_deref(), &on)))
+    let mut services = std::collections::HashMap::new();
+    for row in sqlx::query("SELECT addon_id,settings,CASE WHEN secret IS NULL THEN 0 ELSE 1 END AS keyed FROM addons WHERE owner_id=$1").bind(owner).fetch_all(&mut *c).await? {
+        services.insert(row.text("addon_id")?, (row.text_opt("settings")?, row.flag("keyed")?));
+    }
+    let mut view = view(country.as_deref(), &on);
+    for addon in view["addons"].as_array_mut().into_iter().flatten() {
+        let id = addon["id"].as_str().unwrap_or_default().to_string();
+        if let Some(Kind::Service(service)) = find(&id).map(|a| a.kind) {
+            let (settings, keyed) = services.get(&id).cloned().unwrap_or((None, false));
+            addon["service"] = crate::services::view(service, settings.as_deref(), keyed);
+        }
+    }
+    Ok(Json(view))
 }
 
 fn view(country: Option<&str>, on: &[&str]) -> Value {
@@ -290,8 +370,8 @@ fn view(country: Option<&str>, on: &[&str]) -> Value {
                 "name": a.name,
                 "summary": a.summary,
                 "on": on.contains(&a.id),
-                // Payment services are switched on by connecting them under Payments.
-                "switch": !matches!(a.kind, Kind::Connected(_)),
+                // Services are switched on by connecting them, under Payments or with their keys here.
+                "switch": !matches!(a.kind, Kind::Connected(_) | Kind::Service(_)),
                 "here": here,
                 "setup": a.setup,
                 "needs": a.needs,
@@ -344,6 +424,7 @@ async fn switch(State(st): State<St>, user: AuthUser, Path(id): Path<String>, Bo
             }
         }
         Kind::Connected(_) => return Err(bad("Connect or disconnect this service under More → Payments.")),
+        Kind::Service(_) => return Err(bad("Connect this service with its keys, or disconnect it, on the add-on page.")),
     }
     // What depends on it goes off with it, such as tips with the checkout screen.
     if !body.on {
@@ -353,9 +434,8 @@ async fn switch(State(st): State<St>, user: AuthUser, Path(id): Path<String>, Bo
             }
         }
     }
-    let country: Option<String> = sqlx::query_scalar("SELECT country_code FROM owners WHERE id=$1").bind(owner).fetch_one(&mut *c).await?;
-    let on = enabled(&mut c, owner).await?;
-    Ok(Json(view(country.as_deref(), &on)))
+    drop(c);
+    page(&st, owner).await
 }
 
 #[cfg(test)]
