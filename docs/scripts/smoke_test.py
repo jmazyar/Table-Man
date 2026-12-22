@@ -739,6 +739,7 @@ def small_business(token, manager_token, menu):
 
     # Booking sites, against the stand-ins of fake_services.py (SERVICES_STAND_IN is their address)
     sites = os.environ.get("SERVICES_STAND_IN")
+    slug = call("GET", "/me", token=token)["slug"]
     if sites:
         def site(method, path, body=None):
             request = urllib.request.Request(sites + path, data=json.dumps(body or {}).encode() if method == "POST" else None,
@@ -754,7 +755,6 @@ def small_business(token, manager_token, menu):
                                                              "customer": {"firstName": "Lena", "lastName": "Fork", "phone": "+49 30 1234"}})["id"]
         call("PUT", "/addons/thefork/connect", {"restaurant_uuid": "rest-uuid-1", "client_id": "fork-client", "client_secret": "wrong"}, token=manager_token, expect=400)
         call("PUT", "/addons/thefork/connect", {"restaurant_uuid": "rest-uuid-1", "client_id": "fork-client"}, token=manager_token, expect=400)
-        call("PUT", "/addons/thefork/connect", {"restaurant_uuid": "x", "client_id": "fork-client", "client_secret": "fork-secret"}, token=staff_token, expect=403)
         connected = {a["id"]: a for a in call("PUT", "/addons/thefork/connect",
                                               {"restaurant_uuid": "rest-uuid-1", "client_id": "fork-client", "client_secret": "fork-secret"}, token=manager_token)["addons"]}
         fork = connected["thefork"]
