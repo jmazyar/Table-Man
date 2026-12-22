@@ -400,8 +400,8 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             features: ""
-          # Both Mac programs on one Mac, one after the other: GitHub often has few Macs free, so
-          # one machine to wait for rather than two. An Apple silicon Mac builds the Intel one too.
+          # One Mac program for Apple silicon and Intel Macs: both parts are built on one Mac (GitHub
+          # often has few free) and joined into one app.
           - name: tableman-macos
             os: macos-latest
             target: aarch64-apple-darwin x86_64-apple-darwin
@@ -421,11 +421,27 @@ jobs:
             target: aarch64-pc-windows-msvc
             features: --features desktop
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # Both Mac programs, built for a release one after the other, take longer.
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 60 || 40 }}
     env:
       CARGO_TERM_COLOR: never
+      # A release is built fully optimised (Cargo.toml, profile.release); a check builds the same
+      # program much faster (profile.quick), to try it from the run's page.
+      PROFILE: ${{ needs.version.result == 'success' && 'release' || 'quick' }}
+      # The Mac programs run on macOS 11 and newer (LSMinimumSystemVersion below), also their C
+      # and C++ parts (FLTK, SQLite), which otherwise target the build machine's own macOS.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v5
+
+      # A check builds only the Apple silicon part of the Mac program: Macs are GitHub's scarcest
+      # machines, and the Intel part is the same code. A release builds both.
+      - name: Choose the targets
+        shell: bash
+        run: |
+          targets="${{ matrix.target }}"
+          if [ "$RUNNER_OS" = macOS ] && [ "$PROFILE" != release ]; then targets=aarch64-apple-darwin; fi
+          echo "TARGETS=$targets" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
         with:
@@ -454,7 +470,7 @@ jobs:
             fi
             export PATH="$HOME/.cargo/bin:$USERPROFILE/.cargo/bin:$PATH"
           fi
-          rustup target add ${{ matrix.target }}
+          rustup target add $TARGETS
           if [[ "${{ matrix.target }}" == *musl ]]; then
             sudo apt-get update && sudo apt-get install -y musl-tools
             # The C parts of the libraries are built against musl too.
@@ -470,24 +486,19 @@ jobs:
       - name: Build the program
         working-directory: server
         shell: bash
-        run: for target in ${{ matrix.target }}; do cargo build --release --target "$target" ${{ matrix.features }}; done
+        run: for target in $TARGETS; do cargo build --profile "$PROFILE" --target "$target" ${{ matrix.features }}; done
 
       # The file people download: tableman-windows-arm64.exe, tableman-linux-x64(-server), or for
-      # macOS a zipped TableMan.app (signed ad hoc, as there is no Apple developer account).
+      # macOS a zipped TableMan.app for Apple silicon and Intel (signed ad hoc, as there is no Apple
+      # developer account).
       - name: Package the program
         shell: bash
         env:
-          TARGETS: ${{ matrix.target }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           mkdir dist
-          for target in $TARGETS; do
-          BUILT="server/target/$target/release"
-          case "$target" in
-            aarch64-apple-darwin) NAME=tableman-macos-arm64 ;;
-            x86_64-apple-darwin) NAME=tableman-macos-x64 ;;
-            *) NAME="${{ matrix.name }}" ;;
-          esac
+          NAME="${{ matrix.name }}"
+          BUILT="server/target/${TARGETS%% *}/$PROFILE"
           case "$RUNNER_OS" in
             Linux) cp "$BUILT/tableman" "dist/$NAME" ;;
             Windows) cp "$BUILT/tableman.exe" "dist/$NAME.exe" ;;
@@ -495,7 +506,10 @@ jobs:
               app=.cache/TableMan.app
               rm -rf "$app" .cache/TableMan.iconset
               mkdir -p "$app/Contents/MacOS"
-              cp "$BUILT/tableman" "$app/Contents/MacOS/TableMan"
+              # Both parts in one program; each Mac runs its own.
+              parts=(); for target in $TARGETS; do parts+=("server/target/$target/$PROFILE/tableman"); done
+              lipo -create "${parts[@]}" -output "$app/Contents/MacOS/TableMan"
+              lipo -info "$app/Contents/MacOS/TableMan"
               # The app icon, made from server/assets/icon-1024.png in every size macOS uses.
               mkdir -p "$app/Contents/Resources" .cache/TableMan.iconset
               for s in 16 32 128 256 512; do
@@ -527,7 +541,6 @@ jobs:
               ditto -c -k --keepParent "$app" "dist/$NAME.zip"
               ;;
           esac
-          done
           ls -l dist
 
       - uses: actions/upload-artifact@v6
@@ -645,7 +658,7 @@ jobs:
           SHA: ${{ needs.checks.outputs.sha }}
         run: |
           mkdir files
-          # Each artifact folder holds its files (one, or both Mac programs), already named for download.
+          # Each artifact folder holds its file, already named for download.
           cp built/*/* files/
           ls -l files
           # The notes: where to get the right file and how to install it.

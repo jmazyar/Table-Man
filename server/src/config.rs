@@ -154,6 +154,14 @@ pub fn usable(dir: &Path) -> bool {
 
 /// Why the folder next to the program cannot be used, and what to do.
 pub fn blocked_message(dir: &Path) -> String {
+    // macOS runs a downloaded app that was not moved yet from a hidden read-only copy (App
+    // Translocation), so the folder beside it can never be written. Moving it with Finder ends that.
+    if dir.to_string_lossy().contains("/AppTranslocation/") {
+        return "macOS opened TableMan from a protected, read-only copy, because it was opened before being moved out of Downloads.\n\n\
+                Quit now, then in Finder drag TableMan into a folder of its own, such as a new TableMan folder in Documents, and open it from there. \
+                Its data then stays next to it.\n\nOr choose a folder for the data now; TableMan then asks again at every start."
+            .into();
+    }
     format!(
         "TableMan cannot save its data next to the program, in {}. The folder is protected (such as Program Files) or read-only.\n\n\
          Move TableMan to a folder you can write to, such as your Desktop, Documents or a USB stick, so the program and its data stay together. \
@@ -267,7 +275,14 @@ fn local_name() -> Result<Option<String>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_local_url;
+    use super::{blocked_message, is_local_url};
+
+    #[test]
+    fn a_mac_app_run_from_its_download_is_told_to_move() {
+        let translocated = std::path::Path::new("/private/var/folders/x/T/AppTranslocation/ABC/d/tableman-data");
+        assert!(blocked_message(translocated).contains("drag TableMan into a folder"));
+        assert!(blocked_message(std::path::Path::new("C:/Program Files/tableman-data")).contains("Program Files"));
+    }
 
     #[test]
     fn localhost_public_urls_are_not_network_addresses() {

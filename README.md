@@ -69,8 +69,7 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
    | --- | --- |
    | Windows (Intel or AMD, most PCs) | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
    | Windows on ARM (Snapdragon) | [tableman-windows-arm64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-arm64.exe) |
-   | Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64.zip) |
-   | Mac with Intel | [tableman-macos-x64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64.zip) |
+   | Mac (Apple silicon or Intel) | [tableman-macos.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos.zip) |
    | Linux PC | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
    | Linux on ARM, such as a Raspberry Pi | [tableman-linux-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64) |
    | Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |

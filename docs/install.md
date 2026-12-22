@@ -27,15 +27,14 @@ Or choose it yourself. The links always give the [latest release](https://github
 | --- | --- |
 | Windows (Intel or AMD processor, most PCs) | [tableman-windows-x64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-x64.exe) |
 | Windows on ARM (such as Snapdragon laptops) | [tableman-windows-arm64.exe](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-windows-arm64.exe) |
-| Mac with Apple silicon (M1 or newer) | [tableman-macos-arm64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-arm64.zip) |
-| Mac with an Intel processor | [tableman-macos-x64.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos-x64.zip) |
+| Mac (Apple silicon or Intel) | [tableman-macos.zip](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-macos.zip) |
 | Linux PC (Intel or AMD processor) | [tableman-linux-x64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64) |
 | Linux on ARM with a screen, such as a Raspberry Pi | [tableman-linux-arm64](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64) |
 | Linux server without a screen | [tableman-linux-x64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-x64-server) |
 | Linux ARM server without a screen | [tableman-linux-arm64-server](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-linux-arm64-server) |
 | Android tablet or phone (Android 8 or newer) | [tableman-android.apk](https://github.com/jmazyar/Table-Man/releases/latest/download/tableman-android.apk) |
 
-To check which Mac you have, open the Apple menu and choose **About This Mac**: "Chip: Apple M…" means Apple silicon. On Windows, **Settings → System → About** shows "ARM-based processor" for Windows on ARM. A Raspberry Pi needs the 64-bit Raspberry Pi OS; a Pi 4 or 5 is recommended.
+On Windows, **Settings → System → About** shows "ARM-based processor" for Windows on ARM. A Raspberry Pi needs the 64-bit Raspberry Pi OS; a Pi 4 or 5 is recommended.
 
 There is nothing to install. Move the file into a folder of its own, for example a new `TableMan` folder in your Documents (on a Mac, open the zip file first and move **TableMan** from it). TableMan keeps all its data in a `tableman-data` folder next to the program, so the program and its data stay together, and copying the folder moves everything.
 
@@ -51,7 +50,7 @@ If Windows shows nothing at all, check for a notification that **Smart App Contr
 
 ### Mac
 
-1. Double-click **TableMan** in its folder. (Move it out of Downloads first: macOS runs apps opened straight from Downloads in a read-only place, and TableMan then has to keep its data in `Library/Application Support/TableMan` instead.)
+1. Double-click **TableMan** in its folder. (Move it out of Downloads with Finder first: macOS runs a downloaded app that was not moved from a hidden read-only copy, where TableMan cannot keep its data. If that happened, TableMan says so: quit, move it, and open it again.)
 2. macOS refuses the first time, because the app is not from the App Store. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to TableMan, then confirm. (On older macOS: Control-click the app, choose **Open**, then **Open** again.) This is needed once.
 3. If the Mac asks whether TableMan may find devices on your local network or accept incoming network connections, click **Allow**.
 

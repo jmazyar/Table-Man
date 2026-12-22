@@ -322,7 +322,7 @@ async fn design(State(st): State<St>, user: AuthUser, Body(d): Body<Design>) -> 
     let owner = user.require(Role::Manager)?;
     let color = required(&d.hero_color, 7)?;
     let message = required(&d.hero_message, 200)?;
-    if !is_hex_color(color)
+    if !is_hex_color(&color)
         || d.brand_color.as_deref().is_some_and(|brand| !brand.is_empty() && !is_hex_color(brand))
         || d.brand_mode.as_deref().is_some_and(|mode| !MODES.contains(&mode))
         || d.hero_style.as_deref().is_some_and(|style| !STYLES.contains(&style))
