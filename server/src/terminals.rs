@@ -711,7 +711,8 @@ async fn payment_view(st: &St, owner: i64, payment: i64) -> ApiResult {
 
 /// The payment's state, checked with the provider first. The staff screen asks every few seconds.
 async fn status(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiResult {
-    payment_view(&st, user.restaurant_id, id).await?;
+    // First only to stop here when the payment is not this restaurant's.
+    let _ = payment_view(&st, user.restaurant_id, id).await?;
     if let Err(error) = refresh(&st, id).await {
         tracing::warn!("Could not check card reader payment {id}: {}", error.detail);
     }
