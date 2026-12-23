@@ -37,14 +37,14 @@ export default function Orders({restaurant}) {
     catch (e) { throw Error(`Order #${id} could not be changed. ${e.message}`); }
     await Promise.all([list.reload(), live.reload()]);
   }, done);
-  const setStatus = (id, status) => update(id, {status}, '', `Order #${id} set to ${orderStatusLabel[status]}.`);
+  const changeStatus = (id, status) => update(id, {status}, '', `Order #${id} set to ${orderStatusLabel[status]}.`);
   const markPaid = o => update(o.id, {payment_status: 'paid', payment_method: o.payment_method === 'online' ? null : o.payment_method || null}, '/payment', `Payment recorded for order #${o.id}.`);
   // An order dragged onto a status at the bottom takes that status; onto "Paid", it is marked paid.
   const {drag, source, zone, ghost} = useDragDrop((id, key) => {
     const order = (list.data || []).find(o => o.id === id);
     if (!order) return;
     if (key === 'paid') markPaid(order);
-    else if (key.startsWith('status:')) setStatus(id, key.slice(7));
+    else if (key.startsWith('status:')) changeStatus(id, key.slice(7));
   });
   const dragged = drag && (list.data || []).find(o => o.id === drag.id);
   const canDrag = o => o.status !== 'awaiting_payment';
@@ -74,7 +74,7 @@ export default function Orders({restaurant}) {
           {o.external_service && <span className="source-badge">via {sourceName(o.external_service)}{o.external_id && o.source === 'staff' ? ` #${o.external_id}` : ''}</span>}
         </div>
         {o.status === 'awaiting_payment' ? <div className="order-controls"><span className="pill">Waiting for online payment</span></div> : <div className="order-controls">
-          <select aria-label={`Status of order ${o.id}`} value={o.status} disabled={busy} onChange={e => setStatus(o.id, e.target.value)}>
+          <select aria-label={`Status of order ${o.id}`} value={o.status} disabled={busy} onChange={e => changeStatus(o.id, e.target.value)}>
             {orderStatuses.map(s => <option key={s} value={s}>{orderStatusLabel[s]}</option>)}
           </select>
           {o.status !== 'cancelled' && (o.payment_status === 'paid'
