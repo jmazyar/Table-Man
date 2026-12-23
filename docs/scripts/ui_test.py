@@ -66,7 +66,10 @@ def upload_photo(page, item, data):
 
 def watch(page, label):
     page.on("pageerror", lambda e: errors.append(f"[{label}] pageerror: {e}"))
-    page.on("console", lambda m: m.type == "error" and errors.append(f"[{label}] console: {m.text}"))
+    # The connection test takes the browser offline on purpose: the browser's own note that a
+    # request found no network is expected there, and is not a fault of TableMan.
+    page.on("console", lambda m: m.type == "error" and "ERR_INTERNET_DISCONNECTED" not in m.text
+            and errors.append(f"[{label}] console: {m.text}"))
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
