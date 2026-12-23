@@ -745,6 +745,12 @@ jobs:
             gh release delete "$VERSION" --cleanup-tag --yes
             echo "::notice title=Replaced $VERSION::The earlier $VERSION was deleted and published again from this run."
           fi
+          # A tag left behind by a release deleted on GitHub would pin the new release to old code:
+          # it goes, so the release is made from this run's commit. A pushed version tag stays.
+          if [ "$GITHUB_REF_TYPE" != tag ] && gh api "repos/$GH_REPO/git/refs/tags/$VERSION" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$VERSION"
+            echo "::notice title=Old tag removed::$VERSION was still tagged on an earlier commit; that tag was removed and made again on this run's commit."
+          fi
           # An older version published again does not become the "latest" release.
           highest="$(gh release list --limit 1000 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           latest=true
