@@ -22,6 +22,7 @@ Guests at home or on mobile data cannot reach the computer in your restaurant. T
 | --- | --- | --- | --- |
 | [Go online button](#go-online-button) (for trying out) | Free | Press one button | Random, new on every start, no guarantee |
 | [Your own address](#your-own-address) | Free Cloudflare account, plus a domain at about €10 a year | 30 minutes, once | Fixed, such as `order.your-restaurant.com` |
+| [An address you set up another way](#an-address-you-set-up-another-way) | Depends on the service | Varies | Fixed |
 | [Rented server](#rented-server) | About €5 a month, plus a domain | An afternoon, with some technical help | Fixed |
 | [Other services](#other-services) | Paid plans | Varies | Varies |
 
@@ -54,11 +55,23 @@ The same tunnel with a free Cloudflare account and your own domain name gives an
 2. In the Cloudflare dashboard, open **Zero Trust → Networks → Tunnels** and create a tunnel of type **Cloudflared**. Name it after your restaurant. (Cloudflare sometimes renames these menus; its [tunnel guide](https://developers.cloudflare.com/tunnel/setup/) has the current steps.)
 3. Cloudflare shows install commands that contain a long **token**. Don't run them: TableMan runs the tunnel itself. Copy only the token, the long code after `--token`.
 4. Add a **public hostname**, for example the subdomain `order` on `your-restaurant.com`, with service type **HTTP** and URL `127.0.0.1:8080` (or the port you set for TableMan).
-5. In the TableMan window, click **Own domain…**, paste the token, then enter the address, such as `order.your-restaurant.com`.
+5. In the TableMan window, click **Own address…**, choose **Cloudflare tunnel**, paste the token, then enter the address, such as `order.your-restaurant.com`.
 
 TableMan goes online at your address. To use it in printed table codes and emails too, start TableMan with `PUBLIC_URL=https://order.your-restaurant.com` (see [Settings](install.md#settings)) and print the codes again.
 
-Keep the token private: anyone who has it can connect a computer to your address. If it leaks, delete the tunnel in Cloudflare and create a new one. To go back to free quick links, click **Own domain…** and leave the token empty.
+Keep the token private: anyone who has it can connect a computer to your address. If it leaks, delete the tunnel in Cloudflare and create a new one. To go back to free quick links, click **Own address…**, choose **Cloudflare tunnel** and leave the token empty.
+
+## An address you set up another way
+
+Not using Cloudflare? If you already make this computer reachable another way, TableMan can use that address instead:
+
+- **Another tunnel service,** such as [ngrok](https://ngrok.com/) or [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) (see [Other services](#other-services) for their catches).
+- **Your router and a free subdomain,** such as one from [DuckDNS](https://www.duckdns.org/) or [No-IP](https://www.noip.com/): the router forwards visits to this computer, and a proxy such as [Caddy](https://caddyserver.com/) adds https. This needs a router and an internet connection that allow it; see the notes on port forwarding under [Other services](#other-services).
+- **Your own domain at another company,** with their tunnel or proxy pointing at this computer.
+
+Point it at the address shown in the TableMan window under **Tablets and phones** (or at `http://127.0.0.1:8080` for a tunnel program on the same computer). Then click **Own address…**, choose **Something else** and enter the address, such as `https://myplace.duckdns.org`. It must start with `https://`: phones and payment services need a secure address.
+
+TableMan runs nothing extra for this. Every few minutes it checks that the address reaches it and says so in the window. Some routers don't let a computer reach its own public address, so if the window says it could not, try the address on a phone using mobile data. To go back to free quick links, click **Own address…**, choose **Something else** and leave the address empty.
 
 ## Rented server
 

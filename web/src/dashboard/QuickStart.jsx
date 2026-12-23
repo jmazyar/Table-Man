@@ -103,7 +103,7 @@ function Ready({me}) {
       <li><a href={restaurantUrl(me.slug, 1)} target="_blank" rel="noreferrer">Place a test order</a> as a guest at table 1, then watch it arrive under <a href="#kitchen">Kitchen</a>.</li>
     </ol>
     <p>Opening hours, your guest page&apos;s design, a team and backups are in the checklist under <a href="#manage">More</a>, whenever you have time.</p>
-    <a className="button-link" href="#floor">Go to the dashboard</a>
+    <a className="button-link" href="#home">Go to the dashboard</a>
   </div>;
 }
 

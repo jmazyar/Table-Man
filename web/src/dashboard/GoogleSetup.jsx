@@ -47,8 +47,8 @@ export default function GoogleSetup({me}) {
     <ol className="google-steps">
       <Step done={Boolean(base) && !quick} title="A public address">
         {!network.data ? <p role="status">Checking…</p>
-          : !base ? <p>Your guest page is only reachable on your Wi-Fi. Give TableMan an address that works from anywhere: your own domain through the TableMan window (<strong>Own domain…</strong>), as the <a href={GUIDE} target="_blank" rel="noreferrer">Going online guide</a> explains.</p>
-          : quick ? <p>TableMan is online at <strong>{base}</strong>, but this free quick link changes every time TableMan starts, so Google would soon show a broken link. For Google, use your own domain (<strong>Own domain…</strong> in the TableMan window; see the <a href={GUIDE} target="_blank" rel="noreferrer">Going online guide</a>).</p>
+          : !base ? <p>Your guest page is only reachable on your Wi-Fi. Give TableMan an address that works from anywhere: your own address through the TableMan window (<strong>Own address…</strong>), as the <a href={GUIDE} target="_blank" rel="noreferrer">Going online guide</a> explains.</p>
+          : quick ? <p>TableMan is online at <strong>{base}</strong>, but this free quick link changes every time TableMan starts, so Google would soon show a broken link. For Google, use your own address (<strong>Own address…</strong> in the TableMan window; see the <a href={GUIDE} target="_blank" rel="noreferrer">Going online guide</a>).</p>
           : <p>Your guest page: <a href={page} target="_blank" rel="noreferrer">{page}</a></p>}
       </Step>
       <Step done={details.length === 0} title="Your details">

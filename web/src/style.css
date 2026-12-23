@@ -182,7 +182,29 @@ section[hidden] { display: none; }
 .dashboard-nav a[aria-current="page"] { background: var(--accent); color: #fff; box-shadow: 0 3px 10px #245b452e; }
 .dashboard-nav .badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin-left: 7px; padding: 0 6px; border-radius: 999px; background: #c9562f; color: #fff; font-size: .72rem; }
 .back-link { display: inline-block; margin: -12px 0 14px; font-weight: 700; text-decoration: none; }
-.manage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 22px; }
+.manage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 12px; }
+.manage-group { margin-top: 26px; }
+.manage-group > h3 { margin: 0; color: var(--muted); font-size: .95rem; letter-spacing: .02em; }
+.manage-group .manage-tile { min-height: 96px; }
+/* The dashboard's one-line top: name, the screen shown, sound and the way back to the screens. */
+.dashboard-top { padding-top: 18px; }
+.dashboard-top h1 { font-size: clamp(1.5rem, 3vw, 2.1rem); }
+.dashboard-top .signed-in { margin: 2px 0 0; color: var(--muted); font-size: .85rem; }
+.screen-chip { padding: 4px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .95rem; font-weight: 700; }
+/* The start: one large tile per screen. */
+.home { margin-top: 24px; }
+.home > h2 { margin: 8px 0 16px; }
+.screen-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.screen-tile { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-height: 150px; padding: 22px; border-radius: 18px;
+  background: var(--accent); color: #fff; text-decoration: none; box-shadow: 0 6px 18px #2850351f; }
+.screen-tile strong { display: flex; align-items: center; gap: 8px; font-size: 1.5rem; }
+.screen-tile span { opacity: .85; font-size: .95rem; }
+.screen-tile .badge { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; background: #c9562f; color: #fff; font-size: .85rem; opacity: 1; }
+.screen-tile:hover { filter: brightness(1.08); }
+.screen-tile.more { background: #fff; color: var(--accent); border: 1px solid var(--line); box-shadow: none; }
+.screen-tile.more span { color: var(--muted); opacity: 1; }
+.keep-screen { margin-top: 22px; }
+.keep-screen p { margin-top: 0; }
 .manage-tile { display: flex; flex-direction: column; gap: 6px; min-height: 120px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: inherit; text-decoration: none; }
 .manage-tile strong { font-size: 1.2rem; color: var(--accent); }
 .manage-tile span { color: var(--muted); font-size: .9rem; }
@@ -1024,6 +1046,12 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .drop-target { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 72px; border: 2px dashed var(--accent); border-radius: 14px;
   color: var(--accent); font-weight: 700; font-size: 1.1rem; }
 .drop-target.danger { border-color: var(--danger); }
+/* Bookings: statuses on top, tables below them. */
+.booking-drop { flex-direction: column; gap: 8px; }
+.booking-drop .drop-row { display: flex; gap: 10px; }
+.booking-drop .drop-row.tables { flex-wrap: wrap; gap: 6px; }
+.booking-drop .drop-target.table { flex: 1 0 84px; min-height: 48px; font-size: .95rem; }
+.booking-drop .drop-target.current { border-style: solid; opacity: .6; }
 .hint { color: var(--muted); font-size: .9rem; }
 
 /* Staff picking dishes: how many of each are in the order, and steppers to change it. */

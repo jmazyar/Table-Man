@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {api, send} from '../lib/api';
 import {dayLabel, reservationStatuses, reservationStatusLabel, serviceNames, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
+import {useDragDrop} from '../lib/drag';
 
 /** Options "Table 1" … "Table N" for table pickers. */
 const TableOptions = ({count}) => Array.from({length: count}, (_, i) => <option key={i} value={i + 1}>Table {i + 1}</option>);
@@ -13,6 +14,15 @@ export default function Reservations({restaurant}) {
   const list = useResource(`/reservations?scope=${scope}`, {poll: 30000});
   const {busy, message, setMessage, run} = useAction();
   const update = (id, body) => run(async () => { await api(`/reservations/${id}`, send('PUT', body)); await list.reload(); });
+  // A booking dragged onto a status at the bottom takes that status; onto a table, that table.
+  const {drag, source, zone, ghost} = useDragDrop((id, key) => {
+    const booking = (list.data || []).find(r => r.id === id);
+    const [kind, value] = key.split(':');
+    if (!booking) return;
+    if (kind === 'status' && booking.status !== value) update(id, {status: value});
+    if (kind === 'table' && booking.table_number !== Number(value)) update(id, {table_number: Number(value)});
+  });
+  const dragged = drag && (list.data || []).find(r => r.id === drag.id);
 
   function addBooking(event) {
     event.preventDefault();
@@ -70,7 +80,8 @@ export default function Reservations({restaurant}) {
     {!list.data ? <p role="status">Loading reservations…</p> : groups.length ? groups.map(group => <div key={group.day} className="day-group">
       <h3>{group.day} <small>{group.items.reduce((sum, r) => sum + (['declined', 'cancelled'].includes(r.status) ? 0 : r.party_size), 0)} guests</small></h3>
       <div className="card">
-        {group.items.map(r => <div className={`order reservation-${r.status}`} key={r.id}>
+        {group.items.map(r => <div className={`order reservation-${r.status}`} key={r.id}
+          {...source(r.id, `${time(r.starts_at)} · ${r.guest_name} · ${r.party_size}`, `status:${r.status}`)}>
           <div>
             <strong>{time(r.starts_at)} · {r.guest_name} · {r.party_size} {r.party_size === 1 ? 'guest' : 'guests'}</strong>
             {r.external_service && <span className="source-badge">via {serviceNames[r.external_service] || r.external_service}</span>}
@@ -95,5 +106,17 @@ export default function Reservations({restaurant}) {
         </div>)}
       </div>
     </div>) : <div className="card"><p>{scope === 'upcoming' ? 'No upcoming reservations.' : 'No past reservations.'}</p></div>}
+    {dragged && <div className="drop-bar booking-drop">
+      <div className="drop-row">
+        {(dragged.status === 'pending' ? ['confirmed', 'seated', 'declined'] : ['confirmed', 'seated', 'no_show', 'cancelled'])
+          .filter(s => s !== dragged.status).map(s =>
+            <div key={s} className={`drop-target${['declined', 'cancelled', 'no_show'].includes(s) ? ' danger' : ''}`} {...zone(`status:${s}`)}>{reservationStatusLabel[s]}</div>)}
+      </div>
+      {restaurant.tables_count > 0 && restaurant.tables_count <= 60 && <div className="drop-row tables">
+        {Array.from({length: restaurant.tables_count}, (_, i) => i + 1).map(n =>
+          <div key={n} className={`drop-target table${dragged.table_number === n ? ' current' : ''}`} {...zone(`table:${n}`)}>Table {n}</div>)}
+      </div>}
+    </div>}
+    {ghost}
   </section>;
 }

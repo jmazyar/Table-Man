@@ -1,12 +1,19 @@
 import {base} from './format';
 
-// The screen this device opens on, such as the kitchen display at the pass. It is kept on the
-// device, so one app icon serves every device and each opens where it is used.
+// The screen this device is kept on, such as the kitchen at the pass: it opens there and shows
+// only that screen. It is kept on the device, so one app icon serves every device and each opens
+// where it is used. None: the device starts at the list of screens.
 const KEY = 'tableman.screen';
 
+/** Every screen a person can work on: [id, label, what it is for]. */
 export const SCREENS = [
-  ['', 'Tables'], ['kitchen', 'Kitchen'], ['orders', 'Orders'], ['reservations', 'Bookings'], ['waitlist', 'Waitlist'],
-  ['kitchen-display', 'Kitchen display'], ['checkout-screen', 'Checkout screen'],
+  ['floor', 'Serving', 'Tables, guests\' requests and bills'],
+  ['kitchen', 'Kitchen', 'Tickets from new to served'],
+  ['orders', 'Orders', 'Every order: tables, takeaway, delivery and apps'],
+  ['reservations', 'Bookings', 'Today\'s and coming bookings'],
+  ['waitlist', 'Waitlist', 'Walk-ins waiting for a table'],
+  ['kitchen-display', 'Kitchen display', 'Large tickets for a screen at the pass'],
+  ['checkout-screen', 'Checkout screen', 'Guests pay at the counter by themselves'],
 ];
 
 export function deviceScreen() {

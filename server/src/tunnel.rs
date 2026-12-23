@@ -8,6 +8,10 @@
 //! owner's own domain. `cloudflared` makes the connection from this computer, so no router
 //! settings change. Its settings are kept in `tunnel.json` in the data folder.
 //!
+//! Restaurants that already reach this computer another way (another tunnel service, their
+//! router with a free subdomain, a proxy) give that address instead: then no cloudflared runs,
+//! and TableMan checks now and then that the address reaches it.
+//!
 //! TUNNEL=quick turns a quick link on at start without saving it, and TUNNEL=off keeps it off.
 
 // Switching is done from the control panel, which the server-only build leaves out.
@@ -37,6 +41,9 @@ struct Settings {
     token: Option<String>,
     #[serde(default)]
     address: Option<String>,
+    /// An address the owner made reach this computer themselves, without Cloudflare.
+    #[serde(default)]
+    elsewhere: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,8 +61,10 @@ pub struct View {
     pub message: String,
     /// The public address, once guests can use it.
     pub address: Option<String>,
-    /// The owner's own address, when a token is set.
+    /// The owner's own address: through Cloudflare with a token, or set up elsewhere.
     pub own_domain: Option<String>,
+    /// True when the own address is set up elsewhere, not through Cloudflare.
+    pub elsewhere: bool,
 }
 
 struct Shared {
@@ -124,7 +133,7 @@ fn program_path(data_dir: &Path) -> PathBuf {
 pub fn init(data_dir: &Path, origin: String, handle: Handle) {
     let mut settings: Settings = std::fs::read(settings_file(data_dir)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     match std::env::var("TUNNEL").map(|v| v.to_ascii_lowercase()).as_deref() {
-        Ok("quick") => settings = Settings { enabled: true, token: None, address: None },
+        Ok("quick") => settings = Settings { enabled: true, ..Settings::default() },
         Ok("off") => settings.enabled = false,
         _ => {}
     }
@@ -150,10 +159,16 @@ pub fn view() -> View {
             phase: s.phase,
             message: s.message.clone(),
             address: s.address.clone().filter(|_| s.phase == Phase::Online),
-            own_domain: s.settings.token.as_ref().and(s.settings.address.clone()),
+            own_domain: s.settings.elsewhere.clone().or_else(|| s.settings.token.as_ref().and(s.settings.address.clone())),
+            elsewhere: s.settings.elsewhere.is_some(),
         },
-        None => View { phase: Phase::Off, message: String::new(), address: None, own_domain: None },
+        None => View { phase: Phase::Off, message: String::new(), address: None, own_domain: None, elsewhere: false },
     }
+}
+
+/// Where an address set up elsewhere must lead: this program on this computer.
+pub fn origin() -> Option<String> {
+    shared().map(|s| s.origin.clone())
 }
 
 /// The public address while the tunnel is up.
@@ -178,11 +193,41 @@ pub fn set_own_domain(own: Option<(String, String)>) -> Result<(), String> {
         None => None,
     };
     if let Some(mut s) = shared() {
-        s.settings = Settings { enabled: true, token: own.as_ref().map(|o| o.0.clone()), address: own.map(|o| o.1) };
+        s.settings = Settings { enabled: true, token: own.as_ref().map(|o| o.0.clone()), address: own.map(|o| o.1), elsewhere: None };
         save(&s);
     }
     start();
     Ok(())
+}
+
+/// Uses an address the owner made reach this computer without Cloudflare (another tunnel
+/// service, port forwarding with a free subdomain, a proxy), or with `None` goes back to quick
+/// links. Turns it on.
+pub fn set_elsewhere(address: Option<String>) -> Result<(), String> {
+    let address = match address {
+        Some(address) => Some(check_address(&address)?),
+        None => None,
+    };
+    if let Some(mut s) = shared() {
+        s.settings = Settings { enabled: true, elsewhere: address, ..Settings::default() };
+        save(&s);
+    }
+    start();
+    Ok(())
+}
+
+/// An https address such as order.your-restaurant.com, written out in full.
+fn check_address(address: &str) -> Result<String, String> {
+    let address = address.trim().trim_end_matches('/');
+    let address = if address.contains("://") { address.to_string() } else { format!("https://{address}") };
+    let url = url::Url::parse(&address).map_err(|_| "Enter the address, such as order.your-restaurant.com.".to_string())?;
+    if url.scheme() != "https" {
+        return Err("The address must start with https://: guests' phones and payment services need a secure address.".into());
+    }
+    if url.host_str().is_none_or(|h| !h.contains('.')) || url.path() != "/" || url.query().is_some() {
+        return Err("Enter the address, such as order.your-restaurant.com.".into());
+    }
+    Ok(address)
 }
 
 fn check_own(token: &str, address: &str) -> Result<(String, String), String> {
@@ -190,13 +235,7 @@ fn check_own(token: &str, address: &str) -> Result<(String, String), String> {
     if token.len() < 40 || token.len() > 4000 || !token.chars().all(|c| c.is_ascii_alphanumeric() || "+/=_-".contains(c)) {
         return Err("This is not a tunnel token. Copy the long code after \"--token\" in Cloudflare's install command.".into());
     }
-    let address = address.trim().trim_end_matches('/');
-    let address = if address.contains("://") { address.to_string() } else { format!("https://{address}") };
-    let url = url::Url::parse(&address).map_err(|_| "Enter the address, such as order.your-restaurant.com.".to_string())?;
-    if url.scheme() != "https" || url.host_str().is_none_or(|h| !h.contains('.')) || url.path() != "/" {
-        return Err("Enter the address, such as order.your-restaurant.com.".into());
-    }
-    Ok((token.to_string(), address))
+    Ok((token.to_string(), check_address(address)?))
 }
 
 /// Turns the tunnel off and remembers that.
@@ -276,6 +315,9 @@ async fn supervise(run: u64) {
             return;
         }
         let Some((data_dir, origin, settings)) = shared().map(|s| (s.data_dir.clone(), s.origin.clone(), s.settings.clone())) else { return };
+        if let Some(address) = settings.elsewhere {
+            return check_elsewhere(run, address).await;
+        }
         let program = match ensure_program(run, &data_dir).await {
             Ok(program) => program,
             Err(error) => {
@@ -308,6 +350,37 @@ async fn supervise(run: u64) {
         tracing::warn!("Tunnel stopped{detail}");
         report(run, Phase::Problem, format!("The connection stopped{detail}. Trying again in 30 seconds."), None);
         tokio::time::sleep(Duration::from_secs(30)).await;
+    }
+}
+
+/// For an address set up elsewhere: nothing to run, only a check every few minutes that it
+/// reaches TableMan. The address is used either way, since some routers do not let a computer
+/// reach its own public address while phones outside can.
+async fn check_elsewhere(run: u64, address: String) {
+    report(run, Phase::Working, "Checking your address…", None);
+    while current(run) {
+        let reached = crate::payments::client()
+            .get(format!("{address}/api/health"))
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| e.without_url().to_string());
+        let reached = match reached {
+            Ok(response) => match response.json::<serde_json::Value>().await {
+                Ok(body) if body["status"] == "ok" => Ok(()),
+                _ => Err("it answers, but not with TableMan".to_string()),
+            },
+            Err(error) => Err(error),
+        };
+        let (message, wait) = match reached {
+            Ok(()) => ("Guests can open your address from anywhere.".to_string(), 300),
+            Err(error) => {
+                tracing::warn!("Own address {address} not reached: {error}");
+                (format!("This computer could not reach TableMan at your address ({error}). Check your tunnel, router or proxy, and try the address on a phone using mobile data: some routers only block it from inside. Checking again in a minute."), 60)
+            }
+        };
+        report(run, Phase::Online, message, Some(address.clone()));
+        tokio::time::sleep(Duration::from_secs(wait)).await;
     }
 }
 
@@ -368,7 +441,7 @@ async fn watch(run: u64, mut lines: tokio::sync::mpsc::UnboundedReceiver<String>
             }
         }
         if line.contains("Registered tunnel connection") && address.is_some() {
-            let message = if own.is_some() { "Guests can open your address from anywhere." } else { "Trial link: changes on every start, with no guarantee from Cloudflare. For a link to print, use Own domain…" };
+            let message = if own.is_some() { "Guests can open your address from anywhere." } else { "Trial link: changes on every start, with no guarantee from Cloudflare. For a link to print, use Own address…" };
             report(run, Phase::Online, message, address.clone());
         }
         if let Some(error) = error_text(&line) {
@@ -509,5 +582,8 @@ mod tests {
         assert!(check_own(token, "localhost").is_err());
         assert!(check_own("short", "order.example.com").is_err());
         assert!(check_own(&format!("cloudflared service install {token}"), "order.example.com").is_err());
+        assert_eq!(check_address("https://myplace.duckdns.org/").unwrap(), "https://myplace.duckdns.org");
+        assert!(check_address("http://myplace.duckdns.org").is_err());
+        assert!(check_address("myplace.example.com/menu").is_err());
     }
 }

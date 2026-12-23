@@ -8,6 +8,7 @@ use std::{
     process::Command,
     rc::Rc,
     sync::{mpsc, Arc, Mutex},
+    time::Duration,
 };
 
 use fltk::{
@@ -45,6 +46,13 @@ const ACCENT_SOFT: u32 = 0xe4eee1;
 const DANGER: u32 = 0xa33c37;
 const DANGER_SOFT: u32 = 0xf8e3e1;
 const QR_SIZE: i32 = 170;
+const RUST: u32 = 0xb7410e;
+const FLTK: u32 = 0x2379f4;
+
+/// The version of a published program, such as v1.2.0; none in builds made for testing.
+const VERSION: Option<&str> = option_env!("TABLEMAN_VERSION");
+/// Leads to the newest published version's page, with its downloads and what changed.
+const RELEASES: &str = "https://github.com/jmazyar/Table-Man/releases/latest";
 
 /// The app icon (drawn by docs/scripts/make_icons.py from the web app's icon).
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
@@ -95,6 +103,56 @@ fn action(label: &str, primary: bool) -> button::Button {
     b.set_label_size(15);
     b.clear_visible_focus();
     b
+}
+
+/// A small coloured label that opens a website, like the badges on the project page.
+fn badge(label: &str, color: u32, site: &'static str) -> button::Button {
+    let mut b = button::Button::default().with_label(label);
+    b.set_frame(FrameType::RFlatBox);
+    b.set_down_frame(FrameType::RFlatBox);
+    b.set_color(hex(color));
+    b.set_selection_color(hex(color));
+    b.set_label_color(hex(CARD));
+    b.set_label_font(Font::HelveticaBold);
+    b.set_label_size(12);
+    b.set_tooltip(site);
+    b.clear_visible_focus();
+    b.set_callback(move |_| open(site));
+    b
+}
+
+/// The version on TableMan's release page, such as v1.2.0. Run on its own thread: it waits for
+/// the internet.
+fn latest_version() -> Result<String, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("TableMan/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        // The page of the latest release redirects to the page named after its version.
+        let response = client.head(RELEASES).send().await.map_err(|e| e.without_url().to_string())?;
+        let path = response.url().path().to_string();
+        path.rsplit_once("/tag/").map(|(_, tag)| tag.to_string()).filter(|tag| version_number(tag).is_some()).ok_or_else(|| "no published version found".to_string())
+    })
+}
+
+/// v1.2.3 as (1, 2, 3), to compare versions.
+fn version_number(version: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = version.strip_prefix('v')?.split('.').map(|part| part.parse::<u64>().ok());
+    let number = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(number)
+}
+
+/// What to tell after a check, and the version to offer when there is a newer one.
+fn update_text(current: Option<&str>, latest: Result<String, String>) -> (String, Option<String>) {
+    match (latest, current.filter(|v| !v.is_empty())) {
+        (Err(error), _) => (format!("Could not check for updates ({error}). Is this computer online?"), None),
+        (Ok(latest), Some(current)) if version_number(&latest) <= version_number(current) => (format!("You have the latest version, {current}."), None),
+        (Ok(latest), Some(current)) => (format!("TableMan {latest} is out (you have {current}). The install guide shows how to update."), Some(latest)),
+        (Ok(latest), None) => (format!("This copy is a test build. The latest published version is {latest}."), Some(latest)),
+    }
 }
 
 /// When TableMan cannot write next to the program, says so and lets the person choose a folder for
@@ -251,13 +309,13 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     online_buttons.set_pad(10);
     let mut online_switch = action("Go online", true);
     let mut copy_link = action("Copy link", false);
-    let mut own_domain = action("Own domain…", false);
+    let mut own_domain = action("Own address…", false);
     Frame::default();
     online_buttons.fixed(&online_switch, 130);
     online_buttons.fixed(&copy_link, 110);
     online_buttons.fixed(&own_domain, 130);
     online_buttons.end();
-    let free = text("Free, through Cloudflare. Nothing to install or set up.", 12, MUTED, false);
+    let mut free = text("", 12, MUTED, false);
     online.fixed(&heading, 18);
     online.fixed(&online_status, 44);
     online.fixed(&online_address, 24);
@@ -270,12 +328,26 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
 
     let mut footer = Flex::default().row();
     let mut dashboard = action("Open dashboard", true);
-    footer.set_pad(16);
-    text("Keep this window open during service.", 13, MUTED, false);
-    let mut credit = text("Built with Rust and FLTK by Javad Mazyar", 12, MUTED, false);
-    credit.set_align(Align::Right | Align::Inside);
-    footer.fixed(&dashboard, 200);
-    footer.fixed(&credit, 300);
+    let mut updates = action("Check for updates", false);
+    footer.set_pad(14);
+    let mut footer_note = text("Keep this window open during service.", 13, MUTED, false);
+    // The credit, with badges that open the sites of the language and toolkit TableMan is made with.
+    let mut credit = Flex::default().column();
+    let mut by = text("Made by Javad Mazyar with", 12, MUTED, false);
+    by.set_align(Align::Right | Align::Inside);
+    let mut made_with = Flex::default().row();
+    made_with.set_pad(6);
+    Frame::default();
+    let rust = badge("Rust", RUST, "https://www.rust-lang.org");
+    let toolkit = badge("FLTK", FLTK, "https://www.fltk.org");
+    made_with.fixed(&rust, 56);
+    made_with.fixed(&toolkit, 56);
+    made_with.end();
+    credit.fixed(&by, 20);
+    credit.end();
+    footer.fixed(&dashboard, 180);
+    footer.fixed(&updates, 170);
+    footer.fixed(&credit, 190);
     footer.end();
     page.fixed(&footer, 48);
     page.end();
@@ -339,7 +411,42 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
         let mut b = b.clone();
         app::add_timeout3(2.0, move |_| b.set_label("Copy link"));
     });
-    own_domain.set_callback(|_| ask_own_domain());
+    let r = ready.clone();
+    own_domain.set_callback(move |_| {
+        // Where an address set up elsewhere must lead: this computer on the network, or this
+        // program for a tunnel program on this computer.
+        let network = r.borrow().as_ref().and_then(|ready| ready.state.cfg.network_url());
+        ask_own_address(network);
+    });
+    // Checks for a newer version; once one is found, the button opens its page.
+    let newer: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    updates.set_callback(move |b| {
+        if newer.borrow().is_some() {
+            open(RELEASES);
+            return;
+        }
+        b.deactivate();
+        set_text(&mut footer_note, "Looking for a new version…");
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(latest_version());
+        });
+        let (mut b, mut note, newer) = (b.clone(), footer_note.clone(), newer.clone());
+        app::add_timeout3(0.2, move |handle| match receive.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => app::repeat_timeout3(0.2, handle),
+            result => {
+                let latest = result.unwrap_or_else(|_| Err("stopped".into()));
+                let (message, offer) = update_text(VERSION, latest);
+                set_text(&mut note, &message);
+                if let Some(version) = &offer {
+                    b.set_label(&format!("Get {version}"));
+                }
+                *newer.borrow_mut() = offer;
+                b.activate();
+                b.redraw();
+            }
+        });
+    });
     startup.set_callback(|b| {
         if let Err(error) = autostart::set(b.is_checked()) {
             tracing::warn!("Could not change starting with the computer: {error}");
@@ -439,6 +546,11 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                 Phase::Working | Phase::Problem => (view.message.clone(), String::new()),
             };
             set_text(&mut online_status, &state);
+            set_text(&mut free, match (&view.own_domain, view.elsewhere) {
+                (Some(_), true) => "Through your own setup: TableMan runs nothing extra for it.",
+                (Some(_), false) => "Through your Cloudflare account.",
+                (None, _) => "Free, through Cloudflare. Nothing to install or set up.",
+            });
             online_status.set_label_color(hex(if view.phase == Phase::Problem { DANGER } else { INK }));
             set_text(&mut online_address, &shown);
             let label = if view.phase == Phase::Off { "Go online" } else { "Go offline" };
@@ -480,8 +592,45 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
 }
 
 /// Sets or removes the owner's own domain for the tunnel (see "Going online" in the guide).
-fn ask_own_domain() {
-    let current = tunnel::view().own_domain;
+/// A lasting address for guests outside: through a Cloudflare account, or one the restaurant
+/// already set up another way.
+fn ask_own_address(network: Option<String>) {
+    let view = tunnel::view();
+    let intro = match &view.own_domain {
+        Some(address) => format!("Guests outside the restaurant reach TableMan at {address}.\n\nHow should they reach it from now on?"),
+        None => "A lasting address, such as order.your-restaurant.com, to print on menus and show on Google.\n\nHow do guests reach this computer?".to_string(),
+    };
+    match dialog::choice2_default(&intro, "Cancel", "Cloudflare tunnel", "Something else") {
+        Some(1) => ask_own_domain(view.own_domain.filter(|_| !view.elsewhere)),
+        Some(2) => ask_elsewhere(view.own_domain.filter(|_| view.elsewhere), network),
+        _ => {}
+    }
+}
+
+/// An address the restaurant made reach this computer without Cloudflare.
+fn ask_elsewhere(current: Option<String>, network: Option<String>) {
+    let target = match (network, tunnel::origin()) {
+        (Some(network), Some(origin)) => format!("{network} (or {origin} for a tunnel program on this computer)"),
+        (network, origin) => network.or(origin).unwrap_or_else(|| "this computer".into()),
+    };
+    let intro = format!(
+        "Your own address, already leading to this computer: through another tunnel service (such as ngrok or Tailscale Funnel), or your router with a free subdomain (such as DuckDNS) and a proxy for https.\n\nPoint it at {target}.\n\nThe address, starting with https://{}:",
+        if current.is_some() { " (leave it empty to use a free quick link instead)" } else { "" }
+    );
+    let Some(address) = dialog::input_default(&intro, current.as_deref().unwrap_or("")) else { return };
+    let address = address.trim();
+    if address.is_empty() {
+        if current.is_some() {
+            let _ = tunnel::set_elsewhere(None);
+        }
+        return;
+    }
+    if let Err(error) = tunnel::set_elsewhere(Some(address.to_string())) {
+        dialog::alert_default(&error);
+    }
+}
+
+fn ask_own_domain(current: Option<String>) {
     let intro = match &current {
         Some(address) => format!("Your own address is {address}.\n\nTo change it, paste a new tunnel token from Cloudflare. Leave it empty to use a free quick link instead."),
         None => "Use your own address, such as order.your-restaurant.com, with a free Cloudflare account. The guide \"Going online\" on the TableMan website shows how.\n\nPaste the tunnel token from Cloudflare:".to_string(),

@@ -59,7 +59,7 @@ import java.util.Set;
  * Screen mode: this tablet shows TableMan from the device that runs it, on the restaurant's Wi-Fi,
  * full screen and without a browser around it. The page comes over the local network as in a
  * browser, so no https or internet is needed. Which screen it opens on (the kitchen display, the
- * bookings, ...) is chosen in TableMan itself, under "This device opens".
+ * bookings, ...) is chosen in TableMan itself, under "Screens".
  */
 public final class ScreenActivity extends Activity {
     private static final int INK = Color.rgb(0x21, 0x35, 0x2f);

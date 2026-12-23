@@ -201,6 +201,20 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/tab-waitlist.png", full_page=True)
     guest.reload()
     expect(guest.get_by_role("heading", name="Your table is ready!")).to_be_visible()
+    # The start: one tile per screen. A device kept on one screen shows only that screen
+    page.goto(f"{BASE}/?owner=1"); page.reload()
+    expect(page.get_by_role("heading", name="What are you working on?")).to_be_visible()
+    expect(page.locator(".dashboard-nav")).to_have_count(0)
+    page.screenshot(path=f"{OUT}/home.png", full_page=True)
+    page.get_by_label(re.compile("^Keep this device on the screen I choose")).check()
+    page.locator(".screen-tile", has_text="Kitchen").first.click()
+    expect(page.locator(".screen-chip")).to_have_text("Kitchen")
+    expect(page.locator(".dashboard-nav")).to_have_count(0)
+    page.get_by_role("link", name="Screens").click()
+    expect(page.get_by_text(re.compile("This device is kept on"))).to_be_visible()
+    page.get_by_role("button", name="Stop keeping it there").click()
+    page.goto(f"{BASE}/?owner=1#kitchen"); page.reload()
+    expect(page.locator(".dashboard-nav")).to_be_visible()
     # "More": setup checklist and the management tiles
     page.goto(f"{BASE}/?owner=1#manage"); page.reload()
     expect(page.get_by_role("heading", name="Ready for service")).to_be_visible()
@@ -232,7 +246,18 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/floor-panel.png", full_page=True)
 
     page.goto(f"{BASE}/?owner=1#reservations"); page.reload()
-    page.get_by_role("button", name="Confirm").click(); page.wait_for_timeout(600)
+    # Dragging a booking onto a status or a table changes it, as its buttons and lists do
+    # (the drop targets appear only once a drag has started, so the mouse moves by hand)
+    def drag_booking(booking, target):
+        box = booking.bounding_box()
+        page.mouse.move(box["x"] + 12, box["y"] + 12); page.mouse.down()
+        page.mouse.move(box["x"] + 40, box["y"] + 40, steps=4)
+        drop = page.locator(f'[data-drop="{target}"]').bounding_box()
+        page.mouse.move(drop["x"] + drop["width"] / 2, drop["y"] + drop["height"] / 2, steps=6); page.mouse.up()
+    drag_booking(page.locator("[data-draggable]", has=page.get_by_role("button", name="Confirm")).first, "status:confirmed")
+    expect(page.get_by_role("button", name="Confirm")).to_have_count(0)
+    drag_booking(page.locator("[data-draggable]").first, "table:2")
+    expect(page.get_by_label("Table").first).to_have_value("2")
 
     page.goto(f"{BASE}/?owner=1#staff"); page.reload()
     page.get_by_label("Name").fill("Sam Server"); page.get_by_label("Email").fill(f"sam-{email}")
@@ -246,7 +271,8 @@ with sync_playwright() as p:
     staff.get_by_label("Email").fill(f"sam-{email}"); staff.get_by_label("Password").fill("sam-password-1")
     staff.get_by_role("button", name="Sign in").click()
     expect(staff.get_by_text(re.compile("Signed in as Sam Server"))).to_be_visible()
-    tabs = staff.locator(".dashboard-nav a").all_inner_texts()
+    expect(staff.get_by_role("heading", name="What are you working on?")).to_be_visible()
+    tabs = staff.locator(".screen-tile strong").all_inner_texts()
     staff.screenshot(path=f"{OUT}/staff-dashboard.png")
 
     # Kitchen screen

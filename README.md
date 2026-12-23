@@ -23,7 +23,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
   </tr>
 </table>
 
-More in [Screenshots](#screenshots) below.
+More in [Screenshots](#screenshots) below. What changed in each version: [What's new](CHANGES.md).
 
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
@@ -41,9 +41,9 @@ More in [Screenshots](#screenshots) below.
 - Book a table from the available times, see the booking's status and cancel it online.
 
 **For the restaurant**
-- Made for a tablet at the counter: four large service buttons (Tables, Kitchen, Orders, Bookings), everything else under More, and a checklist that walks a new restaurant to its first service.
+- Simple screens for each job: everyone picks what they are working on (Serving, Kitchen, Orders, Bookings, Checkout), a tablet can stay on one screen and show only it, everything else waits under More, and a checklist walks a new restaurant to its first service.
 - Add-ons, turned on during setup or later: guest ordering, online booking, delivery, waitlist, checkout and tips, payment services, delivery apps (Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and more through HubRise or Mergeport; iFood), couriers for your own deliveries (DoorDash Drive, Stuart) and booking sites (TheFork, OpenTable, Collins), offered by country. Orders from any other app are typed in with a few taps.
-- Works by touch everywhere: drag kitchen tickets between stages and dishes into place on the menu, big buttons on tablets and phones.
+- Works by touch everywhere: drag kitchen tickets between stages, bookings onto a status or a table, and dishes into place on the menu, big buttons on tablets and phones.
 - Tables view with status, waiting table requests, open bills, quick dish search when adding to a bill, and settling the bill by cash, card or other method.
 - Kitchen board by stage, with tickets dragged or tapped to the next stage, late-ticket highlighting, a full-screen kitchen display, kitchen tickets on a network printer, and sound and browser alerts for new orders and requests.
 - Reservation book by day with confirm, decline, seated, no-show and table assignment. Opening hours, seating time, seat capacity and automatic confirmation control what guests can book. Phone bookings can be added by staff. The bookings also appear in Google Calendar, Apple Calendar or Outlook through a private calendar address.

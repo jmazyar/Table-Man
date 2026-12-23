@@ -128,6 +128,8 @@ The folder also holds `secret.key`, which keeps everyone signed in. Treat backup
 
 ## Update to a new version
 
+**Check for updates** at the bottom of the TableMan window tells you whether a newer version is out; when one is, the button changes to **Get** and the version, and opens its page with the downloads and what changed. TableMan never updates itself.
+
 1. Save a backup (**More → Backup**), or copy the data folder.
 2. Stop TableMan.
 3. Download the new file from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) and put it in place of the old one, in the same folder as `tableman-data`.

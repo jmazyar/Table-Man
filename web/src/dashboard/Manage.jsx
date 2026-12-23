@@ -9,14 +9,20 @@ export function markSetup(me, step, done = true) {
   return api('/setup', send('PUT', {step, done}));
 }
 
-/** Everything that is not needed during service, as large tiles. */
-export default function Manage({me, pages}) {
+/** Everything that is not needed during service, as large tiles in a few groups. */
+export default function Manage({me, pages, groups}) {
+  const tile = ([id, label, , hint]) => <a key={id} className="manage-tile" href={`#${id}`}><strong>{label}</strong><span>{hint}</span></a>;
+  const grouped = groups.flatMap(([, ids]) => ids);
+  const sections = [...groups, ['Other', pages.map(([id]) => id).filter(id => !grouped.includes(id))]]
+    .map(([title, ids]) => [title, ids.map(id => pages.find(page => page[0] === id)).filter(Boolean)])
+    .filter(([, list]) => list.length);
   return <section>
     <p className="eyebrow">MANAGE</p><h2>Set up and run your restaurant</h2>
     {me.role !== 'staff' && <SetupChecklist me={me}/>}
-    <div className="manage-grid">
-      {pages.map(([id, label, , hint]) => <a key={id} className="manage-tile" href={`#${id}`}><strong>{label}</strong><span>{hint}</span></a>)}
-    </div>
+    {sections.map(([title, list]) => <div key={title} className="manage-group">
+      <h3>{title}</h3>
+      <div className="manage-grid">{list.map(tile)}</div>
+    </div>)}
   </section>;
 }
 

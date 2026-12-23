@@ -86,6 +86,12 @@ Apps that only send orders to one fixed internet address of the software maker (
 
 ![The Tables screen](screenshots/tables.png)
 
+### Screens
+
+The dashboard starts with **What are you working on?**: one large button for each screen, **Serving** (the tables), **Kitchen**, **Orders**, **Bookings**, the **Waitlist**, the **Kitchen display** and the **Checkout screen**, each showing what is waiting there. Everything else (menu, settings, reports, team, backups) is under **More**. On any screen, **Screens** at the top leads back.
+
+A tablet used for one job, such as the one in the kitchen or at the front desk, can stay on its screen: tick **Keep this device on the screen I choose next**, then choose the screen. The device then opens there and shows only that screen, without tabs. **Screens**, then **Stop keeping it there**, undoes it. The choice is kept on that device only.
+
 ### Tables
 
 The **Tables** screen shows every table and its status: available, occupied, reserved or cleaning. A table shows how many orders are open, how much is unpaid and whether a guest is waiting for something. A confirmed booking in the next three hours appears on its table.
@@ -105,9 +111,9 @@ The **Kitchen** board lists tickets by stage. Tap the button on a ticket to move
 
 **Kitchen tickets on paper:** with a network kitchen printer (ESC/POS, the same kind as receipt printers) set under **More → Checkout screen → Printers**, each order prints as a ticket when the kitchen taps **Accept**: the table, the order number and time, the dishes and the note. **Print ticket** prints one again. The kitchen printer can be the receipt printer.
 
-For a screen in the kitchen, open the address with `/?kitchen=1` on the end, for example `http://192.168.1.20:8080/?kitchen=1`, or click **Kitchen screen** in the dashboard.
+For a screen in the kitchen, open the address with `/?kitchen=1` on the end, for example `http://192.168.1.20:8080/?kitchen=1`, or choose **Kitchen display** under **Screens**.
 
-Click **Turn on sound alerts** at the top of the dashboard to hear a chime for each new order or guest request. The tab title also counts what is waiting.
+Click **Sound off** at the top of the dashboard, so it says **Sound on**, to hear a chime for each new order or guest request. The tab title also counts what is waiting.
 
 ### Service requests
 
@@ -288,7 +294,7 @@ Under **Menu**, **Print the menu** shows a printable menu with your dishes and p
 
 Guests often find a restaurant on Google Search and Maps first. With a free [Google Business Profile](https://www.google.com/business/), the **Menu**, **Reserve a table** and **Order online** buttons there can open your TableMan pages: no commission, and the orders and bookings arrive in TableMan. **More → Google** walks through it and ticks off what is done:
 
-1. **A public address.** Google needs a link that works from anywhere and doesn't change: your own domain through the TableMan window (see [Guests outside the restaurant](online.md#your-own-address)). The free quick link changes on every start, so it isn't suitable for Google.
+1. **A public address.** Google needs a link that works from anywhere and doesn't change: your own address through the TableMan window (see [Guests outside the restaurant](online.md#your-own-address)). The free quick link changes on every start, so it isn't suitable for Google.
 2. **Your details.** Under **Settings → Details for Google**, enter your address, phone and kind of food. TableMan puts them, with your menu, prices and opening hours, into your guest page in the format Google reads ([schema.org](https://schema.org/Restaurant)). Shared links in messaging apps then also show your restaurant's name, welcome message and title photo.
 3. **Your links in Google.** In your Business Profile, choose **Edit profile**, then **Add link** for the menu, bookings and food ordering, and paste the links from **More → Google**. ([Google's help](https://support.google.com/business/answer/6218037); the names vary a little by country.)
 4. **Your menu on Google.** Google can also show dishes and prices in the profile's **Menu** tab. Enter them in Google's menu editor; **Copy menu as text** gives you the current menu to work from.
@@ -324,11 +330,11 @@ TableMan also saves a copy of the database every day on its own computer, in the
 ## Tips for tablets
 
 - Add TableMan to the tablet's home screen so it opens full screen.
-- **This device opens**, at the top of the dashboard, picks the screen this tablet or phone starts on: for example the kitchen display at the pass, **Bookings** at the front desk, or the checkout screen at the counter. Every device can use the same TableMan icon, and each opens where it is used. The choice stays on that device; the tabs still lead everywhere else.
+- **Keep this device on the screen I choose next**, under **Screens**, keeps a tablet or phone on one screen: for example the kitchen display at the pass, **Bookings** at the front desk, or the checkout screen at the counter. Every device can use the same TableMan icon, and each opens where it is used.
 - Each screen can also be its own app icon. Open the screen you want, such as **Kitchen**, **Bookings**, the kitchen display or the checkout screen, then add it to the home screen: the icon is named after it (for example "TableMan kitchen") and always opens straight to it. Add as many as you like, one per screen.
   - **iPhone and iPad:** in Safari, tap Share, then **Add to Home Screen**.
   - **Android and computers:** in Chrome or Edge, open the menu and choose **Add to home screen** or **Install**. On the restaurant's own network this makes a shortcut; through the online link (https) it installs as a full app with its own window.
-- **Android tablets as screens:** install the TableMan Android app on the extra tablet too, and at first start choose **Show a screen from TableMan**. It finds TableMan on the Wi-Fi by itself (or type the address shown on the TableMan tablet or window) and shows it full screen, with the screen kept on, no browser bar and no internet needed. **This device opens** then picks the screen. Back, at the start, offers to choose another TableMan. Printing and saved files (reports, backups) work from there too; files go to **Downloads**. The tablet that runs TableMan can switch with **Use this tablet as a screen instead**, and a screen tablet with **Run TableMan on this tablet instead**.
+- **Android tablets as screens:** install the TableMan Android app on the extra tablet too, and at first start choose **Show a screen from TableMan**. It finds TableMan on the Wi-Fi by itself (or type the address shown on the TableMan tablet or window) and shows it full screen, with the screen kept on, no browser bar and no internet needed. **Keep this device on the screen I choose next**, under **Screens**, then picks the screen. Back, at the start, offers to choose another TableMan. Printing and saved files (reports, backups) work from there too; files go to **Downloads**. The tablet that runs TableMan can switch with **Use this tablet as a screen instead**, and a screen tablet with **Run TableMan on this tablet instead**.
 - Give each staff member their own account. Signing out on a shared tablet takes one tap.
 - Keep the tablet charging at the counter, and set its screen to stay on longer during service.
 
@@ -337,6 +343,7 @@ TableMan also saves a copy of the database every day on its own computer, in the
 Everything works with a finger as with a mouse; buttons are bigger on touch screens.
 
 - **Kitchen:** drag a ticket to another stage. On a touch screen, hold the ticket a moment until it lifts, then move it; a quick swipe still scrolls. While dragging, **Served** (and **Reject** for new orders) appear at the bottom. The buttons on each ticket still work.
+- **Reservations:** drag a booking (hold it first on a touch screen). While dragging, its possible statuses (**Confirmed**, **Seated**, **Declined** …) and the tables appear at the bottom: drop it on a status to change it, or on a table to seat the party there. The buttons and lists on each booking still work.
 - **Menu:** drag a dish onto another to take its place (hold it first on a touch screen), or use the arrows.
 - **Taking orders:** tap dishes to add them; each shows how many are in the order, and **−** / **+** change it.
 - **Reports:** tap a day in the chart to see its figures.

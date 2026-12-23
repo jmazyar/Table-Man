@@ -270,6 +270,8 @@ jobs:
       # optimisation, to try from the run's page.
       CARGO_PROFILE_RELEASE_LTO: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && '1' || '16' }}
+      # The version a published program shows and compares in "Check for updates"; empty otherwise.
+      TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
 
@@ -468,6 +470,8 @@ jobs:
       # optimisation, to try from the run's page.
       CARGO_PROFILE_RELEASE_LTO: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && '1' || '16' }}
+      # The version a published program shows and compares in "Check for updates"; empty otherwise.
+      TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
       # The Mac programs run on macOS 11 and newer (LSMinimumSystemVersion below), also their C
       # and C++ parts (FLTK, SQLite), which otherwise target the build machine's own macOS.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -609,6 +613,8 @@ jobs:
       # optimisation, to try from the run's page.
       CARGO_PROFILE_RELEASE_LTO: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && '1' || '16' }}
+      # The version a published program shows and compares in "Check for updates"; empty otherwise.
+      TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
 
@@ -713,6 +719,16 @@ jobs:
           ls -l files
           # The notes: where to get the right file and how to install it.
           echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html" > notes.md
+          # Then what changed, written by hand in CHANGES.md: the section named after this version,
+          # or "Unreleased" until it is renamed.
+          python3 - "$VERSION" >> notes.md <<'PY'
+          import re, sys
+          parts = re.split(r'^## +', open('CHANGES.md', encoding='utf-8').read(), flags=re.M)[1:]
+          sections = {p.split('\n', 1)[0].strip(): p.partition('\n')[2].strip() for p in parts}
+          body = sections.get(sys.argv[1]) or sections.get('Unreleased')
+          if body:
+              print("\n## What's new\n\n" + body)
+          PY
           # A program that failed to build stops the release; one GitHub never started (no free
           # machine) does not, and is named in the notes and on the run's page.
           failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("Build ")) | select(.conclusion == "failure") | .name] | join(", ")')

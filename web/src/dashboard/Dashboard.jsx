@@ -32,7 +32,7 @@ import {setPrintBrand} from '../components/QRCard';
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
 const SERVICE = [['floor', 'Tables', 'staff'], ['kitchen', 'Kitchen', 'staff'], ['orders', 'Orders', 'staff'], ['reservations', 'Bookings', 'staff'], ['waitlist', 'Waitlist', 'staff']];
-/** Everything else, as tiles under "More". [id, label, minimum role, description] */
+/** Everything else, as tiles under "More", in groups. [id, label, minimum role, description, group] */
 const MANAGE = [
   ['addons', 'Add-ons', 'manager', 'Turn on what you use: ordering from phones, bookings, waitlist, checkout screen, payment services and more.'],
   ['service', 'Table requests', 'staff', 'Water, help and bill requests from guests at their tables.'],
@@ -52,6 +52,13 @@ const MANAGE = [
 export const can = (me, role) => rank[me.role] <= rank[role];
 /** Pages that belong to an add-on: page id -> add-on id. */
 const ADDON_PAGES = {checkout: 'checkout', google: 'google'};
+/** The groups of tiles under "More", in order: [title, page ids]. */
+export const MANAGE_GROUPS = [
+  ['Every day', ['menu', 'service', 'day', 'reports']],
+  ['Your restaurant', ['settings', 'design', 'tables', 'addons']],
+  ['Guests paying and finding you', ['payments', 'checkout', 'google']],
+  ['Team and safety', ['staff', 'backup', 'account']],
+];
 
 export default function Dashboard({logout, onTokenChange}) {
   const [me, setMe] = useState(null);
@@ -76,8 +83,8 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   const service = SERVICE.filter(([id, , role]) => can(me, role) && (id !== 'waitlist' || me.waitlist_enabled));
   // Pages of add-ons that are off are hidden.
   const manage = MANAGE.filter(([id, , role]) => can(me, role) && (!ADDON_PAGES[id] || me.addons?.includes(ADDON_PAGES[id])));
-  const ids = [...service, ...manage].map(([id]) => id).concat('manage', can(me, 'manager') ? ['start'] : []);
-  const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'floor';
+  const ids = [...service, ...manage].map(([id]) => id).concat('home', 'manage', can(me, 'manager') ? ['start'] : []);
+  const fromHash = () => ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
   const [active, setActive] = useState(fromHash);
   const [alerts, setAlerts] = useState(alertsEnabled);
   const [screen, setScreen] = useState(deviceScreen);
@@ -96,10 +103,16 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   };
   const inManage = active === 'manage' || manage.some(([id]) => id === active);
   async function toggleAlerts() { await setAlertsEnabled(!alerts); setAlerts(!alerts); }
+  const keep = id => { setDeviceScreen(id); setScreen(id); };
+  // A device kept on one screen shows only that screen: no tabs, nothing else to choose.
+  const focused = screen && screen === active;
+  const screens = SCREENS.filter(([id]) => ids.includes(id)
+    || id === 'kitchen-display' || (id === 'checkout-screen' && me.addons?.includes('checkout')));
 
   const views = {
-    floor: <>{can(me, 'manager') && <SetupChecklist me={me} compact/>}<Floor restaurant={me}/></>,
-    manage: <Manage me={me} pages={manage}/>,
+    home: <Home me={me} screens={screens} badges={badges} kept={screen} keep={keep}/>,
+    floor: <Floor restaurant={me}/>,
+    manage: <Manage me={me} pages={manage} groups={MANAGE_GROUPS}/>,
     start: <QuickStart me={me} reload={reloadMe}/>,
     kitchen: <Kitchen/>,
     service: <Service/>,
@@ -121,33 +134,54 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     account: <Account me={me} logout={logout} onTokenChange={onTokenChange}/>,
   };
 
+  const current = SCREENS.find(([id]) => id === active);
   return <>
-    <div className="top">
+    <div className="top dashboard-top">
       <div>
-        <p className="eyebrow">RESTAURANT DASHBOARD · {me.role.toUpperCase()}</p>
-        <h1 className="dashboard-name">{me.logo_url && <img className="brand-logo small" src={me.logo_url} alt=""/>}{me.name}</h1>
-        <p>Signed in as {me.user_name}. Orders and requests update every 10 seconds.</p>
+        <h1 className="dashboard-name">{me.logo_url && <img className="brand-logo small" src={me.logo_url} alt=""/>}{me.name}
+          {current && <span className="screen-chip">{current[1]}</span>}</h1>
+        <p className="signed-in">Signed in as {me.user_name} · {me.role}</p>
       </div>
       <div className="top-actions">
-        <button type="button" className={alerts ? '' : 'secondary'} aria-pressed={alerts} onClick={toggleAlerts}>{alerts ? 'Sound alerts on' : 'Turn on sound alerts'}</button>
-        <a className="button-link secondary-link" href={`${base}?kitchen=1`} target="_blank" rel="noreferrer">Kitchen screen</a>
-        <label className="device-screen">This device opens
-          <select value={screen} onChange={e => { setDeviceScreen(e.target.value); setScreen(e.target.value); }}>
-            {SCREENS.filter(([id]) => !id || ids.includes(id) || id.endsWith('-display') || id.endsWith('-screen'))
-              .map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-        </label>
+        <button type="button" className={alerts ? '' : 'secondary'} aria-pressed={alerts} onClick={toggleAlerts}>{alerts ? 'Sound on' : 'Sound off'}</button>
+        {active !== 'home' && <a className="button-link secondary-link" href="#home">Screens</a>}
       </div>
     </div>
-    <nav className="dashboard-nav" aria-label="Restaurant management">
+    {!focused && active !== 'home' && <nav className="dashboard-nav" aria-label="Restaurant management">
       {service.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'page' : undefined}>
-        {label}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}
+        {id === 'floor' ? 'Tables' : label}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}
       </a>)}
       <a href="#manage" aria-current={inManage ? 'page' : undefined}>More</a>
-    </nav>
+    </nav>}
     {live.error && <p role="alert">{live.error}</p>}
     <RefundAlerts canResolve={can(me, 'manager')}/>
     {active !== 'manage' && inManage && <a className="back-link" href="#manage">← More</a>}
     {views[active]}
   </>;
+}
+
+/** The start: what is this person doing now? One large tile per screen, with what waits there,
+ * and the choice to keep this device on one screen. */
+function Home({me, screens, badges, kept, keep}) {
+  const [keeping, setKeeping] = useState(Boolean(kept));
+  const href = id => id === 'kitchen-display' ? `${base}?kitchen=1` : id === 'checkout-screen' ? `${base}?checkout=1` : `#${id}`;
+  const label = SCREENS.find(([id]) => id === kept)?.[1];
+  return <section className="home">
+    {can(me, 'manager') && <SetupChecklist me={me} compact/>}
+    <h2>What are you working on?</h2>
+    <div className="screen-grid">
+      {screens.map(([id, name, hint]) => <a key={id} className="screen-tile" href={href(id)} onClick={() => { if (keeping) keep(id); }}>
+        <strong>{name}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}</strong>
+        <span>{hint}</span>
+      </a>)}
+      <a className="screen-tile more" href="#manage"><strong>More</strong><span>Menu, settings, reports, team and backups</span></a>
+    </div>
+    <div className="card keep-screen">
+      {kept ? <>
+        <p>This device is kept on <strong>{label || kept}</strong>: it opens there and shows only that screen. <strong>Screens</strong> at the top leads back here.</p>
+        <button type="button" className="secondary" onClick={() => { keep(''); setKeeping(false); }}>Stop keeping it there</button>
+      </> : <label className="delivery-toggle"><input type="checkbox" checked={keeping} onChange={e => setKeeping(e.target.checked)}/>
+        Keep this device on the screen I choose next: for a tablet in the kitchen, at the bar or at the counter. It then opens there and shows only that screen.</label>}
+    </div>
+  </section>;
 }
