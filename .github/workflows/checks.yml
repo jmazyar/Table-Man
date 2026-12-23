@@ -7,53 +7,41 @@
 # Full check: end the message with ", full check" instead. It also runs the Windows tests and
 # builds every program (Windows, macOS, Linux) and the Android app, ready to download from the
 # run's page for 3 days. Use it for changes to the window, the Android app, the workflow or
-# anything for one system only. "Run workflow" (Check only or Publish) always does all of it,
-# built exactly as a release (the Mac program with both its Apple silicon and Intel parts).
+# anything for one system only.
 #
-# By hand: Actions tab -> "Check and publish" -> "Run workflow":
-#  - What to do: "Check only", or "Publish": once every check has passed, the programs become a
-#    GitHub release and the website
-#    (docs/) and the online demo go live.
-#  - Version, for "Publish": such as v1.0.0. Leave it empty for the next one: the latest release
-#    with its last number raised by one (v0.0.2 -> v0.0.3).
+# By hand: Actions tab -> "Check and publish" -> "Run workflow". Always the full check, with every
+# program built exactly as a release (the Mac program with its Apple silicon and Intel parts):
+#  - Publish when every check passes: ticked, the programs then become a GitHub release and the
+#    website (docs/) and the online demo go live. Unticked, it only checks (programs kept 7 days).
+#  - Version, when publishing: such as v1.0.0. Leave it empty for the next one: the latest
+#    release with its last number raised by one (v0.0.2 -> v0.0.3).
 #  - Update README screenshots: also commits fresh screenshots in your name, before publishing,
 #    so the release and the website show them. Afterwards run "git pull --rebase" locally.
-#  - Use the last check, for "Publish" (ticked unless you untick it): publishes the programs of the last "Check only" run of
-#    the branch (kept 14 days) instead of building them again, if its tests passed and the code
-#    has not changed since (new screenshots aside). So: "Check only" first, try the programs from
-#    its page, then "Publish" with this ticked. A program that check could not build (no free Mac)
-#    can be built later there with "Re-run failed jobs", then added by re-running this run's
-#    "release" job.
+# A program GitHub could not build (no free Mac) does not hold the release back: "Re-run failed
+# jobs" later builds it and adds it to the same release.
 #
 # Pushing a version tag (git tag v0.0.2 && git push origin v0.0.2) publishes as well.
 # One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions". For tag
 # pushes, also Settings -> Environments -> github-pages -> add the tag rule "v*".
 name: Check and publish
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.task == 'Publish' && format('Publish {0}', inputs.version || 'the next version') || 'Check', inputs.update_screenshots && ' and update screenshots' || '') || github.ref_type == 'tag' && format('Publish {0}', github.ref_name) || github.event.head_commit.message }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.publish && format('Check and publish {0}', inputs.version || 'the next version') || 'Check only', inputs.update_screenshots && ' and update screenshots' || '') || github.ref_type == 'tag' && format('Publish {0}', github.ref_name) || github.event.head_commit.message }}
 
 on:
   push:
   workflow_dispatch:
     inputs:
-      task:
-        description: What to do
-        type: choice
-        options:
-          - Check only
-          - Publish
-        default: Check only
+      publish:
+        description: Publish when every check passes (unticked, only check)
+        type: boolean
+        default: false
       version:
-        description: Version, for "Publish", such as v1.0.0 (empty, the next one, such as v0.0.2 -> v0.0.3)
+        description: Version, when publishing, such as v1.0.0 (empty, the next one, such as v0.0.2 -> v0.0.3)
         type: string
         default: ""
       update_screenshots:
         description: Update README screenshots
         type: boolean
         default: false
-      use_check:
-        description: For "Publish", publish the programs of the last "Check only" run instead of building them again (untick to build them anew)
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -63,14 +51,14 @@ permissions:
 # A newer check of the same branch replaces one still running. A publish is never cancelled by a
 # later push, and a push that asks for nothing (no ", check") cancels nothing.
 concurrency:
-  group: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish') && format('publish-{0}', github.run_id) || (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, ', check')) && format('checks-{0}', github.ref) || format('idle-{0}', github.run_id) }}
+  group: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.publish) && format('publish-{0}', github.run_id) || (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, ', check')) && format('checks-{0}', github.ref) || format('idle-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
   checks:
     # After the version check of a release (skipped otherwise), so a wrong version stops the run at once.
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) && !(inputs.task == 'Publish' && inputs.use_check) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', check')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # The commit to publish: the new screenshot commit, if there is one.
@@ -271,7 +259,7 @@ jobs:
   windows:
     # After the version check of a release (skipped otherwise), so a wrong version stops the run at once.
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) && !(inputs.task == 'Publish' && inputs.use_check) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -319,7 +307,7 @@ jobs:
         with:
           name: tableman-windows-x64
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 14 || 3 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 7 || 3 }}
 
       - uses: actions/setup-python@v6
         with:
@@ -395,7 +383,7 @@ jobs:
 
   # Publishing a release: the version is checked first, so a mistake stops the run at once.
   version:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.task == 'Publish'
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -433,7 +421,7 @@ jobs:
   programs:
     name: Build ${{ matrix.name }}
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) && !(inputs.task == 'Publish' && inputs.use_check) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -491,7 +479,7 @@ jobs:
       - name: Choose the targets
         shell: bash
         env:
-          # Run by hand (Check only or Publish): exactly as a release, both Mac parts included.
+          # Run by hand: exactly as a release, both Mac parts included.
           RELEASE: ${{ needs.version.result == 'success' || github.event_name == 'workflow_dispatch' }}
         run: |
           targets="${{ matrix.target }}"
@@ -604,14 +592,14 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 14 || 3 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 7 || 3 }}
 
   # The Android app: the same server as the programs (android/native wraps server/), in a
   # small app that keeps it running and shows its address. One APK for ARM phones and tablets.
   android:
     name: Build tableman-android
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) && !(inputs.task == 'Publish' && inputs.use_check) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -689,58 +677,14 @@ jobs:
         with:
           name: tableman-android
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 14 || 3 }}
-
-  # Publish with "use_check": the programs of the last "Check only" run, which builds everything
-  # exactly as a release, are published instead of being built again. Only if its tests passed,
-  # none of its programs failed to build, and the code has not changed since (screenshots aside).
-  reuse:
-    needs: version
-    if: needs.version.result == 'success' && inputs.use_check
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ steps.find.outputs.run }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 50
-
-      - id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # The newest finished "Check only" run by hand on this branch.
-          found=$(gh api "repos/$GH_REPO/actions/workflows/checks.yml/runs?event=workflow_dispatch&branch=$GITHUB_REF_NAME&status=completed&per_page=30" \
-            --jq '[.workflow_runs[] | select(.display_title | startswith("Check"))][0] | "\(.id) \(.head_sha)"')
-          read -r id sha <<< "$found"
-          if [ -z "$id" ] || [ "$id" = null ]; then
-            echo "::error title=No check to publish::There is no finished \"Check only\" run of $GITHUB_REF_NAME. Run one first, or publish without \"use the last check\"."; exit 1
-          fi
-          jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
-          for job in checks windows; do
-            if [ "$(jq -r --arg job "$job" '.jobs[] | select(.name == $job) | .conclusion' <<< "$jobs")" != success ]; then
-              echo "::error title=The check did not pass::In run $id, \"$job\" did not pass. Fix it and run \"Check only\" again."; exit 1
-            fi
-          done
-          failed=$(jq -r '[.jobs[] | select(.name | startswith("Build ")) | select(.conclusion == "failure") | .name] | join(", ")' <<< "$jobs")
-          if [ -n "$failed" ]; then echo "::error title=The check did not pass::In run $id, $failed failed."; exit 1; fi
-          git fetch --quiet origin "$sha" 2>/dev/null || true
-          if ! git diff --quiet "$sha" HEAD -- . ':(exclude)docs/screenshots'; then
-            echo "::error title=Changed since the check::The code changed after run $id. Run \"Check only\" again, then publish."; exit 1
-          fi
-          echo "run=$id" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Publishing the programs of run $id::Built and checked there, so they are not built again."
+          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 7 || 3 }}
 
   release:
-    needs: [version, checks, windows, programs, android, reuse]
+    needs: [version, checks, windows, programs, android]
     # Every check must pass, and no program may fail to build. A program GitHub never started
     # (no free macOS machine, for example) does not hold the release back: the release goes out
     # without it, and "Re-run failed jobs" later builds it and adds it to the same release.
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.reuse.result == 'success' || (needs.checks.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success')) }}
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.checks.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -748,24 +692,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.checks.outputs.sha || github.sha }}
+          ref: ${{ needs.checks.outputs.sha }}
 
-      # Only the programs: the website's github-pages artifact belongs to the same run. From this
-      # run, or from the "Check only" run being published.
+      # Only the programs: the website's github-pages artifact belongs to the same run.
       - uses: actions/download-artifact@v7
         with:
           pattern: tableman-*
           path: built
-          run-id: ${{ needs.reuse.outputs.run || github.run_id }}
-          github-token: ${{ github.token }}
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.version.outputs.version }}
-          SHA: ${{ needs.checks.outputs.sha || github.sha }}
-          BUILT_IN: ${{ needs.reuse.outputs.run || github.run_id }}
+          SHA: ${{ needs.checks.outputs.sha }}
         run: |
           mkdir files
           # Each artifact folder holds its file, already named for download.
@@ -775,7 +715,7 @@ jobs:
           echo "Download the file for your computer and follow the install guide: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/install.html" > notes.md
           # A program that failed to build stops the release; one GitHub never started (no free
           # machine) does not, and is named in the notes and on the run's page.
-          failed=$(gh api "repos/$GH_REPO/actions/runs/$BUILT_IN/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("Build ")) | select(.conclusion == "failure") | .name] | join(", ")')
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("Build ")) | select(.conclusion == "failure") | .name] | join(", ")')
           if [ -n "$failed" ]; then echo "::error title=Not released::$failed failed. Fix it, then publish again."; exit 1; fi
           missing=""
           for name in tableman-linux-x64 tableman-linux-x64-server tableman-linux-arm64 tableman-linux-arm64-server tableman-macos tableman-windows-x64 tableman-windows-arm64 tableman-android; do
@@ -797,8 +737,8 @@ jobs:
   # The website, published with each release: built after the checks, from the commit with any
   # new screenshots.
   website:
-    needs: [version, checks, reuse]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.checks.result == 'success' || needs.reuse.result == 'success') }}
+    needs: [version, checks]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.checks.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -808,7 +748,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.checks.outputs.sha || github.sha }}
+          ref: ${{ needs.checks.outputs.sha }}
 
       - id: pages
         uses: actions/configure-pages@v6
@@ -843,8 +783,8 @@ jobs:
 
   # The website goes live only when every check has passed.
   deploy:
-    needs: [version, checks, windows, website, reuse]
-    if: ${{ !cancelled() && needs.website.result == 'success' && (needs.windows.result == 'success' || needs.reuse.result == 'success') }}
+    needs: [version, checks, windows, website]
+    if: ${{ !cancelled() && needs.website.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
