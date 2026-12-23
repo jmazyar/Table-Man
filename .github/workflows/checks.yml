@@ -700,6 +700,8 @@ jobs:
           parts = re.split(r'^## +', open('CHANGES.md', encoding='utf-8').read(), flags=re.M)[1:]
           sections = {p.split('\n', 1)[0].strip(): p.partition('\n')[2].strip() for p in parts}
           body = sections.get(sys.argv[1]) or sections.get('Unreleased')
+          # GitHub keeps every line break of release notes, so a wrapped point becomes one line again.
+          body = re.sub(r'\n[ \t]+(?=\S)', ' ', body or '')
           if body:
               print("\n## What's new\n\n" + body)
           PY

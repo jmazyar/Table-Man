@@ -6,6 +6,8 @@ version once it is published.
 
 ## Unreleased
 
+## v0.0.2
+
 ### Bookings
 
 - **Drag bookings by touch.** Hold a booking a moment and move it: its
