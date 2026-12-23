@@ -1046,6 +1046,11 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .drop-target { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 72px; border: 2px dashed var(--accent); border-radius: 14px;
   color: var(--accent); font-weight: 700; font-size: 1.1rem; }
 .drop-target.danger { border-color: var(--danger); }
+/* Many targets (order statuses) on a phone: two or three to a row. */
+@media (max-width: 700px) {
+  .drop-bar { flex-wrap: wrap; gap: 8px; }
+  .drop-bar > .drop-target { flex: 1 0 28%; min-height: 56px; font-size: .95rem; }
+}
 /* Bookings: statuses on top, tables below them. */
 .booking-drop { flex-direction: column; gap: 8px; }
 .booking-drop .drop-row { display: flex; gap: 10px; }

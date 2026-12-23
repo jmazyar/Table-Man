@@ -6,6 +6,12 @@ version once it is published.
 
 ## Unreleased
 
+### Orders and bookings
+
+- **Drag orders too.** Hold an order a moment and drop it on a status, or on
+  Paid, at the bottom of the screen.
+- **A hint on Orders and Bookings** says that they can be dragged.
+
 ## v0.0.2
 
 ### Bookings

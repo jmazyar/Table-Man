@@ -5,6 +5,7 @@ import {ask} from '../components/Ask';
 import {useAction, useResource} from '../lib/hooks';
 import {useLive} from './live';
 import CardReader from '../components/CardReader';
+import {useDragDrop} from '../lib/drag';
 
 /** The courier of an own delivery order: send one with a tap, see where it is, or call it off. */
 function Courier({order, couriers, busy, run, onChange}) {
@@ -29,6 +30,16 @@ export default function Orders({restaurant}) {
   const {busy, message, run} = useAction();
   const couriers = Object.keys(COURIERS).filter(id => restaurant?.addons?.includes(id));
   const update = (id, body, path = '') => run(async () => { await api(`/orders/${id}${path}`, send('PUT', body)); await Promise.all([list.reload(), live.reload()]); });
+  const markPaid = o => update(o.id, {payment_status: 'paid', payment_method: o.payment_method === 'online' ? null : o.payment_method || null}, '/payment');
+  // An order dragged onto a status at the bottom takes that status; onto "Paid", it is marked paid.
+  const {drag, source, zone, ghost} = useDragDrop((id, key) => {
+    const order = (list.data || []).find(o => o.id === id);
+    if (!order) return;
+    if (key === 'paid') markPaid(order);
+    else if (key.startsWith('status:')) update(id, {status: key.slice(7)});
+  });
+  const dragged = drag && (list.data || []).find(o => o.id === drag.id);
+  const canDrag = o => o.status !== 'awaiting_payment';
 
   return <section>
     <div className="sectionhead">
@@ -39,8 +50,10 @@ export default function Orders({restaurant}) {
       </div>
     </div>
     {(message || list.error) && <p role="alert">{message || list.error}</p>}
+    {list.data?.length > 0 && <p className="hint">Drag an order onto a status or onto Paid (on a touch screen, hold it first).</p>}
     <div className="card">
-      {!list.data ? <p role="status">Loading orders…</p> : list.data.length ? list.data.map(o => <div className="order" key={o.id}>
+      {!list.data ? <p role="status">Loading orders…</p> : list.data.length ? list.data.map(o => <div className="order" key={o.id}
+        {...(canDrag(o) ? source(o.id, `#${o.id} · ${money(o.total, o.currency)}`, `status:${o.status}`) : {})}>
         <div>
           <strong>{fulfillmentLabel(o)} · Order #{o.id}</strong> <span className={`pill pill-${o.payment_status}`}>{o.payment_status === 'paid' ? `Paid${o.payment_method === 'delivery_app' ? ' in the app' : o.payment_method ? ` · ${o.payment_method}` : ''}` : 'Unpaid'}</span>
           <p>{summarizeItems(o.items).map(i => `${i.count} × ${i.name}`).join(', ')} · {money(o.total, o.currency)}</p>
@@ -58,10 +71,16 @@ export default function Orders({restaurant}) {
           </select>
           {o.status !== 'cancelled' && (o.payment_status === 'paid'
             ? <button className="text" disabled={busy} onClick={() => update(o.id, {payment_status: 'unpaid'}, '/payment')}>Mark unpaid</button>
-            : <button className="secondary" disabled={busy} onClick={() => update(o.id, {payment_status: 'paid', payment_method: o.payment_method === 'online' ? null : o.payment_method || null}, '/payment')}>Mark paid</button>)}
+            : <button className="secondary" disabled={busy} onClick={() => markPaid(o)}>Mark paid</button>)}
           {o.status !== 'cancelled' && o.payment_status !== 'paid' && charging !== o.id && <button className="text" onClick={() => setCharging(o.id)}>Card reader</button>}
         </div>}
       </div>) : <p>Orders will appear here when guests place them.</p>}
     </div>
+    {dragged && <div className="drop-bar">
+      {orderStatuses.filter(s => s !== dragged.status).map(s =>
+        <div key={s} className={`drop-target${s === 'cancelled' ? ' danger' : ''}`} {...zone(`status:${s}`)}>{orderStatusLabel[s]}</div>)}
+      {dragged.payment_status !== 'paid' && dragged.status !== 'cancelled' && <div className="drop-target" {...zone('paid')}>Paid</div>}
+    </div>}
+    {ghost}
   </section>;
 }

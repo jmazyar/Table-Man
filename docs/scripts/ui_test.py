@@ -259,6 +259,15 @@ with sync_playwright() as p:
     drag_booking(page.locator("[data-draggable]").first, "table:2")
     expect(page.get_by_label("Table").first).to_have_value("2")
 
+    # Orders: a held order shows where it can go; let go elsewhere, nothing changes
+    page.goto(f"{BASE}/?owner=1#orders"); page.reload()
+    box = page.locator("[data-draggable]").first.bounding_box()
+    page.mouse.move(box["x"] + 12, box["y"] + 12); page.mouse.down()
+    page.mouse.move(box["x"] + 40, box["y"] + 40, steps=4)
+    expect(page.locator('.drop-bar [data-drop="status:cancelled"]')).to_be_visible()
+    page.mouse.move(box["x"] + 12, box["y"] + 12, steps=4); page.mouse.up()
+    expect(page.locator(".drop-bar")).to_have_count(0)
+
     page.goto(f"{BASE}/?owner=1#staff"); page.reload()
     page.get_by_label("Name").fill("Sam Server"); page.get_by_label("Email").fill(f"sam-{email}")
     page.get_by_label("Temporary password").fill("sam-password-1")

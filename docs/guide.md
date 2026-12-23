@@ -343,6 +343,7 @@ TableMan also saves a copy of the database every day on its own computer, in the
 Everything works with a finger as with a mouse; buttons are bigger on touch screens.
 
 - **Kitchen:** drag a ticket to another stage. On a touch screen, hold the ticket a moment until it lifts, then move it; a quick swipe still scrolls. While dragging, **Served** (and **Reject** for new orders) appear at the bottom. The buttons on each ticket still work.
+- **Orders:** drag an order (hold it first on a touch screen). Its other statuses, and **Paid** for an unpaid order, appear at the bottom: drop it on one to change it.
 - **Reservations:** drag a booking (hold it first on a touch screen). While dragging, its possible statuses (**Confirmed**, **Seated**, **Declined** …) and the tables appear at the bottom: drop it on a status to change it, or on a table to seat the party there. The buttons and lists on each booking still work.
 - **Menu:** drag a dish onto another to take its place (hold it first on a touch screen), or use the arrows.
 - **Taking orders:** tap dishes to add them; each shows how many are in the order, and **−** / **+** change it.

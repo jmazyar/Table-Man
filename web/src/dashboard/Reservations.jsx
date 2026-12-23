@@ -77,6 +77,7 @@ export default function Reservations({restaurant}) {
       <label>Note <span className="optional">(optional)</span><input name="note" maxLength="500"/></label>
       <button disabled={busy}>Save booking</button>
     </form>}
+    {groups.length > 0 && <p className="hint">Drag a booking onto a status or a table to change it (on a touch screen, hold it first).</p>}
     {!list.data ? <p role="status">Loading reservations…</p> : groups.length ? groups.map(group => <div key={group.day} className="day-group">
       <h3>{group.day} <small>{group.items.reduce((sum, r) => sum + (['declined', 'cancelled'].includes(r.status) ? 0 : r.party_size), 0)} guests</small></h3>
       <div className="card">
