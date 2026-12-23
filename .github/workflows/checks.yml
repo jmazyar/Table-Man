@@ -18,7 +18,7 @@
 #    with its last number raised by one (v0.0.2 -> v0.0.3).
 #  - Update README screenshots: also commits fresh screenshots in your name, before publishing,
 #    so the release and the website show them. Afterwards run "git pull --rebase" locally.
-#  - Use the last check, for "Publish": publishes the programs of the last "Check only" run of
+#  - Use the last check, for "Publish" (ticked unless you untick it): publishes the programs of the last "Check only" run of
 #    the branch (kept 14 days) instead of building them again, if its tests passed and the code
 #    has not changed since (new screenshots aside). So: "Check only" first, try the programs from
 #    its page, then "Publish" with this ticked. A program that check could not build (no free Mac)
@@ -51,9 +51,9 @@ on:
         type: boolean
         default: false
       use_check:
-        description: For "Publish", publish the programs of the last "Check only" run instead of building them again
+        description: For "Publish", publish the programs of the last "Check only" run instead of building them again (untick to build them anew)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
