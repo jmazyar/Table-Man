@@ -4,13 +4,10 @@
 # That runs the tests on Linux only (server, SQLite, PostgreSQL, the browser test): the quick
 # check for everyday changes.
 #
-# Full check: end the message with ", full check" instead. It also runs the Windows tests and
-# builds every program (Windows, macOS, Linux) and the Android app, ready to download from the
-# run's page for 3 days. Use it for changes to the window, the Android app, the workflow or
-# anything for one system only.
-#
-# By hand: Actions tab -> "Check and publish" -> "Run workflow". Always the full check, with every
-# program built exactly as a release (the Mac program with its Apple silicon and Intel parts):
+# Full check, by hand: Actions tab -> "Check and publish" -> "Run workflow". It also runs the
+# Windows tests and builds every program (Windows, macOS, Linux) and the Android app exactly as a
+# release (the Mac program with its Apple silicon and Intel parts). Use it for changes to the
+# window, the Android app, the workflow or anything for one system only:
 #  - Publish when every check passes: ticked, the programs then become a GitHub release and the
 #    website (docs/) and the online demo go live. Unticked, it only checks (programs kept 7 days).
 #  - Version, when publishing: such as v1.0.0. Leave it empty for the next one: the latest
@@ -259,17 +256,12 @@ jobs:
   windows:
     # After the version check of a release (skipped otherwise), so a wrong version stops the run at once.
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))) }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
       CARGO_TERM_COLOR: never
       RATE_LIMIT_PER_MINUTE: "500"
-      # A release, or a check run by hand, is built fully optimised (Cargo.toml, profile.release).
-      # A pushed check builds the same program several times faster, without whole-program
-      # optimisation, to try from the run's page.
-      CARGO_PROFILE_RELEASE_LTO: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && '1' || '16' }}
       # The version a published program shows and compares in "Check for updates"; empty otherwise.
       TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -309,7 +301,7 @@ jobs:
         with:
           name: tableman-windows-x64
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 7 || 3 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
 
       - uses: actions/setup-python@v6
         with:
@@ -423,7 +415,7 @@ jobs:
   programs:
     name: Build ${{ matrix.name }}
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))) }}
     strategy:
       fail-fast: false
       matrix:
@@ -465,11 +457,6 @@ jobs:
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 90 || 40 }}
     env:
       CARGO_TERM_COLOR: never
-      # A release, or a check run by hand, is built fully optimised (Cargo.toml, profile.release).
-      # A pushed check builds the same program several times faster, without whole-program
-      # optimisation, to try from the run's page.
-      CARGO_PROFILE_RELEASE_LTO: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && '1' || '16' }}
       # The version a published program shows and compares in "Check for updates"; empty otherwise.
       TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
       # The Mac programs run on macOS 11 and newer (LSMinimumSystemVersion below), also their C
@@ -478,17 +465,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # A check builds only the Intel part of the Mac program, the one this Intel Mac runs itself:
-      # the Apple silicon part is the same code. A release builds both.
       - name: Choose the targets
         shell: bash
-        env:
-          # Run by hand: exactly as a release, both Mac parts included.
-          RELEASE: ${{ needs.version.result == 'success' || github.event_name == 'workflow_dispatch' }}
-        run: |
-          targets="${{ matrix.target }}"
-          if [ "$RUNNER_OS" = macOS ] && [ "$RELEASE" != true ]; then targets=x86_64-apple-darwin; fi
-          echo "TARGETS=$targets" >> "$GITHUB_ENV"
+        run: echo "TARGETS=${{ matrix.target }}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
         with:
@@ -596,23 +575,18 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 7 || 3 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
 
   # The Android app: the same server as the programs (android/native wraps server/), in a
   # small app that keeps it running and shows its address. One APK for ARM phones and tablets.
   android:
     name: Build tableman-android
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || endsWith(github.event.head_commit.message, ', full check')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
       CARGO_TERM_COLOR: never
-      # A release, or a check run by hand, is built fully optimised (Cargo.toml, profile.release).
-      # A pushed check builds the same program several times faster, without whole-program
-      # optimisation, to try from the run's page.
-      CARGO_PROFILE_RELEASE_LTO: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ (needs.version.result == 'success' || github.event_name == 'workflow_dispatch') && '1' || '16' }}
       # The version a published program shows and compares in "Check for updates"; empty otherwise.
       TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -683,7 +657,7 @@ jobs:
         with:
           name: tableman-android
           path: dist/*
-          retention-days: ${{ needs.version.result == 'success' && 30 || github.event_name == 'workflow_dispatch' && 7 || 3 }}
+          retention-days: ${{ needs.version.result == 'success' && 30 || 7 }}
 
   release:
     needs: [version, checks, windows, programs, android]
