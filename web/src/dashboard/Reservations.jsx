@@ -3,8 +3,13 @@ import {api, send} from '../lib/api';
 import {dayLabel, reservationStatuses, reservationStatusLabel, serviceNames, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import {useDragDrop} from '../lib/drag';
+import {useConnection} from '../lib/connection';
 
 /** Options "Table 1" … "Table N" for table pickers. */
+/** How a booking's new status is confirmed. */
+const statusDone = {pending: 'set back to waiting for a decision', confirmed: 'confirmed', seated: 'marked seated', no_show: 'marked as a no-show',
+  declined: 'declined', cancelled: 'cancelled'};
+
 const TableOptions = ({count}) => Array.from({length: count}, (_, i) => <option key={i} value={i + 1}>Table {i + 1}</option>);
 
 /** Reservation book grouped by day, with status, table assignment and phone bookings. */
@@ -13,14 +18,25 @@ export default function Reservations({restaurant}) {
   const [adding, setAdding] = useState(false);
   const list = useResource(`/reservations?scope=${scope}`, {poll: 30000});
   const {busy, message, setMessage, run} = useAction();
-  const update = (id, body) => run(async () => { await api(`/reservations/${id}`, send('PUT', body)); await list.reload(); });
+  const {online} = useConnection();
+  // Each change is confirmed in words, naming the guest; a failed one says which booking and why.
+  const update = (booking, body) => {
+    const who = `The booking for ${booking.guest_name}`;
+    const done = body.status ? `${who} is ${statusDone[body.status] || 'changed'}.`
+      : body.clear_table ? `${who} no longer has a table.` : `${who} is now at table ${body.table_number}.`;
+    return run(async () => {
+      try { await api(`/reservations/${booking.id}`, send('PUT', body)); }
+      catch (e) { throw Error(`${who} could not be changed. ${e.message}`); }
+      await list.reload();
+    }, done);
+  };
   // A booking dragged onto a status at the bottom takes that status; onto a table, that table.
   const {drag, source, zone, ghost} = useDragDrop((id, key) => {
     const booking = (list.data || []).find(r => r.id === id);
     const [kind, value] = key.split(':');
     if (!booking) return;
-    if (kind === 'status' && booking.status !== value) update(id, {status: value});
-    if (kind === 'table' && booking.table_number !== Number(value)) update(id, {table_number: Number(value)});
+    if (kind === 'status' && booking.status !== value) update(booking, {status: value});
+    if (kind === 'table' && booking.table_number !== Number(value)) update(booking, {table_number: Number(value)});
   });
   const dragged = drag && (list.data || []).find(r => r.id === drag.id);
 
@@ -34,7 +50,7 @@ export default function Reservations({restaurant}) {
       await api('/reservations', send('POST', {...values, starts_at: date.toISOString(), party_size: Number(values.party_size),
         table_number: values.table_number ? Number(values.table_number) : null}));
       form.reset(); setAdding(false); await list.reload();
-    }, 'Booking added.');
+    }, `Booking added for ${values.guest_name}.`);
   }
 
   const groups = [];
@@ -62,7 +78,7 @@ export default function Reservations({restaurant}) {
         <button className="secondary" onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'Add booking'}</button>
       </div>
     </div>
-    {(message || list.error) && <p role="alert">{message || list.error}</p>}
+    {(message || (online && list.error)) && <p role="alert">{message || list.error}</p>}
     {adding && <form className="card booking-form staff-booking" onSubmit={addBooking}>
       <h3>Add a booking</h3><p>For phone or walk-in bookings. It is saved as confirmed without checking availability.</p>
       <div className="form-row">
@@ -92,16 +108,16 @@ export default function Reservations({restaurant}) {
               <p key={o.id} className="clash" role="status">Table {r.table_number} is also booked at {time(o.starts_at)} for {o.guest_name}.</p>)}
           </div>
           <div className="order-controls">
-            <select aria-label="Table" value={r.table_number || ''} disabled={busy} onChange={e => update(r.id, e.target.value ? {table_number: Number(e.target.value)} : {clear_table: true})}>
+            <select aria-label="Table" value={r.table_number || ''} disabled={busy} onChange={e => update(r, e.target.value ? {table_number: Number(e.target.value)} : {clear_table: true})}>
               <option value="">No table</option>
               <TableOptions count={restaurant.tables_count}/>
             </select>
-            <select aria-label="Reservation status" value={r.status} disabled={busy} onChange={e => update(r.id, {status: e.target.value})}>
+            <select aria-label="Reservation status" value={r.status} disabled={busy} onChange={e => update(r, {status: e.target.value})}>
               {reservationStatuses.map(s => <option key={s} value={s}>{reservationStatusLabel[s]}</option>)}
             </select>
             {r.status === 'pending' && <div className="quick">
-              <button disabled={busy} onClick={() => update(r.id, {status: 'confirmed'})}>Confirm</button>
-              <button className="secondary" disabled={busy} onClick={() => update(r.id, {status: 'declined'})}>Decline</button>
+              <button disabled={busy} onClick={() => update(r, {status: 'confirmed'})}>Confirm</button>
+              <button className="secondary" disabled={busy} onClick={() => update(r, {status: 'declined'})}>Decline</button>
             </div>}
           </div>
         </div>)}

@@ -1,0 +1,22 @@
+/* Taking an order on the Tables screen (dashboard/Floor.jsx): the order so far, and a send bar
+   with the item count and total that stays in reach at the bottom while staff scroll the menu. */
+.floor-table .draft-flag { color: #7a4a14; font-weight: 700; }
+.floor-draft-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 12px 0 0; padding: 10px 14px;
+  border-radius: 10px; background: #f4eed5; color: #5b4510; }
+.floor-draft-note button { padding: 4px 8px; }
+.floor-cart { border: 1px solid var(--line, #e0e9df); }
+.floor-cart h4 { margin: 0 0 6px; font-size: 1rem; }
+.floor-send { position: sticky; bottom: 0; z-index: 2; margin: 16px -12px 0; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  background: #fff; border-top: 1px solid var(--line, #e0e9df); box-shadow: 0 -6px 14px rgba(0, 0, 0, .06); }
+.floor-send-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.floor-send-summary { font-size: 1.05rem; }
+.floor-send-row button { min-height: 52px; padding-left: 22px; padding-right: 22px; }
+.floor-send-message { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft, #e4eee1); color: var(--ink, #21352f); }
+.floor-send-message.unsure { background: #fbe9e7; color: var(--danger, #a33c37); font-weight: 600; }
+@media (max-width: 640px) {
+  .floor-send-row button { flex: 1 1 100%; }
+}
+/* The selected table fills the screen on tablets and phones: leave room for the connection bar. */
+@media (max-width: 1100px) {
+  body:has(.connection-bar.offline) .floor-panel { padding-top: 96px; }
+}

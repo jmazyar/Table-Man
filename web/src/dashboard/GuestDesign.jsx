@@ -2,10 +2,11 @@ import React, {useEffect, useRef, useState} from 'react';
 import QRCode from 'qrcode';
 import {api, send} from '../lib/api';
 import {money, restaurantUrl} from '../lib/format';
-import {useAction} from '../lib/hooks';
-import {guestLayouts, guestPresets, presetFor} from '../lib/presets';
+import {useAction, useResource} from '../lib/hooks';
+import {guestLayouts, guestPresets, isRecommended, presetFor, recommendedDesigns} from '../lib/presets';
 import {STARTERS, brandOf, exportKit, kitImage, logoColors, staffVars} from '../lib/brand';
 import {markSetup} from './Manage';
+import '../styles/design.css';
 
 const MODES = [['light', 'Light'], ['dark', 'Dark'], ['auto', "Follow the guest's phone"]];
 
@@ -22,6 +23,10 @@ export default function GuestDesign({me, reload}) {
   const [color, setColor] = useState(me.brand_color || presetFor(me.hero_style || 'garden').color);
   const [mode, setMode] = useState(me.brand_mode || 'light');
   const [suggested, setSuggested] = useState([]);
+  // The full lists are folded away, unless the saved design is not one of the recommended ones:
+  // then the owner sees their own choice straight away.
+  const [more, setMore] = useState(() => !isRecommended(me.hero_style || 'garden', me.guest_layout || 'classic', Boolean(me.brand_color)));
+  const menu = useResource('/menu');
   const action = useAction();
   const act = (fn, success) => action.run(async () => { await fn(); await reload(); }, success);
 
@@ -39,6 +44,7 @@ export default function GuestDesign({me, reload}) {
   }
   function pickColor(value) { setOwn(true); setColor(value); }
   function pickStyle(id) { setOwn(false); setStyle(id); }
+  function pickDesign(design) { setOwn(false); setStyle(design.hero_style); setLayout(design.guest_layout); }
 
   function save(event) {
     event.preventDefault();
@@ -122,12 +128,27 @@ export default function GuestDesign({me, reload}) {
 
         <form className="card settings wide" onSubmit={save}>
           <fieldset className="design-presets">
+            <legend>Recommended designs</legend>
+            <p>Each one works with your logo, photo and menu. The preview shows your page as guests see it.</p>
+            <div className="design-picks">{recommendedDesigns.map(design => {
+              const chosen = !own && style === design.hero_style && layout === design.guest_layout;
+              return <button type="button" key={design.id} className={`design-pick${chosen ? ' selected' : ''}`} aria-pressed={chosen} onClick={() => pickDesign(design)}>
+                <span className={`layout-example layout-${design.guest_layout} theme-${design.hero_style}`} aria-hidden="true">
+                  <span className="layout-example-hero" style={{backgroundColor: presetFor(design.hero_style).color}}><b>{me.name}</b></span>
+                  <span className="layout-example-menu">{[1, 2, 3, 4].map(n => <span key={n}><i/><em/></span>)}</span>
+                </span>
+                <strong>{design.name}</strong><small>{design.description}</small>
+              </button>;
+            })}</div>
+          </fieldset>
+          <fieldset className="design-presets">
             <legend>Main colour</legend>
             <div className="choice-row">
               <button type="button" className={own ? 'secondary' : ''} aria-pressed={!own} onClick={() => setOwn(false)}>A colour style</button>
               <button type="button" className={own ? '' : 'secondary'} aria-pressed={own} onClick={() => setOwn(true)}>Your own colour</button>
             </div>
-            {own ? <div className="own-colour">
+            {!own && <p>Now: <strong>{presetFor(style).name}</strong>. All {guestPresets.length} colour styles are under More designs.</p>}
+            {own && <div className="own-colour">
               {suggested.length > 0 && <><p>From your logo:</p>
                 <div className="swatches">{suggested.map(value => <button type="button" key={value} className="swatch" style={{background: value}}
                   aria-label={`Use ${value}`} aria-pressed={color === value} onClick={() => pickColor(value)}/>)}</div></>}
@@ -138,28 +159,36 @@ export default function GuestDesign({me, reload}) {
               <label>Pages<select value={mode} onChange={e => setMode(e.target.value)}>
                 {MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select></label>
-            </div> : <>
-              <p>A coordinated colour style with its own pattern.</p>
-              <div className="preset-grid">{guestPresets.map(preset => <button type="button" key={preset.id} className={`preset-option ${style === preset.id ? 'selected' : ''}`} aria-pressed={style === preset.id} onClick={() => pickStyle(preset.id)}>
-                <span className={`preset-example theme-${preset.id}`}>
-                  <span className={`preset-swatch hero-style-${preset.id}`} style={{backgroundColor: preset.color}}><span>WELCOME TO</span><strong>{me.name}</strong><small>View menu →</small></span>
-                  <span className="preset-example-menu"><i/><i/><i/></span>
+            </div>}
+          </fieldset>
+          <details className="more-designs" open={more} onToggle={event => setMore(event.currentTarget.open)}>
+            <summary>More designs</summary>
+            <fieldset className="design-presets">
+              <legend>Colour styles</legend>
+              <p>A coordinated colour style with its own pattern.{own ? ' Choosing one replaces your own colour.' : ''}</p>
+              <div className="preset-grid">{guestPresets.map(preset => {
+                const chosen = !own && style === preset.id;
+                return <button type="button" key={preset.id} className={`preset-option ${chosen ? 'selected' : ''}`} aria-pressed={chosen} onClick={() => pickStyle(preset.id)}>
+                  <span className={`preset-example theme-${preset.id}`}>
+                    <span className={`preset-swatch hero-style-${preset.id}`} style={{backgroundColor: preset.color}}><span>WELCOME TO</span><strong>{me.name}</strong><small>View menu →</small></span>
+                    <span className="preset-example-menu"><i/><i/><i/></span>
+                  </span>
+                  <strong>{preset.name}</strong><small>{preset.description}</small>
+                </button>;
+              })}</div>
+            </fieldset>
+            <fieldset className="design-presets">
+              <legend>Look of the guest page</legend>
+              <p>How the page is laid out, its type and how dishes are shown. Every look works with every colour.</p>
+              <div className="preset-grid layout-grid">{guestLayouts.map(option => <button type="button" key={option.id} className={`preset-option ${layout === option.id ? 'selected' : ''}`} aria-pressed={layout === option.id} onClick={() => setLayout(option.id)}>
+                <span className={`layout-example layout-${option.id} theme-${style}`} aria-hidden="true">
+                  <span className="layout-example-hero" style={{backgroundColor: own ? brandOf(draft).hero : presetFor(style).color}}><b>{me.name}</b></span>
+                  <span className="layout-example-menu">{[1, 2, 3, 4].map(n => <span key={n}><i/><em/></span>)}</span>
                 </span>
-                <strong>{preset.name}</strong><small>{preset.description}</small>
+                <strong>{option.name}</strong><small>{option.description}</small>
               </button>)}</div>
-            </>}
-          </fieldset>
-          <fieldset className="design-presets">
-            <legend>Look of the guest page</legend>
-            <p>How the page is laid out, its type and how dishes are shown. Every look works with every colour.</p>
-            <div className="preset-grid layout-grid">{guestLayouts.map(option => <button type="button" key={option.id} className={`preset-option ${layout === option.id ? 'selected' : ''}`} aria-pressed={layout === option.id} onClick={() => setLayout(option.id)}>
-              <span className={`layout-example layout-${option.id} theme-${style}`} aria-hidden="true">
-                <span className="layout-example-hero" style={{backgroundColor: own ? brandOf(draft).hero : presetFor(style).color}}><b>{me.name}</b></span>
-                <span className="layout-example-menu">{[1, 2, 3, 4].map(n => <span key={n}><i/><em/></span>)}</span>
-              </span>
-              <strong>{option.name}</strong><small>{option.description}</small>
-            </button>)}</div>
-          </fieldset>
+            </fieldset>
+          </details>
           <label>Welcome message<textarea name="hero_message" maxLength="200" rows="3" required value={message} onChange={e => setMessage(e.target.value)}/></label>
           <button disabled={action.busy}>Save brand kit</button>
         </form>
@@ -183,15 +212,22 @@ export default function GuestDesign({me, reload}) {
           </div>
         </div>
       </div>
-      <BrandPreview restaurant={draft}/>
+      <BrandPreview restaurant={draft} menu={menu.data}/>
     </div>
   </section>;
 }
 
 const PREVIEWS = [['guest', 'Guest page'], ['receipt', 'Receipt'], ['checkout', 'Checkout'], ['qr', 'QR card']];
 
-/** The brand kit not yet saved, on each kind of page. */
-function BrandPreview({restaurant}) {
+/** Shown while the menu is empty, so the preview still has something to show. */
+const SAMPLE_DISHES = [
+  {id: 'soup', name: 'Tomato soup', description: 'Slow-roasted tomatoes and basil.', price: 650, category: 'Starters'},
+  {id: 'risotto', name: 'Risotto', description: 'Wild mushrooms and parmesan.', price: 1450, category: 'Mains'},
+];
+
+/** The brand kit not yet saved, on each kind of page, with the restaurant's own dishes and
+ * contact details where it has them, so the owner judges the design on their real page. */
+function BrandPreview({restaurant, menu}) {
   const [shown, setShown] = useState('guest');
   const [dark, setDark] = useState(false);
   const qr = useRef(null);
@@ -202,26 +238,50 @@ function BrandPreview({restaurant}) {
     if (shown === 'qr' && qr.current) QRCode.toCanvas(qr.current, restaurantUrl(restaurant.slug, 4), {width: 150, margin: 1});
   }, [shown, restaurant.slug]);
   const price = value => money(value, restaurant.currency || 'EUR');
+  const own = (menu || []).filter(item => item.available).slice(0, 4);
+  const sample = own.length === 0;
+  const dishes = sample ? SAMPLE_DISHES : own;
+  // Grouped like the guest page, keeping the menu's order.
+  const categories = [...new Set(dishes.map(item => item.category?.trim() || 'Other'))];
+  const billed = dishes.slice(0, 2);
+  const total = billed.reduce((sum, item) => sum + item.price, 0);
+  const contact = restaurant.address || restaurant.phone;
+  const minimal = restaurant.guest_layout === 'minimal';
   return <aside className="brand-preview" aria-label="Preview">
     <div className="choice-row">{PREVIEWS.map(([id, label]) => <button type="button" key={id} className={shown === id ? '' : 'secondary'} aria-pressed={shown === id} onClick={() => setShown(id)}>{label}</button>)}</div>
     {shown === 'guest' && <>
       {restaurant.brand_color && restaurant.brand_mode === 'auto' && <label className="inline-label"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/> On a phone set to dark</label>}
       <div className={`preview-frame guest theme-${brand.theme} layout-${restaurant.guest_layout}${brand.dark ? ' guest-dark' : ''}`} style={brand.vars}>
-        <div className={`guest-hero hero-style-${brand.pattern}`} style={restaurant.guest_layout === 'minimal' ? undefined : {backgroundColor: brand.hero}}>
+        <div className={`guest-hero hero-style-${brand.pattern}`} style={minimal ? undefined : {
+          backgroundColor: brand.hero,
+          // As on the guest page: the photo under a dark overlay, in place of the style's pattern.
+          ...(restaurant.hero_image_url ? {backgroundImage: `linear-gradient(90deg, rgba(10, 25, 16, .82), rgba(10, 25, 16, .45)), url("${restaurant.hero_image_url}")`, backgroundSize: 'cover', backgroundPosition: 'center'} : {}),
+        }}>
           <div>{restaurant.logo_url && <img className="guest-logo" src={restaurant.logo_url} alt=""/>}
-            <p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p></div>
+            <p className="eyebrow">WELCOME TO</p><h1>{restaurant.name}</h1><p>{restaurant.hero_message}</p>
+            {contact && <p className="guest-contact">{[restaurant.address, restaurant.phone].filter(Boolean).join(' · ')}</p>}</div>
         </div>
-        {[['Tomato soup', 'Slow-roasted tomatoes and basil.', 650], ['Risotto', 'Wild mushrooms and parmesan.', 1450]].map(([name, text, cost]) => <div key={name} className="card preview-dish">
-          <div><strong>{name}</strong><small>{text}</small></div><span>{price(cost)}</span><button type="button" className="add-button">Add</button>
+        {categories.length > 1 && <div className="category-chips">{categories.map(c => <span key={c} className="table-pill">{c}</span>)}</div>}
+        {categories.map(category => <div key={category} className="preview-category">
+          <h3>{category}</h3>
+          {dishes.filter(item => (item.category?.trim() || 'Other') === category).map(item => <div key={item.id} className="card preview-dish">
+            {item.photo_url && <img className="preview-dish-photo" src={item.photo_url} alt=""/>}
+            <div><strong>{item.name}</strong>{item.description && <small>{item.description}</small>}</div><span>{price(item.price)}</span><button type="button" className="add-button">Add</button>
+          </div>)}
         </div>)}
         <button type="button">Send order</button>
       </div>
+      <p className="preview-note">
+        {sample ? <>Sample dishes: <a href="#menu">add your menu</a> to see your own here. </> : 'Your first dishes, as guests see them. '}
+        {contact ? <a href="#settings">Change contact details in Settings</a> : <><a href="#settings">Add your address and phone number in Settings</a> to show them to guests.</>}
+      </p>
     </>}
     {shown === 'receipt' && <div className="preview-frame plain-frame" style={staff}>
       <article className="receipt">
-        <div className="receipt-head">{restaurant.logo_url && <img className="brand-logo" src={restaurant.logo_url} alt=""/>}<h2>{restaurant.name}</h2><p>Receipt 128 · Table 4</p></div>
-        <table><tbody><tr><td>1 × Tomato soup</td><td>{price(650)}</td></tr><tr><td>1 × Risotto</td><td>{price(1450)}</td></tr></tbody>
-          <tfoot><tr><th>Total</th><th>{price(2100)}</th></tr></tfoot></table>
+        <div className="receipt-head">{restaurant.logo_url && <img className="brand-logo" src={restaurant.logo_url} alt=""/>}<h2>{restaurant.name}</h2>
+          {restaurant.address && <p>{restaurant.address}</p>}{restaurant.phone && <p>{restaurant.phone}</p>}<p>Receipt 128 · Table 4</p></div>
+        <table><tbody>{billed.map(item => <tr key={item.id}><td>1 × {item.name}</td><td>{price(item.price)}</td></tr>)}</tbody>
+          <tfoot><tr><th>Total</th><th>{price(total)}</th></tr></tfoot></table>
         <p className="receipt-thanks">Thank you!</p>
       </article>
       <button type="button">Print or save</button>
@@ -229,7 +289,7 @@ function BrandPreview({restaurant}) {
     {shown === 'checkout' && <div className="preview-frame plain-frame" style={staff}>
       <div className="checkout-bar"><strong className="checkout-title">{logo}Pay here</strong></div>
       <p>Choose your table to pay:</p>
-      <div className="preview-tiles"><button type="button">Table 4 · {price(2100)}</button><button type="button" className="secondary">Table 7 · {price(3880)}</button></div>
+      <div className="preview-tiles"><button type="button">Table 4 · {price(total)}</button><button type="button" className="secondary">Table 7 · {price(3880)}</button></div>
     </div>}
     {shown === 'qr' && <div className="preview-frame plain-frame">
       <figure className="preview-qr" style={{borderColor: staff['--accent']}}>

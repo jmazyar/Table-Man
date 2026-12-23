@@ -1,8 +1,25 @@
 import React, {useRef, useState} from 'react';
 import {api, send} from '../lib/api';
 import {useResource} from '../lib/hooks';
+import '../styles/design.css';
 
 const when = iso => iso ? new Date(iso).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : null;
+
+/** What an add-on costs, so an owner sees what is free before turning anything on: TableMan
+ * charges for none of them, but outside services do. By id where it differs from its group. */
+const COSTS = {
+  sumup: ['Needs a card reader · fee per payment', true],
+  stripe: ['Fee per payment · card readers optional', true],
+  checkout: ['Free · card payments through a provider have fees', false],
+  tips: ['Free', false],
+};
+const GROUP_COSTS = {
+  paying: ['Fee per payment', true],
+  delivery_apps: ['App and provider fees', true],
+  couriers: ['Fee per delivery', true],
+  booking_sites: ['Booking site fees', true],
+};
+const costOf = addon => COSTS[addon.id] || GROUP_COSTS[addon.group] || ['Free', false];
 
 /** A service connected with its own keys: where to get them, the form, and how fetching goes. */
 function ServicePanel({addon, setData}) {
@@ -61,9 +78,11 @@ function ServicePanel({addon, setData}) {
 /** One add-on: what it does, a large switch, and where to set it up. */
 function AddonCard({addon, busy, toggle, setData}) {
   const blocked = addon.needs && !addon.needsOn && !addon.on;
+  const [cost, paid] = costOf(addon);
   return <li className={`addon${addon.on ? ' on' : ''}`}>
     <div className="addon-text">
       <strong>{addon.name}</strong>
+      <span className={`cost-tag${paid ? ' paid' : ''}`}>{cost}</span>
       <span>{addon.summary}</span>
       {blocked && <small>Needs {addon.needsName}.</small>}
     </div>
@@ -122,6 +141,8 @@ export default function Addons({me, reload, only, embedded = false}) {
     <p className="eyebrow">ADD-ONS</p><h2>Add-ons</h2>
     <p>Turn on what your restaurant uses. Tables, the kitchen, orders, the menu, your team, reports and backups are always there.
       Turning an add-on off hides it for staff and guests; its data is kept, so turning it on again brings everything back.</p>
+    <p className="free-note"><strong>Everything for service is free:</strong> the menu, tables, the kitchen, ordering on your Wi-Fi, and recording cash and card payments.
+      The add-ons below are optional. TableMan charges for none of them; the ones marked with fees use an outside service that charges its own.</p>
     {!data.country && me.role !== 'staff' && <p className="qr-notice">Choose your country under <a href="#settings">Settings</a> to see the services offered there.</p>}
     {body}
   </section>;

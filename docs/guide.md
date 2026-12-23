@@ -9,13 +9,14 @@ This guide follows a restaurant from setup to the end of an evening. You can try
 
 ## Set up your restaurant
 
-Sign in and open the dashboard. The four buttons along the top (**Tables**, **Kitchen**, **Orders**, **Bookings**) are for service. Everything else is under **More**.
+Sign in and open the dashboard. It starts with one large button for each screen used during service (see [Screens](#screens)); everything else is under **More**.
 
-A new restaurant starts with the **quick start**, three short steps on one page:
+A new restaurant starts with the **quick start**, a few short steps on one page:
 
-1. **Your restaurant:** name, country (the currency follows it) and number of tables.
-2. **Your menu:** type or paste the whole menu as text, one dish per line, such as `Margherita 9.50 - tomato, mozzarella, basil`. A line without a price, such as `Starters:`, starts a category. A preview shows what will be added; a menu copied from a Word file or a website usually needs only small corrections. Photos, allergens and translations can be added later under **Menu**, which has the same **Add many dishes at once** box.
-3. **How guests pay:** cash and card on your own terminal, and a bank transfer code if your currency has one (just your account details, no provider). Card readers and online payments need a provider account and are connected later under **More → Payments**.
+1. **Your restaurant:** name, country (the currency follows it), what kind of place it is and the number of tables. Choose **Café**, **Restaurant with tables**, **Takeaway and delivery** or **Bar**: the first time, TableMan switches on what that kind of place usually needs (a takeaway shop gets ordering and delivery, but no bookings or waitlist) and puts the screens you use most first on the start page, so a takeaway shop starts with Orders and Kitchen, not a table plan. Change the add-ons any time under **More → Add-ons**, and the kind under **More → Settings** (that does not change your add-ons).
+2. **What you need:** the add-ons for guests, already set for your kind of place.
+3. **Your menu:** type or paste the whole menu as text, one dish per line, such as `Margherita 9.50 - tomato, mozzarella, basil`. A line without a price, such as `Starters:`, starts a category. A preview shows what will be added; a menu copied from a Word file or a website usually needs only small corrections. Photos, allergens and translations can be added later under **Menu**, which has the same **Add many dishes at once** box.
+4. **How guests pay:** cash and card on your own terminal, and a bank transfer code if your currency has one (just your account details, no provider). Card readers and online payments need a provider account and are connected later under **More → Payments**.
 
 The quick start can be opened again from the checklist. Alongside it is a **Ready for service** checklist. It has four essential steps: check your restaurant details, add your first dish, place a test order from your guest page (cancel it afterwards) and print the table QR codes. The rest is under **When you have time**. Steps tick themselves off when TableMan sees them done, such as your first dish; others you mark done. The list is kept with the restaurant, so every tablet and phone shows the same progress.
 
@@ -25,7 +26,7 @@ In more detail, do these once, in order:
 2. **More → Add-ons.** Turn on what you offer (see [Add-ons](#add-ons)): ordering from guests' phones, online bookings, your own delivery, the waitlist, the checkout screen and payment services. Turn off what you don't; guests then just see your menu, or no booking form.
 3. **More → Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
 4. **Menu.** Add your dishes with a category (such as Starters, Mains, Drinks), price, description, allergens and an optional photo. Use the arrows to set the order guests see.
-5. **Brand kit** (More → Brand kit). Set it once and every page follows: the guest page, ordering, bookings and waitlist, receipts, the checkout screen, printed QR codes, the buttons on staff screens and the icons on phones and tablets. Tap a starting point (**Pizzeria**, **Café**, **Sushi & ramen**, **Fine dining** and more) to fill everything in, then adjust. Upload your **logo**: TableMan offers its main colours to pick with a tap, and makes the tab and home screen icons from it. Choose **your own colour** (TableMan makes every shade from it and keeps text readable), with light or dark pages or pages that follow the guest's phone, or one of the colour styles below. The preview beside the settings shows the guest page, a receipt, the checkout screen and a table card before you save. **Save brand kit file** puts it all in one file, to load at another restaurant of yours or on a new computer. Kitchen and floor status colours (new, late, paid) stay the same, so service stays easy to read.
+5. **Brand kit** (More → Brand kit). Set it once and every page follows: the guest page, ordering, bookings and waitlist, receipts, the checkout screen, printed QR codes, the buttons on staff screens and the icons on phones and tablets. Tap a starting point (**Pizzeria**, **Café**, **Sushi & ramen**, **Fine dining** and more) to fill everything in, then adjust. Upload your **logo**: TableMan offers its main colours to pick with a tap, and makes the tab and home screen icons from it. Choose **your own colour** (TableMan makes every shade from it and keeps text readable), with light or dark pages or pages that follow the guest's phone, or one of the colour styles below. Four **recommended designs** come first (Fresh and simple, Printed menu, Photos first, Bold and dark); the full choice of 20 colour styles and 5 page looks is under **More designs**. The preview beside the settings shows the guest page, a receipt, the checkout screen and a table card before you save, with your own dishes, prices, welcome message, logo, title photo, address and phone number (change those under Settings). **Save brand kit file** puts it all in one file, to load at another restaurant of yours or on a new computer. Kitchen and floor status colours (new, late, paid) stay the same, so service stays easy to read.
 
    The guest page also has a layout, a welcome message and an optional title photo. The layouts change the whole page, not only its colours: **Classic** (dish cards), **Menu card** (like a printed menu, for bistros and fine dining), **Photo grid** (large dish photos, for cafés and bakeries), **Bold** (big capitals and price tags, for street food) and **Minimal** (plain text and thin lines). Each works with any of the 20 colour styles, each with its own background pattern: light ones such as Garden, Mint (checks) or Sky (waves), and dark ones (Charcoal, Espresso, Night, Forest) for evening venues. Click **View guest page** to see it as guests will.
 6. **More → Links & QR.** Print the table QR codes and put one on each table. Share the restaurant link on your website or social media for takeaway orders and bookings.
@@ -46,6 +47,8 @@ What TableMan's tax does not do (ask your accountant or use a certified till if 
 ### Add-ons
 
 Tables, the kitchen, orders, the menu, your team, reports and backups are always there. Everything else is an add-on under **More → Add-ons**, which managers turn on and off with one tap; the quick start asks about the ones for guests.
+
+**What is free.** Everything you need for service is free: the menu, tables, the kitchen, ordering on your Wi-Fi, and recording cash and card payments. Each add-on shows a tag. **Free** means it costs nothing; **Fee per payment**, **Fee per delivery** and similar mean it uses an outside service (a payment provider, delivery app, courier or booking site) that charges its own fees. TableMan charges for none of them. Bank transfer codes have no provider fee, but your bank's usual charges may apply.
 
 | Group | Add-ons |
 | --- | --- |
@@ -90,6 +93,8 @@ Apps that only send orders to one fixed internet address of the software maker (
 
 The dashboard starts with **What are you working on?**: one large button for each screen, **Serving** (the tables), **Kitchen**, **Orders**, **Bookings**, the **Waitlist**, the **Kitchen display** and the **Checkout screen**, each showing what is waiting there. Everything else (menu, settings, reports, team, backups) is under **More**. On any screen, **Screens** at the top leads back.
 
+**Today**, at the top of the start page, shows what needs doing: new orders waiting for the kitchen, orders ready to serve, tables that asked for something or still have an open bill, and the next bookings of the day. Tap a line to go straight to that screen; when nothing needs doing it says "Nothing waiting right now." Beside it you see whether this device reaches TableMan. If it says **Cannot reach TableMan**, check the Wi-Fi and that the TableMan computer is on.
+
 A tablet used for one job, such as the one in the kitchen or at the front desk, can stay on its screen: tick **Keep this device on the screen I choose next**, then choose the screen. The device then opens there and shows only that screen, without tabs. **Screens**, then **Stop keeping it there**, undoes it. The choice is kept on that device only.
 
 ### Tables
@@ -102,6 +107,16 @@ Tap a table to:
 - **Take an order:** tap dishes to add them, add a kitchen note, and send it to the kitchen.
 - **See the open bill** and **settle it** in cash, by card, by bank transfer or another way. Settling marks every open order as paid, finishes orders that were served, closes the table's requests and marks the table for cleaning.
 - **Print the bill** to bring to the table, from the browser or on the receipt printer. With your bank details saved (see *Bank transfer codes* below), the bill carries a code guests scan with their banking app: your account, the amount left and a reference such as `TB42` are filled in. Once the money shows in your banking app, press **Paid by bank transfer**.
+
+### Taking an order
+
+Tap a category to see its dishes, or search on longer menus. Tap dishes to add them. The order so far, its number of items and total stay next to the send button, which stays at the bottom of the screen on phones.
+
+The order you are typing for a table, or for a delivery app, stays on that tablet until it is sent, even if you close the panel, reload the page or lose the connection. A table with an unsent order shows **Order not sent yet**: open it to carry on, or tap **Start over** to drop it. If sending fails because TableMan could not be reached, the order may or may not have reached the kitchen. Send it again when the connection is back: TableMan never makes the same order twice. If it had already arrived, you see "Order #… had already reached the kitchen."
+
+### If the connection drops
+
+When a tablet cannot reach TableMan, a red bar at the top says **Cannot reach TableMan · trying again…** and how long ago the screen was last updated. The screen keeps what it last showed, so it may be out of date. TableMan keeps trying by itself; tap **Try now** to check at once. When the connection is back, a green **Connected again** shows for a moment.
 
 ### Kitchen
 

@@ -7,6 +7,8 @@ import {useDragDrop} from '../lib/drag';
 import {useLive} from './live';
 
 const next = {new: ['accepted', 'Accept'], accepted: ['preparing', 'Start preparing'], preparing: ['ready', 'Mark ready'], ready: ['completed', 'Mark served']};
+/** How a moved ticket is confirmed, by its new stage. */
+const moved = {accepted: 'accepted', preparing: 'is being prepared', ready: 'marked ready', completed: 'marked served', cancelled: 'rejected'};
 const columns = [['new', 'New'], ['accepted', 'Accepted'], ['preparing', 'Preparing'], ['ready', 'Ready']];
 
 /** Order tickets grouped by stage. Tickets older than 20 minutes are highlighted. With a kitchen
@@ -20,14 +22,14 @@ export default function Kitchen({standalone = false}) {
   const [busy, setBusy] = useState(null);
   async function advance(id, status) {
     setBusy(id);
-    try { await api(`/orders/${id}`, send('PUT', {status})); await reload(); setMessage(''); }
-    catch (e) { setMessage(e.message); }
+    try { await api(`/orders/${id}`, send('PUT', {status})); await reload(); setMessage(`Order #${id} ${moved[status] || 'moved'}.`); }
+    catch (e) { setMessage(`Order #${id} could not be moved. ${e.message}`); }
     finally { setBusy(null); }
   }
   async function reprint(id) {
     setBusy(id);
     try { await api(`/orders/${id}/ticket`, send('POST', {})); setMessage(`Ticket #${id} is printing.`); }
-    catch (e) { setMessage(e.message); }
+    catch (e) { setMessage(`Ticket #${id} did not print. ${e.message}`); }
     finally { setBusy(null); }
   }
   const reject = async id => { if (await ask(`Reject order #${id}?`, {action: 'Reject order', danger: true})) advance(id, 'cancelled'); };

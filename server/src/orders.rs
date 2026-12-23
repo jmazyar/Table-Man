@@ -35,6 +35,9 @@ pub struct OrderRequest {
     app_order: Option<String>,
     /// For orders paid online: the guest page to come back to after paying.
     pub return_url: Option<String>,
+    /// A code the device made for this order. Sent again (the answer was lost on the way), the
+    /// order already placed is returned instead of a second one.
+    request_id: Option<String>,
 }
 
 /// A request body that changes a status, such as `{"status": "completed"}`.
@@ -65,6 +68,10 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     optional(&order.app_order, 60)?;
     let app = trim_to_none(&order.app);
     let app_order = trim_to_none(&order.app_order);
+    let request_id = trim_to_none(&order.request_id);
+    if request_id.as_deref().is_some_and(|id| id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+        return Err(invalid());
+    }
     if let Some(app) = app.as_deref() {
         let known = app.len() <= 30 && app.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
         if source != "staff" || !known || order.table_number.is_some() || order.payment_method.is_some() {
@@ -74,6 +81,17 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
 
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
+    if let Some(request) = request_id.as_deref() {
+        let placed = sqlx::query("SELECT id,status,public_token,total,currency FROM orders WHERE owner_id=$1 AND request_id=$2")
+            .bind(restaurant_id)
+            .bind(request)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(row) = placed {
+            return Ok(Json(json!({"id": row.int("id")?, "status": row.text("status")?, "token": row.text("public_token")?,
+                "total": row.int("total")?, "currency": row.text("currency")?, "repeated": true})));
+        }
+    }
     let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled,tax_rate,tax_added FROM owners WHERE id=$1")
         .bind(restaurant_id)
         .fetch_optional(&mut *tx)
@@ -170,7 +188,7 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     let paid_in_app = app.is_some();
     let mut sql = Sql::new(
         "INSERT INTO orders (owner_id,table_number,items,total,currency,tax_rate,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,\
-         payment_status,paid_at,external_service,external_id,note,public_token,source,status,created_at,updated_at) VALUES (",
+         payment_status,paid_at,external_service,external_id,note,public_token,source,status,created_at,updated_at,request_id) VALUES (",
     );
     sql.arg(restaurant_id)
         .push(",")
@@ -215,6 +233,8 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .arg(now)
         .push(",")
         .arg(now)
+        .push(",")
+        .arg(request_id)
         .push(") RETURNING id,status,public_token");
     let row = sql.query().fetch_one(&mut *tx).await?;
     tx.commit().await?;

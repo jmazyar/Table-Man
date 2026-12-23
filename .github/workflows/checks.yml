@@ -10,8 +10,9 @@
 # window, the Android app, the workflow or anything for one system only:
 #  - Publish when every check passes: ticked, the programs then become a GitHub release and the
 #    website (docs/) and the online demo go live. Unticked, it only checks (programs kept 7 days).
-#  - Version, when publishing: such as v1.0.0. Leave it empty for the next one: the latest
-#    release with its last number raised by one (v0.0.2 -> v0.0.3).
+#  - Version, when publishing: such as v1.0.0. Leave it empty for the next one: the highest
+#    release with its last number raised by one (v0.0.2 -> v0.0.3). A version already published
+#    is replaced: its release and tag are deleted and published again from this run.
 #  - Update README screenshots: also commits fresh screenshots in your name, before publishing,
 #    so the release and the website show them. Afterwards run "git pull --rebase" locally.
 # A program GitHub could not build (no free Mac) does not hold the release back: "Re-run failed
@@ -32,7 +33,7 @@ on:
         type: boolean
         default: false
       version:
-        description: Version, when publishing, such as v1.0.0 (empty, the next one, such as v0.0.2 -> v0.0.3)
+        description: Version, when publishing, such as v1.0.0 (empty, the next one, such as v0.0.2 -> v0.0.3; one already published is replaced)
         type: string
         default: ""
       update_screenshots:
@@ -390,8 +391,9 @@ jobs:
         run: |
           VERSION="$(printf '%s' "$VERSION" | tr -d '[:space:]')"
           [[ "$VERSION" =~ ^[0-9] ]] && VERSION="v$VERSION"
-          latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
-          # No version given: the latest release with its last number raised by one.
+          # The highest version published (not the newest: a replaced older version is newer).
+          latest="$(gh release list --limit 1000 --json tagName --jq '.[].tagName' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          # No version given: the highest release with its last number raised by one.
           if [ -z "$VERSION" ]; then
             if [ -z "$latest" ]; then
               VERSION=v0.0.1
@@ -404,11 +406,12 @@ jobs:
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error title=Version::Enter a version such as v0.0.2 (the latest release is ${latest:-none})."; exit 1
           fi
-          if gh release view "$VERSION" > /dev/null 2>&1; then
-            echo "::error title=Version::$VERSION is already published. Choose a higher version than ${latest}."; exit 1
-          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Publishing $VERSION::Published once every check has passed (the latest release is ${latest:-none})."
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "::warning title=Replacing $VERSION::$VERSION is already published. Once every check has passed, its release and tag are deleted and published again from this run."
+          else
+            echo "::notice title=Publishing $VERSION::Published once every check has passed (the highest release is ${latest:-none})."
+          fi
 
   # The programs for macOS and Linux (Windows: the windows job), built with every check and
   # released only when every check has passed.
@@ -718,13 +721,23 @@ jobs:
             echo "Still to come:$missing (GitHub had no machine free to build them; they are added to this release when built)." >> notes.md
             echo "::warning title=Not in this release yet::$missing. Once machines are free, open this run and press \"Re-run failed jobs\": they are built and added to the release."
           fi
-          # Run again for programs that were missing: the release exists, so they are added to it.
-          if gh release view "$VERSION" >/dev/null 2>&1; then
+          # "Re-run failed jobs" for programs that were missing: the release this run made exists,
+          # so they are added to it.
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ] && gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" files/* --clobber
             if [ -z "$missing" ]; then gh release edit "$VERSION" --notes-file notes.md; fi
-          else
-            gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$SHA" --notes-file notes.md
+            exit 0
           fi
+          # A version published before is replaced: its release and tag go, then it is made again.
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release delete "$VERSION" --cleanup-tag --yes
+            echo "::notice title=Replaced $VERSION::The earlier $VERSION was deleted and published again from this run."
+          fi
+          # An older version published again does not become the "latest" release.
+          highest="$(gh release list --limit 1000 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          latest=true
+          if [ -n "$highest" ] && [ "$(printf '%s\n%s\n' "$highest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then latest=false; fi
+          gh release create "$VERSION" files/* --title "TableMan $VERSION" --target "$SHA" --notes-file notes.md --latest="$latest"
 
   # The website, published with each release: built after the checks, from the commit with any
   # new screenshots.

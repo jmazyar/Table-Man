@@ -6,6 +6,7 @@ import {useAction, useResource} from '../lib/hooks';
 import {useLive} from './live';
 import CardReader from '../components/CardReader';
 import {useDragDrop} from '../lib/drag';
+import {useConnection} from '../lib/connection';
 
 /** The courier of an own delivery order: send one with a tap, see where it is, or call it off. */
 function Courier({order, couriers, busy, run, onChange}) {
@@ -29,14 +30,21 @@ export default function Orders({restaurant}) {
   const live = useLive();
   const {busy, message, run} = useAction();
   const couriers = Object.keys(COURIERS).filter(id => restaurant?.addons?.includes(id));
-  const update = (id, body, path = '') => run(async () => { await api(`/orders/${id}${path}`, send('PUT', body)); await Promise.all([list.reload(), live.reload()]); });
-  const markPaid = o => update(o.id, {payment_status: 'paid', payment_method: o.payment_method === 'online' ? null : o.payment_method || null}, '/payment');
+  const {online} = useConnection();
+  // Each change is confirmed in words; a failed one says which order and why.
+  const update = (id, body, path = '', done = `Order #${id} updated.`) => run(async () => {
+    try { await api(`/orders/${id}${path}`, send('PUT', body)); }
+    catch (e) { throw Error(`Order #${id} could not be changed. ${e.message}`); }
+    await Promise.all([list.reload(), live.reload()]);
+  }, done);
+  const setStatus = (id, status) => update(id, {status}, '', `Order #${id} set to ${orderStatusLabel[status]}.`);
+  const markPaid = o => update(o.id, {payment_status: 'paid', payment_method: o.payment_method === 'online' ? null : o.payment_method || null}, '/payment', `Payment recorded for order #${o.id}.`);
   // An order dragged onto a status at the bottom takes that status; onto "Paid", it is marked paid.
   const {drag, source, zone, ghost} = useDragDrop((id, key) => {
     const order = (list.data || []).find(o => o.id === id);
     if (!order) return;
     if (key === 'paid') markPaid(order);
-    else if (key.startsWith('status:')) update(id, {status: key.slice(7)});
+    else if (key.startsWith('status:')) setStatus(id, key.slice(7));
   });
   const dragged = drag && (list.data || []).find(o => o.id === drag.id);
   const canDrag = o => o.status !== 'awaiting_payment';
@@ -49,7 +57,7 @@ export default function Orders({restaurant}) {
         <button className="secondary" onClick={list.reload}>Refresh</button>
       </div>
     </div>
-    {(message || list.error) && <p role="alert">{message || list.error}</p>}
+    {(message || (online && list.error)) && <p role="alert">{message || list.error}</p>}
     {list.data?.length > 0 && <p className="hint">Drag an order onto a status or onto Paid (on a touch screen, hold it first).</p>}
     <div className="card">
       {!list.data ? <p role="status">Loading orders…</p> : list.data.length ? list.data.map(o => <div className="order" key={o.id}
@@ -66,11 +74,11 @@ export default function Orders({restaurant}) {
           {o.external_service && <span className="source-badge">via {sourceName(o.external_service)}{o.external_id && o.source === 'staff' ? ` #${o.external_id}` : ''}</span>}
         </div>
         {o.status === 'awaiting_payment' ? <div className="order-controls"><span className="pill">Waiting for online payment</span></div> : <div className="order-controls">
-          <select aria-label={`Status of order ${o.id}`} value={o.status} disabled={busy} onChange={e => update(o.id, {status: e.target.value})}>
+          <select aria-label={`Status of order ${o.id}`} value={o.status} disabled={busy} onChange={e => setStatus(o.id, e.target.value)}>
             {orderStatuses.map(s => <option key={s} value={s}>{orderStatusLabel[s]}</option>)}
           </select>
           {o.status !== 'cancelled' && (o.payment_status === 'paid'
-            ? <button className="text" disabled={busy} onClick={() => update(o.id, {payment_status: 'unpaid'}, '/payment')}>Mark unpaid</button>
+            ? <button className="text" disabled={busy} onClick={() => update(o.id, {payment_status: 'unpaid'}, '/payment', `Order #${o.id} marked unpaid.`)}>Mark unpaid</button>
             : <button className="secondary" disabled={busy} onClick={() => markPaid(o)}>Mark paid</button>)}
           {o.status !== 'cancelled' && o.payment_status !== 'paid' && charging !== o.id && <button className="text" onClick={() => setCharging(o.id)}>Card reader</button>}
         </div>}

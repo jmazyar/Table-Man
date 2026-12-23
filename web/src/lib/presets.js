@@ -33,3 +33,18 @@ export const guestLayouts = [
   {id: 'minimal', name: 'Minimal', description: 'Plain text, thin lines and space. Coffee bars, ramen, modern kitchens.'},
 ];
 
+/** A few colour style and layout pairs that suit most places, shown before the full choice. They
+ * are far apart on purpose, so the four already cover a fresh, a classic, a photo-led and a bold
+ * look. Their descriptions must not repeat the full lists' words: the UI test finds those by text. */
+export const recommendedDesigns = [
+  {id: 'fresh', name: 'Fresh and simple', description: 'Green, dish cards in two columns', hero_style: 'garden', guest_layout: 'classic'},
+  {id: 'printed', name: 'Printed menu', description: 'Warm brown, serif type, dotted lines', hero_style: 'bistro', guest_layout: 'menu'},
+  {id: 'photos', name: 'Photos first', description: 'Sunny, with a grid of dish photos', hero_style: 'peach', guest_layout: 'gallery'},
+  {id: 'bold', name: 'Bold and dark', description: 'Dark grey, big capitals, price tags', hero_style: 'charcoal', guest_layout: 'bold'},
+];
+
+/** Whether a choice is one of the recommended designs. With the restaurant's own colour only the
+ * layout counts, since the colour then replaces the style's. */
+export const isRecommended = (style, layout, ownColor) =>
+  recommendedDesigns.some(design => design.guest_layout === layout && (ownColor || design.hero_style === style));
+

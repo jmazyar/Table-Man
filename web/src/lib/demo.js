@@ -106,6 +106,7 @@ function seed() {
       delivery_enabled: true, google_review_url: null, country_code: 'DE', accept_cash: true, accept_card: true,
       hero_color: '#355e43', hero_message: 'Make yourself at home. Good food is just a few taps away.', hero_style: 'garden',
       timezone: localZone(), duration: 90, capacity: null, auto_confirm: false, ordering_enabled: true, reservations_enabled: true,
+      shop_kind: 'restaurant',
     },
     hours, menu, orders, reservations,
     tables: {2: 'occupied', 3: 'occupied', 5: 'occupied', 7: 'cleaning'},
@@ -255,6 +256,12 @@ function placeOrder(body, source) {
   // Staff typing in a delivery app's order: paid in the app (orders.rs).
   const app = trimmed(body.app), appOrder = trimmed(body.app_order);
   if (app && (source !== 'staff' || !/^[a-z0-9_]{1,30}$/.test(app) || table !== null || body.payment_method)) throw invalid();
+  // An order sent again after a lost answer carries the same code: the first one is returned, not
+  // a second order (orders.rs).
+  const requestId = trimmed(body.request_id);
+  if (requestId && !/^[A-Za-z0-9-]{1,64}$/.test(requestId)) throw invalid();
+  const placed = requestId && db.orders.find(o => o.request_id === requestId);
+  if (placed) return {id: placed.id, status: placed.status, token: placed.public_token, total: placed.total, currency: placed.currency, repeated: true};
   const twice = app && appOrder && db.orders.find(o => o.external_service === app && o.external_id === appOrder);
   if (twice) throw new Fail(409, `This app order is already in TableMan as order #${twice.id}.`);
   const payment = trimmed(body.payment_method);
@@ -274,7 +281,7 @@ function placeOrder(body, source) {
     status: 'new', fulfillment, payment_method: app ? 'delivery_app' : payment, payment_status: app ? 'paid' : 'unpaid', paid_at: app ? now : null,
     external_service: app, external_id: app ? appOrder : null,
     delivery_name: delivery ? name : null, delivery_phone: delivery ? phone : null, delivery_address: delivery ? address : null,
-    note: trimmed(body.note), source, created_at: now, updated_at: now, public_token: token(),
+    note: trimmed(body.note), source, created_at: now, updated_at: now, public_token: token(), request_id: requestId,
   };
   db.orders.push(order);
   return {id: order.id, status: order.status, token: order.public_token};
@@ -599,7 +606,7 @@ const routes = [
   ['POST', /^\/password\/reset$/, notInDemo],
   ['PUT', /^\/password$/, notInDemo],
 
-  ['GET', /^\/me$/, () => ({...profile(), id: 1, slug: r().slug, role: 'owner', user_name: r().name, user_email: r().email, email: r().email, addons: addonsOn()})],
+  ['GET', /^\/me$/, () => ({...profile(), id: 1, slug: r().slug, role: 'owner', user_name: r().name, user_email: r().email, email: r().email, addons: addonsOn(), shop_kind: r().shop_kind || null})],
   ['GET', /^\/addons$/, () => addonsView()],
   ['PUT', /^\/addons\/([a-z]+)$/, (m, body) => {
     const addon = ADDONS.find(([id]) => id === m[1]);
@@ -628,6 +635,10 @@ const routes = [
       r().tax_rate = rate;
     }
     if (body.tax_label !== undefined) r().tax_label = trimmed(body.tax_label);
+    if (body.shop_kind !== undefined) {
+      if (body.shop_kind && !['cafe', 'restaurant', 'takeaway', 'bar'].includes(body.shop_kind)) throw bad('Choose what kind of place it is.');
+      r().shop_kind = body.shop_kind || null;
+    }
     return OK;
   }],
   ['DELETE', /^\/me$/, () => { throw bad('The demo restaurant cannot be deleted. Use "Reset demo" at the top to start over.'); }],

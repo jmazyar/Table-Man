@@ -5,6 +5,7 @@ import {useAction, useResource} from '../lib/hooks';
 import BookingCalendar from './BookingCalendar';
 import EmailSettings from './EmailSettings';
 import ReservationSettings from './ReservationSettings';
+import {ShopKind} from './QuickStart';
 
 export default function Settings({me, reload}) {
   return <section>
@@ -39,6 +40,8 @@ function RestaurantSettings({me, reload}) {
     <h3>Restaurant</h3>
     <label>Restaurant name<input name="name" defaultValue={me.name} required maxLength="120"/></label>
     <label>Number of tables<input name="tables_count" type="number" min="1" max="500" defaultValue={me.tables_count} required/></label>
+    <ShopKind value={me.shop_kind || ''}/>
+    <small>The start page puts the screens you use most first. Add-ons stay as you set them.</small>
     <label>Country<select name="country_code" defaultValue={me.country_code || ''} key={countries.data ? 'loaded' : 'loading'}>
       <option value="">Choose your country</option>
       {(countries.data || []).map(c => <option key={c.code} value={c.code}>{c.name}</option>)}

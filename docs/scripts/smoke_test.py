@@ -90,6 +90,14 @@ def main():
     slug = me["slug"]
     call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "currency": "EUR", "delivery_enabled": True,
                         "accept_cash": True, "accept_card": True, "country_code": "DE"}, token=token)
+    # The kind of place: unknown until chosen, one of a fixed list, kept when left out
+    check(call("GET", "/me", token=token)["shop_kind"] is None, "a new restaurant has no kind yet")
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "shop_kind": "takeaway"}, token=token)
+    check(call("GET", "/me", token=token)["shop_kind"] == "takeaway", "the kind of place is saved")
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "shop_kind": "spaceship"}, token=token, expect=400)
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4, "shop_kind": "restaurant"}, token=token)
+    call("PUT", "/me", {"name": "Smoke Test Bistro", "tables_count": 4}, token=token)
+    check(call("GET", "/me", token=token)["shop_kind"] == "restaurant", "leaving the kind out keeps it")
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "coastal"}, token=token)
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "guest_layout": "magazine"}, token=token, expect=400)
     call("PUT", "/design", {"hero_color": "#246076", "hero_message": "Welcome!", "hero_style": "night", "guest_layout": "gallery"}, token=token)
@@ -180,7 +188,12 @@ def main():
     again = call("POST", f"/public/{slug}/requests", {"table_number": 2, "request_type": "bill"})
     check(first["id"] == again["id"], "duplicate request reuses the open one")
     call("POST", f"/public/{slug}/requests", {"table_number": 2, "request_type": "dance"}, expect=400)
-    staff_order = call("POST", "/orders", {"table_number": 2, "items": [soup], "note": "Extra bread"}, token=token)
+    # A tablet that lost the answer sends the order again with the same code: one order, not two.
+    request_id = f"smoke-{uuid.uuid4()}"
+    staff_order = call("POST", "/orders", {"table_number": 2, "items": [soup], "note": "Extra bread", "request_id": request_id}, token=token)
+    repeat = call("POST", "/orders", {"table_number": 2, "items": [soup], "note": "Extra bread", "request_id": request_id}, token=token)
+    check(repeat["id"] == staff_order["id"] and repeat.get("repeated") is True and not staff_order.get("repeated"), "order sent twice with one code")
+    call("POST", "/orders", {"table_number": 2, "items": [soup], "request_id": "bad id!"}, token=token, expect=400)
     table2 = call("GET", "/tables", token=token)[1]
     check(table2["active_orders"] == 2 and table2["open_requests"] == 1 and table2["unpaid_total"] == 3500 + 550, "table summary")
     bill = call("GET", "/tables/2/bill", token=token)

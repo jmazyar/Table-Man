@@ -1,0 +1,26 @@
+/* The start page's "Today" (dashboard/Dashboard.jsx, Today): a short list of what is waiting,
+   above the screen tiles, and the kind-of-place choice in the quick start and Settings. */
+.today { margin-bottom: 22px; padding: 20px 24px; }
+.today-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.today h2 { margin: 0 0 8px; }
+.today h3 { margin: 14px 0 6px; font-size: 1rem; color: var(--muted); }
+.today-connection { font-size: .9rem; color: var(--accent); }
+.today-connection::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: currentColor; }
+.today-connection.offline { color: var(--danger); font-weight: 700; }
+.today-calm { margin: 4px 0 0; color: var(--muted); }
+.today-list { list-style: none; margin: 0; padding: 0; }
+.today-list li + li { border-top: 1px solid var(--line); }
+.today-list a { display: block; padding: 10px 2px; min-height: 44px; text-decoration: none; font-size: 1.05rem; }
+.today-list a:hover { color: var(--accent); }
+.today-list strong { display: inline-block; min-width: 1.6em; color: var(--accent); }
+
+/* What kind of place: large choices, one per line on a phone. */
+.shop-kinds { border: 0; margin: 4px 0 8px; padding: 0; }
+.shop-kinds legend { margin-bottom: 8px; padding: 0; font-weight: 700; }
+.shop-kind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.shop-kinds label.shop-kind { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; min-height: 64px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; font-weight: 400; }
+.shop-kinds label.shop-kind:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.shop-kind input[type=radio] { width: 18px; min-height: 18px; margin: 3px 0 0; flex: none; }
+.shop-kind span { display: flex; flex-direction: column; gap: 2px; }
+.shop-kind small { color: var(--muted); }

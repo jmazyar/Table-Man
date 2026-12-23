@@ -6,6 +6,7 @@ import {base, isLocalAddress, money, setShareOrigin, shareBase} from '../lib/for
 import {usePolling, useResource} from '../lib/hooks';
 import {printReceipt, ReceiptView} from '../guest/Receipt';
 import {useStaffBrand} from '../lib/brand';
+import ConnectionBar from '../components/ConnectionBar';
 
 const READER = 'tableman_reader';
 /** Back to the start after this long without a touch, unless a payment is running. */
@@ -251,6 +252,7 @@ export default function CheckoutScreen() {
     <a className="button-link" href={`${base}?owner=1`}>Back to the dashboard</a>
   </div></div>;
   return <div className="checkout-screen">
+    <ConnectionBar/>
     <div className="checkout-bar">
       <strong className="checkout-title">{me.data?.logo_url && <img className="brand-logo small" src={me.data.logo_url} alt={me.data.name}/>}Pay here</strong>
       <div>

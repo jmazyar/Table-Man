@@ -1,0 +1,26 @@
+/* The brand kit (dashboard/GuestDesign.jsx): recommended designs first, the full lists folded
+   away under More designs, and a preview with the restaurant's own dishes. Also the cost tags of
+   the add-on and payment pages, which tell owners what is free before they set anything up. */
+
+.design-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.design-pick { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 8px; text-align: left; color: #26382e; background: #fff; border: 2px solid #dbe4db; border-radius: 14px; }
+.design-pick:hover, .design-pick.selected { border-color: #315f42; }
+.design-pick:focus-visible { outline: 3px solid #bd8040; outline-offset: 2px; }
+.design-pick > small { color: #5a6d60; }
+
+.more-designs { margin-top: 24px; padding-top: 4px; border-top: 1px solid var(--line); }
+/* A large target, since the full lists hide behind it. */
+.more-designs > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: 1.05rem; }
+.more-designs > .design-presets:first-of-type { margin-top: 10px; }
+.more-designs + label { margin-top: 20px; }
+
+.preview-category h3 { margin: 12px 0 6px; font-size: 1rem; }
+.preview-frame .category-chips { margin-bottom: 4px; }
+.preview-dish-photo { width: 52px; height: 52px; flex: none; border-radius: 8px; object-fit: cover; }
+.preview-note { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+
+/* What an add-on or payment service costs, next to its name. */
+.addon-text .cost-tag, .cost-tag { align-self: flex-start; display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: .78rem; font-weight: 700; line-height: 1.6; color: #2f5a3c; background: #e4f0e2; }
+.addon-text .cost-tag.paid, .cost-tag.paid { color: #6b4614; background: #fbeed3; }
+.free-note { padding: 12px 16px; border: 1px solid #b9d3b8; border-radius: 10px; background: #eef6ec; color: #24452f; font-size: .92rem; }
+.cost-line { color: var(--muted); font-size: .9rem; }

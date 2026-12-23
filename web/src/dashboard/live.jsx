@@ -26,7 +26,9 @@ export function LiveProvider({children}) {
       seen.current = ids;
       setState({orders, requests, attention, error: '', loaded: true});
     } catch (e) {
-      setState(previous => ({...previous, error: e.message}));
+      // When TableMan cannot be reached, the connection bar says so: the screens keep the last
+      // orders and requests instead of an error, and an earlier error is cleared.
+      setState(previous => ({...previous, error: e.offline ? '' : e.message}));
     }
   }
   usePolling(reload, 10000);

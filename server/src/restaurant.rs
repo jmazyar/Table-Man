@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub const PROFILE_COLUMNS: &str = "id,email,name,slug,tables_count,currency,delivery_enabled,google_review_url,country_code,\
-    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout,tax_added,brand_color,brand_mode,logo_hash";
+    accept_cash,accept_card,hero_color,hero_message,hero_style,timezone,hero_image_hash,reservation_duration_minutes,ordering_enabled,reservations_enabled,address,phone,cuisine,google_verification,waitlist_enabled,menu_languages,tax_rate,tax_label,tips_enabled,guest_layout,tax_added,brand_color,brand_mode,logo_hash,shop_kind";
 
 const STYLES: [&str; 20] = [
     "garden", "terracotta", "midnight", "bistro", "citrus", "berry", "coastal", "olive", "saffron", "plum", "slate", "rose", "mint", "sky", "peach", "lavender",
@@ -35,6 +35,9 @@ const STYLES: [&str; 20] = [
 const MODES: [&str; 3] = ["light", "dark", "auto"];
 /// Guest page layouts, each with any colour style: cards, a printed menu card, a photo grid, bold street food and minimal.
 const LAYOUTS: [&str; 5] = ["classic", "menu", "gallery", "bold", "minimal"];
+/// What kind of place the restaurant is: a café ordering at the counter, a restaurant with tables,
+/// takeaway and delivery, or a bar. The dashboard suggests add-ons and orders its start page by it.
+const SHOP_KINDS: [&str; 4] = ["cafe", "restaurant", "takeaway", "bar"];
 
 /// Restaurant details shared by the dashboard and the guest page. The title photo URL carries a
 /// hash, so it changes when the photo changes.
@@ -85,6 +88,8 @@ async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
     // The person who set TableMan up: they set its email account and backup folder.
     object.insert("installation_owner".into(), json!(crate::install::is_installer(&mut c, user).await?));
     object.insert("addons".into(), json!(crate::addons::enabled(&mut c, user.restaurant_id).await?));
+    // Only for the dashboard: guests have no use for it. Empty for restaurants set up before it was asked.
+    object.insert("shop_kind".into(), json!(row.text_opt("shop_kind")?));
     match user.staff_id {
         Some(staff_id) => {
             let staff = sqlx::query("SELECT name,email FROM staff WHERE id=$1").bind(staff_id).fetch_optional(&mut *c).await?.ok_or_else(|| not_found("Not found"))?;
@@ -134,6 +139,8 @@ struct Settings {
     phone: Option<String>,
     cuisine: Option<String>,
     google_verification: Option<String>,
+    /// One of SHOP_KINDS, or empty for not said. Left out: unchanged.
+    shop_kind: Option<String>,
 }
 
 /// The code of Google Search Console's HTML tag. The whole tag may be pasted; its content is kept.
@@ -169,6 +176,9 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
         return Err(bad("Enter a tax rate from 0 to 50 %."));
     }
     let verification = verification_code(&s.google_verification)?;
+    if s.shop_kind.as_deref().is_some_and(|kind| !kind.is_empty() && !SHOP_KINDS.contains(&kind)) {
+        return Err(bad("Choose what kind of place it is."));
+    }
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
     if let Some(code) = s.country_code.as_deref() {
@@ -244,6 +254,9 @@ async fn save_settings(State(st): State<St>, user: AuthUser, Body(s): Body<Setti
     }
     if let Some(code) = verification {
         sql.push(", google_verification=").arg(code);
+    }
+    if let Some(kind) = s.shop_kind.as_deref() {
+        sql.push(", shop_kind=").arg((!kind.is_empty()).then(|| kind.to_string()));
     }
     sql.push(" WHERE id=").arg(owner);
     sql.query().execute(&mut *tx).await?;

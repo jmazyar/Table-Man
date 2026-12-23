@@ -2,8 +2,12 @@ import React, {useState} from 'react';
 import {api, send} from '../lib/api';
 import {minutesAgo, time} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
+import {useConnection} from '../lib/connection';
 
 const doneLabel = {seated: 'Seated', left: 'Left'};
+/** How each change is confirmed, naming the party. */
+const changed = {called: (name, table) => `${name} told their table is ready${table ? ` (table ${table})` : ''}.`,
+  seated: (name, table) => `${name} marked seated${table ? ` at table ${table}` : ''}.`, left: name => `${name} taken off the waitlist.`};
 
 /**
  * Walk-in guests waiting for a table, in the order they came. "Table ready" tells the guest on
@@ -14,11 +18,15 @@ export default function WaitlistBoard({restaurant}) {
   const [adding, setAdding] = useState(false);
   const [tables, setTables] = useState({});
   const {busy, message, run} = useAction();
-  const set = (entry, status) => run(async () => {
+  const {online} = useConnection();
+  const set = (entry, status) => {
     const table = tables[entry.id] ? Number(tables[entry.id]) : null;
-    await api(`/waitlist/${entry.id}`, send('PUT', {status, table_number: table}));
-    await list.reload();
-  });
+    return run(async () => {
+      try { await api(`/waitlist/${entry.id}`, send('PUT', {status, table_number: table})); }
+      catch (e) { throw Error(`Nothing changed for ${entry.guest_name}. ${e.message}`); }
+      await list.reload();
+    }, changed[status](entry.guest_name, table || entry.table_number));
+  };
 
   function add(event) {
     event.preventDefault();
@@ -27,7 +35,7 @@ export default function WaitlistBoard({restaurant}) {
     run(async () => {
       await api('/waitlist', send('POST', {...values, party_size: Number(values.party_size)}));
       form.reset(); setAdding(false); await list.reload();
-    }, 'Added to the waitlist.');
+    }, `${values.guest_name} added to the waitlist.`);
   }
 
   const active = list.data?.active || [];
@@ -41,7 +49,7 @@ export default function WaitlistBoard({restaurant}) {
         <p>{summary} Guests join with the waitlist QR code at the door (<a href="#tables">Links &amp; QR</a>) and see their place in line on their phone.</p></div>
       <button className="secondary" onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'Add a party'}</button>
     </div>
-    {(message || list.error) && <p role="alert">{message || list.error}</p>}
+    {(message || (online && list.error)) && <p role="alert">{message || list.error}</p>}
     {adding && <form className="card booking-form" onSubmit={add}>
       <h3>Add a party</h3>
       <div className="form-row">

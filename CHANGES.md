@@ -12,6 +12,29 @@ version once it is published.
   Paid, at the bottom of the screen.
 - **A hint on Orders and Bookings** says that they can be dragged.
 
+### During service
+
+- **Connection bar.** When a tablet cannot reach TableMan, a bar at the top
+  says so and when the screen was last updated, with a button to try again.
+- **Orders are never lost or doubled.** An order being typed stays on the
+  tablet until it is sent; sending it again after a lost connection does not
+  make a second order. Every change on the service screens is now confirmed.
+
+### Setting up
+
+- **Today on the start page.** New orders, orders ready to serve, tables
+  waiting for something or with an open bill, and the next bookings, each one
+  tap from its screen, with whether this device reaches TableMan.
+- **What kind of place.** The quick start and Settings ask whether you are a
+  café, a restaurant, a takeaway or a bar, switch on what it usually needs,
+  and put the screens you use most first.
+
+- **Simpler brand kit.** Four recommended designs come first, and the full
+  list of colours and page looks is under More designs. The preview now
+  shows your own dishes, photo, address and phone number.
+- **Clear costs.** The add-ons and payments pages say what is free and what
+  an outside provider charges for, before you set anything up.
+
 ## v0.0.2
 
 ### Bookings

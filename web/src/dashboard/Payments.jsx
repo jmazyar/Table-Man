@@ -3,6 +3,7 @@ import {providerNames} from '../lib/format';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {useAction, useResource} from '../lib/hooks';
+import '../styles/design.css';
 
 const link = (href, text) => <a href={href} target="_blank" rel="noreferrer">{text}</a>;
 
@@ -46,7 +47,7 @@ export default function Payments() {
     <p>Connect your own payment account. The money goes straight to it; TableMan never sees card details.
       Guests pay online with one account at a time{online ? <>: now <strong>{providerNames[online.provider]}</strong></> : ''}. The checkout screen (More → Checkout screen) uses all of them.</p>
     <p className="qr-notice">
-      <strong>What it costs.</strong> TableMan takes nothing, but each provider charges a fee on every payment, usually a percentage plus a fixed amount, and some have monthly plans. Card readers are bought or rented from the provider and need Wi-Fi or mobile data. Check the provider's current prices before you connect it. Cash and the bank transfer codes under More → Checkout screen need no provider.
+      <strong>What it costs.</strong> TableMan takes nothing, but each provider charges a fee on every payment, usually a percentage plus a fixed amount, and some have monthly plans. Card readers are bought or rented from the provider and need Wi-Fi or mobile data. Check the provider's current prices before you connect it. Cash and the bank transfer codes under More → Checkout screen need no provider, so there is no provider fee; your bank's usual charges may apply.
     </p>
     {error && <p role="alert">{error}</p>}
     {!data && !error && <p role="status">Loading…</p>}
@@ -60,6 +61,11 @@ export default function Payments() {
     {sumup && <SumUp account={sumup} setData={setData} reloadReaders={readers.reload}/>}
     {withReaders.length > 0 && <Readers readers={readers} connected={withReaders}/>}
   </section>;
+}
+
+/** What a provider costs, in one line before its setup, so nobody connects one by surprise. */
+function Cost({children}) {
+  return <p className="cost-line"><span className="cost-tag paid">Provider fees</span> {children}</p>;
 }
 
 function Disconnect({provider, name, setData, reloadReaders, action}) {
@@ -90,6 +96,7 @@ function Stripe({account, setData, reloadReaders}) {
   return <div className="card settings">
     <h3>Stripe</h3>
     <p>Online payment when guests order: card, Apple Pay, Google Pay, and local methods such as WeChat Pay, Alipay, iDEAL, Bancontact, BLIK or Klarna. Also Stripe's card readers (Stripe Reader S700, BBPOS WisePOS E) at the table.</p>
+    <Cost>Stripe takes a fee on each payment. Card readers are optional and bought from Stripe.</Cost>
     {account.connected ? <>
       <Connected account={account}/>
       <OnlineSwitch account={account} setData={setData} action={action}/>
@@ -138,6 +145,7 @@ function Mollie({account, setData}) {
   return <div className="card settings">
     <h3>Mollie</h3>
     <p>Online payment, popular in Europe: cards, Apple Pay, iDEAL, Bancontact, TWINT, Klarna, EPS, PayPal and more, as turned on in your Mollie dashboard.</p>
+    <Cost>Mollie takes a fee on each payment, different for each payment method.</Cost>
     {account.connected ? <>
       <Connected account={account}/>
       <OnlineSwitch account={account} setData={setData} action={action}/>
@@ -170,6 +178,7 @@ function PayPal({account, setData}) {
   return <div className="card settings">
     <h3>PayPal</h3>
     <p>Online payment with a PayPal account, or a card on PayPal's page, in most countries.</p>
+    <Cost>PayPal takes a fee on each payment.</Cost>
     {account.connected ? <>
       <Connected account={account}> · app {account.merchant_code}</Connected>
       <OnlineSwitch account={account} setData={setData} action={action}/>
@@ -205,6 +214,7 @@ function Regional({account, setData}) {
   return <div className="card settings">
     <h3>{name}</h3>
     <p>{about}</p>
+    <Cost>{name} takes a fee on each payment.</Cost>
     {account.connected ? <>
       <Connected account={account}>{account.merchant_code ? ` · key ID ${account.merchant_code}` : ''}</Connected>
       <OnlineSwitch account={account} setData={setData} action={action}/>
@@ -235,6 +245,7 @@ function SumUp({account, setData, reloadReaders}) {
   return <div className="card settings">
     <h3>SumUp</h3>
     <p>SumUp Solo card readers at the table. Staff charge the bill from TableMan; the guest pays on the reader.</p>
+    <Cost>Needs a SumUp card reader, bought from SumUp. SumUp takes a fee on each card payment.</Cost>
     {account.connected ? <>
       <p><strong>Connected</strong> · merchant {account.merchant_code} · key {account.key_hint}</p>
       <p role="status">{action.message}</p>

@@ -46,6 +46,7 @@ const RESTAURANT: &[(&str, T)] = &[
     ("waitlist_enabled", Int), ("menu_languages", OptText), ("bank_details", OptText), ("tax_rate", Int), ("tax_label", OptText),
     ("tips_enabled", Int), ("kitchen_printer", OptText), ("calendar_token", OptText), ("guest_layout", Text), ("tax_added", Int),
     ("brand_color", OptText), ("brand_mode", OptText), ("logo", Blob), ("logo_type", OptText), ("logo_hash", OptText),
+    ("shop_kind", OptText),
 ];
 
 /// The restaurant's own tables, in the order they are restored. Row ids are not kept, except the

@@ -1,6 +1,8 @@
 import React, {useEffect, useState} from 'react';
 import {api} from '../lib/api';
-import {base, isLocalAddress, setShareOrigin} from '../lib/format';
+import {base, isLocalAddress, money, requestLabel, setShareOrigin, time} from '../lib/format';
+import {useConnection} from '../lib/connection';
+import {useResource} from '../lib/hooks';
 import {alertsEnabled, setAlertsEnabled} from '../lib/alerts';
 import {LiveProvider, useLive} from './live';
 import Floor from './Floor';
@@ -28,6 +30,8 @@ import Addons from './Addons';
 import {SCREENS, deviceScreen, setDeviceScreen} from '../lib/screen';
 import {staffVars, useStaffBrand} from '../lib/brand';
 import {setPrintBrand} from '../components/QRCard';
+import ConnectionBar from '../components/ConnectionBar';
+import '../styles/home.css';
 
 const rank = {owner: 0, manager: 1, staff: 2};
 /** The screens used during service: always one tap away. [id, label, minimum role] */
@@ -136,6 +140,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
 
   const current = SCREENS.find(([id]) => id === active);
   return <>
+    <ConnectionBar/>
     <div className="top dashboard-top">
       <div>
         <h1 className="dashboard-name">{me.logo_url && <img className="brand-logo small" src={me.logo_url} alt=""/>}{me.name}
@@ -160,17 +165,85 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   </>;
 }
 
-/** The start: what is this person doing now? One large tile per screen, with what waits there,
- * and the choice to keep this device on one screen. */
+/** Tiles that come first or last on the start page for each kind of place (Settings): a café and a
+ * takeaway shop work from their orders, and a takeaway shop has no use for a table plan up front.
+ * Other kinds, and restaurants that have not said, keep the usual order. */
+const TILE_ORDER = {
+  cafe: {first: ['orders'], last: []},
+  takeaway: {first: ['orders', 'kitchen'], last: ['floor']},
+};
+
+function orderScreens(screens, kind) {
+  const order = TILE_ORDER[kind];
+  if (!order) return screens;
+  const place = id => order.first.includes(id) ? order.first.indexOf(id) - 100 : order.last.includes(id) ? 100 : 0;
+  // Sorting keeps the usual order among tiles with the same place.
+  return [...screens].sort((a, b) => place(a[0]) - place(b[0]));
+}
+
+/** At most this many tables are listed; the rest are counted, so the start page stays short. */
+const TABLE_LINES = 6;
+
+/** What needs doing now, so staff need not open every screen to find out: new and ready orders,
+ * tables waiting for something, today's next bookings, and whether this device reaches TableMan.
+ * Orders and requests come from what the dashboard polls anyway (live.jsx); open bills and
+ * bookings are fetched here. Each line leads to the screen where it is dealt with. */
+function Today({me}) {
+  const live = useLive();
+  const {online} = useConnection();
+  const tables = useResource('/tables', {poll: 20000});
+  const bookings = useResource('/reservations?scope=upcoming', {poll: 20000, enabled: Boolean(me.reservations_enabled)});
+  const fresh = live.orders.filter(o => o.status === 'new').length;
+  const ready = live.orders.filter(o => o.status === 'ready').length;
+  // One line per table with everything it waits for: guests' requests, then an open bill.
+  const waiting = new Map();
+  const add = (number, what) => {
+    const list = waiting.get(number) || [];
+    if (!list.includes(what)) waiting.set(number, [...list, what]);
+  };
+  live.requests.filter(r => r.table_number != null).forEach(r => add(r.table_number, (requestLabel[r.request_type] || 'Request').toLowerCase()));
+  (tables.data || []).filter(t => t.unpaid_total > 0).forEach(t => add(t.table_number, `open bill ${money(t.unpaid_total, me.currency)}`));
+  const attention = [...waiting].sort(([a], [b]) => a - b);
+  // Today's bookings still to come; one that started a little while ago may still be on its way.
+  const today = new Date().toDateString();
+  const since = Date.now() - 30 * 60000;
+  const next = me.reservations_enabled ? (bookings.data || []).filter(b => ['pending', 'confirmed'].includes(b.status)
+    && new Date(b.starts_at).toDateString() === today && Date.parse(b.starts_at) >= since).slice(0, 4) : [];
+  const calm = !fresh && !ready && !attention.length;
+  return <section className="card today" aria-labelledby="today-title">
+    <div className="today-head">
+      <h2 id="today-title">Today</h2>
+      <span className={`today-connection${online ? '' : ' offline'}`}>{online ? 'Connected to TableMan' : 'Cannot reach TableMan'}</span>
+    </div>
+    {!live.loaded ? <p className="today-calm">{online && !live.error ? 'Looking at what is waiting…' : 'Waiting for TableMan to answer…'}</p>
+      : calm ? <p className="today-calm">Nothing waiting right now.</p>
+      : <ul className="today-list">
+        {fresh > 0 && <li><a href="#kitchen"><strong>{fresh}</strong> new {fresh === 1 ? 'order' : 'orders'} waiting</a></li>}
+        {ready > 0 && <li><a href="#orders"><strong>{ready}</strong> {ready === 1 ? 'order' : 'orders'} {me.shop_kind === 'takeaway' ? 'ready to hand over' : 'ready to serve'}</a></li>}
+        {attention.slice(0, TABLE_LINES).map(([number, what]) => <li key={number}><a href="#floor">Table {number} · {what.join(' · ')}</a></li>)}
+        {attention.length > TABLE_LINES && <li><a href="#floor">{attention.length - TABLE_LINES} more {attention.length - TABLE_LINES === 1 ? 'table' : 'tables'}</a></li>}
+      </ul>}
+    {next.length > 0 && <>
+      <h3>Next bookings today</h3>
+      <ul className="today-list">
+        {next.map(b => <li key={b.id}><a href="#reservations">{time(b.starts_at)} · {b.guest_name} · {b.party_size} {b.party_size === 1 ? 'guest' : 'guests'}{b.status === 'pending' ? ' · to confirm' : ''}</a></li>)}
+      </ul>
+    </>}
+  </section>;
+}
+
+/** The start: what is waiting today, then what is this person doing now? One large tile per
+ * screen, with what waits there, and the choice to keep this device on one screen. */
 function Home({me, screens, badges, kept, keep}) {
   const [keeping, setKeeping] = useState(Boolean(kept));
   const href = id => id === 'kitchen-display' ? `${base}?kitchen=1` : id === 'checkout-screen' ? `${base}?checkout=1` : `#${id}`;
   const label = SCREENS.find(([id]) => id === kept)?.[1];
   return <section className="home">
     {can(me, 'manager') && <SetupChecklist me={me} compact/>}
+    <Today me={me}/>
     <h2>What are you working on?</h2>
     <div className="screen-grid">
-      {screens.map(([id, name, hint]) => <a key={id} className="screen-tile" href={href(id)} onClick={() => { if (keeping) keep(id); }}>
+      {orderScreens(screens, me.shop_kind).map(([id, name, hint]) => <a key={id} className="screen-tile" href={href(id)} onClick={() => { if (keeping) keep(id); }}>
         <strong>{name}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}</strong>
         <span>{hint}</span>
       </a>)}

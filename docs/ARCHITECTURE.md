@@ -96,7 +96,7 @@ Unit tests sit next to the code they test (`cargo test`). The API checks in `doc
 | Folder | Contents |
 | --- | --- |
 | `App.jsx`, `main.jsx` | Entry point and routing between the landing page, sign-in, password reset, dashboard, kitchen screen and guest page. |
-| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), drag and drop for fingers and mice (`drag.jsx`), guest page presets and dashboard sound alerts. |
+| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), drag and drop for fingers and mice (`drag.jsx`), whether this device reaches TableMan and order request codes (`connection.js`, shown by `components/ConnectionBar.jsx`), guest page presets and dashboard sound alerts. |
 | `style.css` | All styles, in sections: tokens and base elements, layout, landing and sign-in, dashboard, guest page, guest themes and layouts, responsive rules. |
 | `fonts/` | DM Sans and Instrument Serif (WOFF2, Latin and Latin Extended), built into the program so pages need no internet and load nothing from other sites. Their SIL Open Font License is in `web/public/fonts` and served with the app. |
 | `components/` | Header, table QR card with printing, and the camera QR scanner. |
