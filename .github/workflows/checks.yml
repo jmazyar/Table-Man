@@ -106,9 +106,21 @@ jobs:
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
-          npm run lint
-          VITE_DEMO=1 npx vite build --base /demo/ --outDir ../.cache/demo --emptyOutDir
-          npm run build
+          mkdir -p ../.cache
+          # Lint and build errors also go on the run's page, each with its file and line.
+          if ! npx eslint src -f json -o ../.cache/eslint.json; then
+            python3 - <<'PY'
+          import json, os
+          for f in json.load(open('../.cache/eslint.json')):
+              for m in f['messages']:
+                  path = os.path.relpath(f['filePath'], os.path.dirname(os.getcwd()))
+                  print(f"::error file={path},line={m.get('line', 1)},title=Web app lint::{m['message']} ({m.get('ruleId')})")
+          PY
+            exit 1
+          fi
+          built() { "$@" 2>&1 | tee ../.cache/vite.log || { echo "::error title=Web app build::$(tail -n 30 ../.cache/vite.log | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; return 1; }; }
+          VITE_DEMO=1 built npx vite build --base /demo/ --outDir ../.cache/demo --emptyOutDir
+          built npm run build
 
       - uses: Swatinem/rust-cache@v2
         with:
