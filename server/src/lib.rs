@@ -23,6 +23,8 @@ mod menu;
 mod orders;
 #[cfg(feature = "desktop")]
 mod panel;
+#[cfg(feature = "desktop")]
+mod remote;
 mod payments;
 mod public;
 mod reports;
@@ -120,6 +122,17 @@ pub fn main() {
             match panel::choose_data_folder(&blocked) {
                 Some(folder) => config::choose_data_dir(folder),
                 None => std::process::exit(1),
+            }
+        }
+        // A new computer can use the TableMan already running on another one, such as the till
+        // using the one in the office, instead of starting a restaurant of its own.
+        if let Some(dir) = config::Config::data_dir_hint() {
+            if let remote::Start::Use(server) = remote::startup(&dir) {
+                if let Err(error) = remote::run(server, dir) {
+                    tracing::error!("The TableMan window could not open: {error}");
+                    std::process::exit(1);
+                }
+                std::process::exit(0);
             }
         }
         // The server runs in the background; the control panel shows its progress.

@@ -45,12 +45,13 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | File | Responsibility |
 | --- | --- |
 | `main.rs` | Startup, shared state, routing, middleware and the log (console and `tableman.log` in the data folder). With the control panel, the server runs on a background thread. |
-| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups, going online and starting with the computer. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build leaves the feature out. |
+| `panel.rs` | The control panel window (FLTK through the `fltk` crate, `desktop` feature; FLTK is built from source and linked into the program): status, address and QR code, connected devices, data folder, backups, going online, starting with the computer and the Screens menu. Closing it stops TableMan. `WINDOW=off` runs without it. The Linux server-only build leaves the feature out. |
 | `../assets/` | The app icon as PNG and ICO (made by `docs/scripts/make_icons.py` from the web app's `icon.svg`): window and tray icon, the Windows program icon (`build.rs`) and the Mac app icon (built by the release workflow). |
 | `autobackup.rs` | Daily SQLite copies (`VACUUM INTO`) in the data folder's `backups` folder, the last 14 kept, and "Back up now". Each copy also goes to the backup folder chosen in `install.rs`, if any, where the last 14 are kept too. |
 | `install.rs` | Settings of the installation rather than of one restaurant, in `settings.json` in the data folder (readable only by the user running TableMan): the email account TableMan sends from, with a test email, and the folder that receives copies of the daily backups, such as a cloud drive folder. Only the owner of the first restaurant changes them. |
 | `config.rs` | Environment settings, data folder, the stored secret and the computer's network address. |
-| `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number. |
+| `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number, and finds other TableMans on the network (`find`). |
+| `remote.rs` | A computer using another computer's TableMan (`desktop` feature): at the first start, with no data yet, it looks on the network and asks; its small window opens the other computer's screens in the browser and follows it to a new address. The choice and the screen opened at start are in `this-computer.txt` in the data folder. Also fills the panel's Screens menu. |
 | `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |
 | `schema.sql` | The database schema, written once for both SQLite and PostgreSQL. |
 | `migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |

@@ -72,6 +72,17 @@ The TableMan window shows that TableMan is running, the address and QR code for 
 
 Click **Open dashboard** to run your restaurant. The dashboard opens in your browser, on this computer or any other device.
 
+**Screens** next to it opens any screen straight away in the browser: Serving, Kitchen, Orders, Bookings, the Waitlist, the Kitchen display or the Checkout screen. **Screens → Turn screens on or off** leads to the add-ons in the dashboard, where you choose which ones your restaurant uses, and **Screens → Open when TableMan starts** picks one to open by itself every time, such as Serving on the computer at the bar.
+
+### More than one computer
+
+Run TableMan on one computer only: it holds the restaurant. Other computers, such as the till where guests pay or a screen in the kitchen, use that one. Download the same program on them and start it. When it finds TableMan running on the network, it asks:
+
+- **Use** it: this computer keeps no restaurant of its own. Its TableMan window shows the screens of the other computer, each opening in the browser here: for example **Serving** to take payments at the till, or the **Checkout screen** for guests to pay by themselves. **Open when TableMan starts** picks the screen to open every morning; tick **Start TableMan when this computer starts** too, and the till is ready when it is switched on. If the other computer gets a new address from the router, TableMan finds it again by itself; **Find again** looks for it at once.
+- **Run a separate one here**: a new, empty restaurant on this computer, for example for a second restaurant.
+
+The question comes only the first time, and only when nothing is in the data folder yet. A computer that runs TableMan can change later under **Screens → Use another TableMan on the network**, and one that uses another with **Run TableMan here instead**; the choice is kept in `this-computer.txt` in the data folder. Both computers must be on the same network, and the computer that holds the restaurant must be on while the other one is used.
+
 ## 3. Create your restaurant
 
 Click **Open dashboard** in the TableMan window, or go to **[http://localhost:8080](http://localhost:8080)** in a browser on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
@@ -126,9 +137,9 @@ If the program is in a place it cannot write to, such as Program Files, TableMan
 
 The folder also holds `secret.key`, which keeps everyone signed in. Treat backups as private. A Stripe key for online payments is stored in the database, so copies of the data folder include it, but backup files from **More → Backup** do not.
 
-## Update to a new version
+## Update TableMan
 
-**Check for updates** at the bottom of the TableMan window tells you whether a newer version is out; when one is, the button changes to **Get** and the version, and opens its page with the downloads and what changed. TableMan never updates itself.
+There is only one download, always the newest TableMan; each one has a build number, shown when you check for updates. **Check for updates** at the bottom of the TableMan window tells you whether a newer one is out; when one is, the button changes to **Get the new one** and opens the download page, which also lists what changed. TableMan never updates itself.
 
 1. Save a backup (**More → Backup**), or copy the data folder.
 2. Stop TableMan.

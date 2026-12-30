@@ -11,7 +11,7 @@ tasks.register('appIcon', Copy) {
 }
 tasks.named('preBuild') { dependsOn 'appIcon' }
 
-// Version from the release (such as v2.1.3), else 2.0.0 for checks.
+// The build number of the release (1.0.<run number>, newer builds install over older), else 2.0.0 for checks.
 def appVersion = (System.getenv('VERSION') ?: 'v2.0.0').replaceFirst('^v', '')
 def parts = appVersion.tokenize('.').collect { it as int }
 

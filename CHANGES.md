@@ -1,10 +1,22 @@
 # What's new
 
-Written by hand for each release. The release page shows the section of its
-version, or **Unreleased** for the next release; rename that section to the
-version once it is published.
+Written by hand, newest first. There is one download, always the latest; its
+page shows the top section here. Add a new section at the top for the next
+things that change, headed with a date or a few words.
 
-## Unreleased
+## Since the first release
+
+- **More than one computer.** A new computer that finds TableMan already
+  running on the network asks whether to use it: the till where guests pay,
+  for example, then opens the other computer's screens (Serving, Checkout
+  screen…) with no restaurant of its own, and finds it again when its address
+  changes.
+- **Screens in the TableMan window.** Opens any screen at once, leads to
+  turning screens on or off, and opens a chosen screen at every start.
+- **One download.** There is a single, always newest download; **Check for
+  updates** compares build numbers.
+
+## 30 December 2026
 
 The first release.
 

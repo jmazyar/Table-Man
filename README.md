@@ -2,7 +2,7 @@
 
 TableMan is a restaurant operations app. Owners set up their restaurant, menu and tables, and give their team their own sign-ins. Guests scan a table QR code or open the restaurant link to order, call staff to their table, follow their order and book a table.
 
-[![Latest release](https://img.shields.io/github/v/release/jmazyar/Table-Man?label=latest%20release&logo=github&sort=semver)](https://github.com/jmazyar/Table-Man/releases/latest)
+[![Latest release](https://img.shields.io/github/release-date/jmazyar/Table-Man?label=latest%20release&logo=github)](https://github.com/jmazyar/Table-Man/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/jmazyar/Table-Man/total?logo=github)](https://github.com/jmazyar/Table-Man/releases)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Built with FLTK](https://img.shields.io/badge/built%20with-FLTK-2379F4)](https://www.fltk.org)
@@ -23,7 +23,7 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
   </tr>
 </table>
 
-More in [Screenshots](#screenshots) below. What changed in each version: [What's new](CHANGES.md).
+More in [Screenshots](#screenshots) below. What changed lately: [What's new](CHANGES.md).
 
 **For guests**
 - Menu with categories, photos, allergens, search and sold-out dishes.
@@ -42,6 +42,7 @@ More in [Screenshots](#screenshots) below. What changed in each version: [What's
 
 **For the restaurant**
 - Simple screens for each job: everyone picks what they are working on (Serving, Kitchen, Orders, Bookings, Checkout), a tablet can stay on one screen and show only it, everything else waits under More, and a checklist walks a new restaurant to its first service.
+- More than one computer: a second computer, such as the till where guests pay, finds the TableMan already running on the network and opens its screens, one of them by itself at every start, without a restaurant of its own.
 - Add-ons, turned on during setup or later: guest ordering, online booking, delivery, waitlist, checkout and tips, payment services, delivery apps (Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and more through HubRise or Mergeport; iFood), couriers for your own deliveries (DoorDash Drive, Stuart) and booking sites (TheFork, OpenTable, Collins), offered by country. Orders from any other app are typed in with a few taps.
 - Works by touch everywhere: drag kitchen tickets between stages, orders onto a status or Paid, bookings onto a status or a table, and dishes into place on the menu, big buttons on tablets and phones.
 - Tables view with status, waiting table requests, open bills, quick dish search when adding to a bill, and settling the bill by cash, card or other method.

@@ -18,12 +18,13 @@ use fltk::{
     frame::Frame,
     group::Flex,
     image::{PngImage, RgbImage},
+    menu,
     prelude::*,
     window::Window,
 };
 
 use crate::{
-    autobackup,
+    autobackup, remote,
     status::{self, Snapshot},
     tunnel::{self, Phase},
     Ready,
@@ -36,31 +37,33 @@ pub fn wanted() -> bool {
 }
 
 // The web dashboard's colours.
-const PAGE: u32 = 0xf7f8f3;
-const CARD: u32 = 0xffffff;
-const INK: u32 = 0x21352f;
-const MUTED: u32 = 0x586c61;
-const ACCENT: u32 = 0x245b45;
+pub(crate) const PAGE: u32 = 0xf7f8f3;
+pub(crate) const CARD: u32 = 0xffffff;
+pub(crate) const INK: u32 = 0x21352f;
+pub(crate) const MUTED: u32 = 0x586c61;
+pub(crate) const ACCENT: u32 = 0x245b45;
 const ACCENT_DARK: u32 = 0x1b4535;
-const ACCENT_SOFT: u32 = 0xe4eee1;
-const DANGER: u32 = 0xa33c37;
-const DANGER_SOFT: u32 = 0xf8e3e1;
+pub(crate) const ACCENT_SOFT: u32 = 0xe4eee1;
+pub(crate) const DANGER: u32 = 0xa33c37;
+pub(crate) const DANGER_SOFT: u32 = 0xf8e3e1;
 const QR_SIZE: i32 = 170;
 const RUST: u32 = 0xb7410e;
 const FLTK: u32 = 0x2379f4;
 
-/// The version of a published program, such as v1.2.0; none in builds made for testing.
+/// The build number of a published program, such as 1.0.105; none in builds made for testing.
 const VERSION: Option<&str> = option_env!("TABLEMAN_VERSION");
-/// Leads to the newest published version's page, with its downloads and what changed.
+/// The single published release, with its downloads and what changed.
 const RELEASES: &str = "https://github.com/jmazyar/Table-Man/releases/latest";
+/// The build number of the published release, as one line of text.
+const LATEST_BUILD: &str = "https://github.com/jmazyar/Table-Man/releases/latest/download/version.txt";
 
 /// The app icon (drawn by docs/scripts/make_icons.py from the web app's icon).
-const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+pub(crate) const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 /// With a system tray (Windows, macOS) the panel hides there; elsewhere it minimises.
 const HAS_TRAY: bool = cfg!(any(windows, target_os = "macos"));
 
-fn hex(value: u32) -> Color {
+pub(crate) fn hex(value: u32) -> Color {
     Color::from_hex(value)
 }
 
@@ -69,7 +72,7 @@ fn plain(text: &str) -> String {
     text.replace('@', "@@").replace('&', "&&")
 }
 
-fn text(label: &str, size: i32, color: u32, bold: bool) -> Frame {
+pub(crate) fn text(label: &str, size: i32, color: u32, bold: bool) -> Frame {
     let mut frame = Frame::default().with_label(&plain(label));
     frame.set_label_size(size);
     frame.set_label_color(hex(color));
@@ -78,12 +81,12 @@ fn text(label: &str, size: i32, color: u32, bold: bool) -> Frame {
     frame
 }
 
-fn set_text(frame: &mut Frame, label: &str) {
+pub(crate) fn set_text(frame: &mut Frame, label: &str) {
     frame.set_label(&plain(label));
     frame.redraw();
 }
 
-fn card() -> Flex {
+pub(crate) fn card() -> Flex {
     let mut card = Flex::default().column();
     card.set_frame(FrameType::RFlatBox);
     card.set_color(hex(CARD));
@@ -92,7 +95,7 @@ fn card() -> Flex {
     card
 }
 
-fn action(label: &str, primary: bool) -> button::Button {
+pub(crate) fn action(label: &str, primary: bool) -> button::Button {
     let mut b = button::Button::default().with_label(label);
     b.set_frame(FrameType::RFlatBox);
     b.set_down_frame(FrameType::RFlatBox);
@@ -121,8 +124,8 @@ fn badge(label: &str, color: u32, site: &'static str) -> button::Button {
     b
 }
 
-/// The version on TableMan's release page, such as v1.2.0. Run on its own thread: it waits for
-/// the internet.
+/// The build number of the published release, such as 1.0.105. Run on its own thread: it waits
+/// for the internet.
 fn latest_version() -> Result<String, String> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     runtime.block_on(async {
@@ -131,36 +134,59 @@ fn latest_version() -> Result<String, String> {
             .timeout(Duration::from_secs(20))
             .build()
             .map_err(|e| e.to_string())?;
-        // The page of the latest release redirects to the page named after its version.
-        let response = client.head(RELEASES).send().await.map_err(|e| e.without_url().to_string())?;
-        let path = response.url().path().to_string();
-        path.rsplit_once("/tag/").map(|(_, tag)| tag.to_string()).filter(|tag| version_number(tag).is_some()).ok_or_else(|| "no published version found".to_string())
+        let response = client.get(LATEST_BUILD).send().await.map_err(|e| e.without_url().to_string())?;
+        let text = if response.status().is_success() { response.text().await.map_err(|e| e.without_url().to_string())? } else { String::new() };
+        let build = text.trim().to_string();
+        version_number(&build).map(|_| build).ok_or_else(|| "no published TableMan found".to_string())
     })
 }
 
-/// v1.2.3 as (1, 2, 3), to compare versions.
+/// 1.0.105 (or v1.0.105) as (1, 0, 105), to compare builds.
 fn version_number(version: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = version.strip_prefix('v')?.split('.').map(|part| part.parse::<u64>().ok());
+    let version = version.strip_prefix('v').unwrap_or(version);
+    let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
     let number = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(number)
 }
 
-/// What to tell after a check, and the version to offer when there is a newer one.
+/// The build number people see: 105 for 1.0.105.
+fn build_name(version: &str) -> String {
+    format!("build {}", version.rsplit('.').next().unwrap_or(version))
+}
+
+/// What to tell after a check, and the build to offer when there is a newer one.
 fn update_text(current: Option<&str>, latest: Result<String, String>) -> (String, Option<String>) {
     match (latest, current.filter(|v| !v.is_empty())) {
         (Err(error), _) => (format!("Could not check for updates ({error}). Is this computer online?"), None),
-        (Ok(latest), Some(current)) if version_number(&latest) <= version_number(current) => (format!("You have the latest version, {current}."), None),
-        (Ok(latest), Some(current)) => (format!("TableMan {latest} is out (you have {current}). The install guide shows how to update."), Some(latest)),
-        (Ok(latest), None) => (format!("This copy is a test build. The latest published version is {latest}."), Some(latest)),
+        (Ok(latest), Some(current)) if version_number(&latest) <= version_number(current) => (format!("You have the latest TableMan ({}).", build_name(current)), None),
+        (Ok(latest), Some(current)) => (format!("A newer TableMan is out ({}; you have {}). The install guide shows how to update.", build_name(&latest), build_name(current)), Some(latest)),
+        (Ok(latest), None) => (format!("This copy is a test build. The published TableMan is {}.", build_name(&latest)), Some(latest)),
+    }
+}
+
+/// By default FLTK reads and may create preference files in the user's and system's settings
+/// folders (fltk.org in AppData on Windows). TableMan keeps nothing outside its data folder, so
+/// all preference file access is turned off before anything else uses FLTK.
+pub(crate) fn no_preference_files() {
+    // SAFETY: sets one static flag in FLTK; called on the main thread before FLTK starts.
+    unsafe { fltk_sys::prefs::Fl_Preferences_set_file_access(0) };
+}
+
+/// Starts TableMan again, as a new program, so it can start the other way (see remote.rs). The
+/// caller then closes this one.
+pub(crate) fn relaunch() {
+    let started = std::env::current_exe().and_then(|program| Command::new(program).args(std::env::args().skip(1)).spawn());
+    if let Err(error) = started {
+        tracing::warn!("Could not start TableMan again: {error}");
+        dialog::alert_default("TableMan could not start again by itself. Start it again from its icon.");
     }
 }
 
 /// When TableMan cannot write next to the program, says so and lets the person choose a folder for
 /// the data. None: they chose to quit.
 pub fn choose_data_folder(blocked: &std::path::Path) -> Option<std::path::PathBuf> {
-    // SAFETY: as in `run`: one static flag, set on the main thread before FLTK starts. FLTK's own
-    // folder chooser then keeps no favourites or history anywhere.
-    unsafe { fltk_sys::prefs::Fl_Preferences_set_file_access(0) };
+    // FLTK's own folder chooser then keeps no favourites or history anywhere.
+    no_preference_files();
     let _app = app::App::default().with_scheme(app::Scheme::Gtk);
     let mut message = crate::config::blocked_message(blocked);
     loop {
@@ -178,11 +204,7 @@ pub fn choose_data_folder(blocked: &std::path::Path) -> Option<std::path::PathBu
 
 /// Shows the panel until it is closed. `started` receives the running server, or why it failed.
 pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkError> {
-    // By default FLTK reads and may create preference files in the user's and system's settings
-    // folders (fltk.org in AppData on Windows). TableMan keeps nothing outside its data folder,
-    // so all preference file access is turned off before anything else uses FLTK.
-    // SAFETY: sets one static flag in FLTK; called on the main thread before FLTK starts.
-    unsafe { fltk_sys::prefs::Fl_Preferences_set_file_access(0) };
+    no_preference_files();
     let app = app::App::default().with_scheme(app::Scheme::Gtk);
     app::background(0xf7, 0xf8, 0xf3);
     app::set_visible_focus(false);
@@ -328,6 +350,18 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
 
     let mut footer = Flex::default().row();
     let mut dashboard = action("Open dashboard", true);
+    // Every screen (Serving, Kitchen, Checkout screen…), which opens at start, and using the
+    // TableMan of another computer; filled once TableMan is running.
+    let mut screens = menu::MenuButton::default().with_label("Screens");
+    screens.set_frame(FrameType::RFlatBox);
+    screens.set_down_frame(FrameType::RFlatBox);
+    screens.set_color(hex(ACCENT_SOFT));
+    screens.set_selection_color(hex(0xd3e2cf));
+    screens.set_label_color(hex(INK));
+    screens.set_label_font(Font::HelveticaBold);
+    screens.set_label_size(15);
+    screens.set_text_size(15);
+    screens.clear_visible_focus();
     let mut updates = action("Check for updates", false);
     footer.set_pad(14);
     let mut footer_note = text("Keep this window open during service.", 13, MUTED, false);
@@ -345,7 +379,8 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     made_with.end();
     credit.fixed(&by, 20);
     credit.end();
-    footer.fixed(&dashboard, 180);
+    footer.fixed(&dashboard, 170);
+    footer.fixed(&screens, 120);
     footer.fixed(&updates, 170);
     footer.fixed(&credit, 190);
     footer.end();
@@ -355,6 +390,7 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     window.show();
     backup.deactivate();
     dashboard.deactivate();
+    screens.deactivate();
     online_switch.deactivate();
     copy_link.deactivate();
     own_domain.deactivate();
@@ -438,8 +474,8 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                 let latest = result.unwrap_or_else(|_| Err("stopped".into()));
                 let (message, offer) = update_text(VERSION, latest);
                 set_text(&mut note, &message);
-                if let Some(version) = &offer {
-                    b.set_label(&format!("Get {version}"));
+                if offer.is_some() {
+                    b.set_label("Get the new one");
                 }
                 *newer.borrow_mut() = offer;
                 b.activate();
@@ -469,6 +505,10 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
         }
     });
     let ready_for_tray = ready.clone();
+    let quit = {
+        let q = quitting.clone();
+        move || q.set(true)
+    };
 
     // Picks up the server once it is listening, then copies the latest snapshot into the window.
     app::add_timeout3(0.3, move |handle| {
@@ -482,6 +522,14 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                     status.redraw();
                     backup.activate();
                     dashboard.activate();
+                    // The screens, and the one chosen to open when TableMan starts.
+                    let base = format!("http://localhost:{}", st.cfg.port);
+                    let own = remote::Own { network_url: st.cfg.network_url(), name: st.cfg.local_name.clone(), port: st.cfg.port };
+                    remote::screens_menu(&mut screens, &base, &st.cfg.data_dir, own, quit.clone());
+                    screens.activate();
+                    if let Some(path) = remote::screen_path(&remote::Choice::load(&st.cfg.data_dir).open) {
+                        open(&format!("{base}{path}"));
+                    }
                     online_switch.activate();
                     own_domain.activate();
                     set_text(&mut folder, &format!("Data folder: {}", st.cfg.data_dir.display()));
@@ -729,7 +777,7 @@ mod tray {
 }
 
 /// Opens a web address, folder or file with the computer's own program for it.
-pub fn open(target: &str) {
+pub(crate) fn open(target: &str) {
     let result = if cfg!(windows) {
         hidden(Command::new("cmd").args(["/C", "start", "", target])).spawn()
     } else if cfg!(target_os = "macos") {
@@ -753,7 +801,7 @@ fn hidden(command: &mut Command) -> &mut Command {
 }
 
 /// Starting TableMan when the user signs in to the computer.
-mod autostart {
+pub(crate) mod autostart {
     use super::*;
 
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
