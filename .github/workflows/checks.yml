@@ -1,13 +1,9 @@
 # Checks and publishes TableMan on GitHub, never on your own computer.
 #
-# Check: push a commit whose message ends with "[check]", such as "New control panel [check]".
-# That runs the tests on Linux only (server, SQLite, PostgreSQL, the browser test): the quick
-# check for everyday changes.
-#
-# Full check, by hand: Actions tab -> "Check and publish" -> "Run workflow". It also runs the
-# Windows tests and builds every program (Windows, macOS, Linux) and the Android app exactly as a
-# release (the Mac program with its Apple silicon and Intel parts). Use it for changes to the
-# window, the Android app, the workflow or anything for one system only:
+# Runs only by hand, never on a push: Actions tab -> "Check and publish" -> "Run workflow". It
+# runs the tests on Linux (server, SQLite, PostgreSQL, the browser test) and Windows, and builds
+# every program (Windows, macOS, Linux) and the Android app exactly as a release (the Mac program
+# with its Apple silicon and Intel parts):
 #  - Publish when every check passes: ticked, the programs replace the single "latest" release
 #    and the website (docs/) and the online demo go live. Unticked, it only checks (programs
 #    kept 7 days). There are no version numbers or version tags: each build is numbered by its
@@ -20,10 +16,9 @@
 # What's new: the top section of CHANGES.md goes on the release page.
 # One-time setup: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
 name: Check and publish
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.publish && 'Check and publish' || 'Check only', inputs.update_screenshots && ' and update screenshots' || '') || github.event.head_commit.message }}
+run-name: ${{ format('{0}{1}', inputs.publish && 'Check and publish' || 'Check only', inputs.update_screenshots && ' and update screenshots' || '') }}
 
 on:
-  push:
   workflow_dispatch:
     inputs:
       publish:
@@ -40,17 +35,16 @@ permissions:
   # A failed check stops the rest of the run ("Stop the run" below).
   actions: write
 
-# A newer check of the same branch replaces one still running. A publish is never cancelled by a
-# later push, and a push that asks for nothing (no "[check]") cancels nothing.
+# A newer check of the same branch replaces one still running. A publish is never cancelled.
 concurrency:
-  group: ${{ inputs.publish && format('publish-{0}', github.run_id) || (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, '[check]')) && format('checks-{0}', github.ref) || format('idle-{0}', github.run_id) }}
+  group: ${{ inputs.publish && format('publish-{0}', github.run_id) || format('checks-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
   checks:
     # After the build number of a release (skipped otherwise).
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && (github.event_name == 'workflow_dispatch' || endsWith(github.event.head_commit.message, '[check]')) }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # The commit to publish: the new screenshot commit, if there is one.
@@ -263,7 +257,7 @@ jobs:
   windows:
     # After the build number of a release (skipped otherwise).
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -400,7 +394,7 @@ jobs:
   programs:
     name: Build ${{ matrix.name }}
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -567,7 +561,7 @@ jobs:
   android:
     name: Build tableman-android
     needs: version
-    if: ${{ !cancelled() && needs.version.result != 'failure' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ !cancelled() && needs.version.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
