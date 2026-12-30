@@ -191,9 +191,10 @@ pub fn pick(found: Vec<Found>, widget: &impl WidgetExt) -> Option<Found> {
     if found.len() < 2 {
         return found.into_iter().next();
     }
-    let labels: Vec<String> = found.iter().map(|f| format!("{}  ({})", f.name, f.url)).collect();
-    let items: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let chosen = menu::MenuItem::new(&items).popup(widget.x(), widget.y() + widget.h())?.label()?;
+    // FLTK keeps a menu's labels for good, so they are made to last: a few short lines, and only
+    // when someone chooses between several TableMans.
+    let labels: Vec<&'static str> = found.iter().map(|f| &*Box::leak(format!("{}  ({})", f.name, f.url).into_boxed_str())).collect();
+    let chosen = menu::MenuItem::new(&labels).popup(widget.x(), widget.y() + widget.h())?.label()?;
     let index = labels.iter().position(|label| *label == chosen)?;
     found.into_iter().nth(index)
 }
