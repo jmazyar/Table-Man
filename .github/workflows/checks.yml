@@ -6,8 +6,8 @@
 # with its Apple silicon and Intel parts):
 #  - Publish when every check passes: ticked, the programs replace the single "latest" release
 #    and the website (docs/) and the online demo go live. Unticked, it only checks (programs
-#    kept 7 days). There are no version numbers or version tags: each build is numbered by its
-#    run (1.0.<run number>), only so phones and "Check for updates" know which one is newer.
+#    kept 7 days). There are no versions: one release, always the newest. (GitHub needs a tag
+#    for a release; it is called "latest" and moves with it.)
 #  - Update README screenshots: also commits fresh screenshots in your name, before publishing,
 #    so the release and the website show them. Afterwards run "git pull --rebase" locally.
 # A program GitHub could not build (no free Mac) does not hold the release back: "Re-run failed
@@ -263,8 +263,8 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
       RATE_LIMIT_PER_MINUTE: "500"
-      # The version a published program shows and compares in "Check for updates"; empty otherwise.
-      TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
+      # The commit a published program was built from, compared by "Check for updates"; empty otherwise.
+      TABLEMAN_BUILD: ${{ needs.version.result == 'success' && github.sha || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -376,8 +376,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
-  # Publishing: the number of this build, 1.0.<run number>. Not a version to choose: it only
-  # lets phones install it over the last one and "Check for updates" tell which is newer.
+  # Publishing. The Android app and the Mac program carry an internal number, 1.0.<run number>,
+  # that no one sees: Android installs an app only over an older number.
   version:
     if: inputs.publish
     runs-on: ubuntu-latest
@@ -387,7 +387,7 @@ jobs:
       - id: version
         run: |
           echo "version=1.0.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Publishing build $GITHUB_RUN_NUMBER::Replaces the latest release once every check has passed."
+          echo "::notice title=Publishing::Replaces the latest release once every check has passed."
 
   # The programs for macOS and Linux (Windows: the windows job), built with every check and
   # released only when every check has passed.
@@ -436,8 +436,8 @@ jobs:
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 90 || 40 }}
     env:
       CARGO_TERM_COLOR: never
-      # The version a published program shows and compares in "Check for updates"; empty otherwise.
-      TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
+      # The commit a published program was built from, compared by "Check for updates"; empty otherwise.
+      TABLEMAN_BUILD: ${{ needs.version.result == 'success' && github.sha || '' }}
       # The Mac programs run on macOS 11 and newer (LSMinimumSystemVersion below), also their C
       # and C++ parts (FLTK, SQLite), which otherwise target the build machine's own macOS.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -566,8 +566,8 @@ jobs:
     timeout-minutes: 50
     env:
       CARGO_TERM_COLOR: never
-      # The version a published program shows and compares in "Check for updates"; empty otherwise.
-      TABLEMAN_VERSION: ${{ needs.version.outputs.version }}
+      # The commit a published program was built from, compared by "Check for updates"; empty otherwise.
+      TABLEMAN_BUILD: ${{ needs.version.result == 'success' && github.sha || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -625,8 +625,10 @@ jobs:
             printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
           elif [ -n "$VERSION" ]; then
-            echo "::warning title=Android app::Signed with a throwaway key: the next version will not install over this one. Add the ANDROID_KEYSTORE secrets to sign it with your own key."
+            echo "::warning title=Android app::Signed with a throwaway key: the next release will not install over this one. Add the ANDROID_KEYSTORE secrets to sign it with your own key."
           fi
+          # What Android shows as the app's version: the day it was published.
+          export VERSION_NAME="$(date -u +%Y-%m-%d)"
           gradle -p android assembleRelease --no-daemon
           mkdir dist
           cp android/app/build/outputs/apk/release/app-release.apk dist/tableman-android.apk
@@ -683,9 +685,9 @@ jobs:
               print("\n## What's new\n\n" + body)
           PY
           echo "" >> notes.md
-          echo "Build $GITHUB_RUN_NUMBER, $(date -u '+%-d %B %Y')." >> notes.md
-          # "Check for updates" in the program reads this file to see whether a newer build is out.
-          printf '%s\n' "$VERSION" > files/version.txt
+          echo "Published $(date -u '+%-d %B %Y')." >> notes.md
+          # "Check for updates" in the program compares the commit it was built from with this one.
+          printf '%s\n' "$GITHUB_SHA" > files/latest.txt
           # A program that failed to build stops the release; one GitHub never started (no free
           # machine) does not, and is named in the notes and on the run's page.
           failed=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("Build ")) | select(.conclusion == "failure") | .name] | join(", ")')
@@ -701,7 +703,7 @@ jobs:
           fi
           # "Re-run failed jobs" for programs that were missing: the release this run made is
           # still the latest, so they are added to it.
-          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ] && [ "$(gh release view latest --json name --jq .name 2>/dev/null)" = "TableMan build $GITHUB_RUN_NUMBER" ]; then
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ] && [ "$(gh release download latest -p latest.txt -O - 2>/dev/null)" = "$GITHUB_SHA" ]; then
             gh release upload latest files/* --clobber
             if [ -z "$missing" ]; then gh release edit latest --notes-file notes.md; fi
             exit 0
@@ -709,7 +711,7 @@ jobs:
           # The single release: the files go to a draft first; once they are all uploaded, the
           # previous release and its tag are deleted and the draft is published as "latest".
           gh release delete latest-draft --yes 2>/dev/null || true
-          gh release create latest-draft files/* --draft --target "$SHA" --title "TableMan build $GITHUB_RUN_NUMBER" --notes-file notes.md
+          gh release create latest-draft files/* --draft --target "$SHA" --title "TableMan" --notes-file notes.md
           id="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[] | select(.draft and .tag_name == "latest-draft")][0].id')"
           # Every earlier release goes, including the old numbered ones (v0.0.1 and so on).
           gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | while read -r tag; do
@@ -718,7 +720,7 @@ jobs:
           # A tag left without its release would hold the new release on the old commit.
           gh api -X DELETE "repos/$GH_REPO/git/refs/tags/latest" >/dev/null 2>&1 || true
           gh api -X PATCH "repos/$GH_REPO/releases/$id" -f tag_name=latest -f target_commitish="$SHA" -F draft=false -f make_latest=true >/dev/null
-          echo "::notice title=Published build $GITHUB_RUN_NUMBER::The latest release now holds this run's programs."
+          echo "::notice title=Published::The latest release now holds this run's programs."
 
   # The website, published with each release: built after the checks, from the commit with any
   # new screenshots.
@@ -775,9 +777,22 @@ jobs:
     permissions:
       pages: write
       id-token: write
+      deployments: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+      # Only the website just deployed is kept in the repository's list of deployments: the
+      # earlier ones are marked inactive (GitHub deletes only inactive ones) and deleted.
+      - name: Remove earlier deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/deployments?environment=github-pages&per_page=100" --jq '.[].id' | tail -n +2 | while read -r id; do
+            gh api -X POST "repos/$GH_REPO/deployments/$id/statuses" -f state=inactive >/dev/null || true
+            gh api -X DELETE "repos/$GH_REPO/deployments/$id" >/dev/null && echo "Removed deployment $id" || echo "::warning title=Deployment $id::Could not be removed."
+          done

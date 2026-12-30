@@ -11,7 +11,8 @@ tasks.register('appIcon', Copy) {
 }
 tasks.named('preBuild') { dependsOn 'appIcon' }
 
-// The build number of the release (1.0.<run number>, newer builds install over older), else 2.0.0 for checks.
+// An internal number from the release (1.0.<run number>: Android installs only over an older one),
+// else 2.0.0 for checks. People see VERSION_NAME, the day it was published.
 def appVersion = (System.getenv('VERSION') ?: 'v2.0.0').replaceFirst('^v', '')
 def parts = appVersion.tokenize('.').collect { it as int }
 
@@ -24,7 +25,7 @@ android {
         minSdk 26
         targetSdk 35
         versionCode parts[0] * 1000000 + parts[1] * 1000 + parts[2]
-        versionName appVersion
+        versionName System.getenv('VERSION_NAME') ?: appVersion
         // 64-bit ARM, and 32-bit ARM for older, low-cost tablets.
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }

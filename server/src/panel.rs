@@ -50,12 +50,12 @@ const QR_SIZE: i32 = 170;
 const RUST: u32 = 0xb7410e;
 const FLTK: u32 = 0x2379f4;
 
-/// The build number of a published program, such as 1.0.105; none in builds made for testing.
-const VERSION: Option<&str> = option_env!("TABLEMAN_VERSION");
+/// The commit a published program was built from; none in builds made for testing.
+const BUILD: Option<&str> = option_env!("TABLEMAN_BUILD");
 /// The single published release, with its downloads and what changed.
 const RELEASES: &str = "https://github.com/jmazyar/Table-Man/releases/latest";
-/// The build number of the published release, as one line of text.
-const LATEST_BUILD: &str = "https://github.com/jmazyar/Table-Man/releases/latest/download/version.txt";
+/// The commit the published release was built from, as one line of text.
+const LATEST_BUILD: &str = "https://github.com/jmazyar/Table-Man/releases/latest/download/latest.txt";
 
 /// The app icon (drawn by docs/scripts/make_icons.py from the web app's icon).
 pub(crate) const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
@@ -124,8 +124,8 @@ fn badge(label: &str, color: u32, site: &'static str) -> button::Button {
     b
 }
 
-/// The build number of the published release, such as 1.0.105. Run on its own thread: it waits
-/// for the internet.
+/// The commit the published release was built from. Run on its own thread: it waits for the
+/// internet.
 fn latest_version() -> Result<String, String> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
     runtime.block_on(async {
@@ -137,30 +137,19 @@ fn latest_version() -> Result<String, String> {
         let response = client.get(LATEST_BUILD).send().await.map_err(|e| e.without_url().to_string())?;
         let text = if response.status().is_success() { response.text().await.map_err(|e| e.without_url().to_string())? } else { String::new() };
         let build = text.trim().to_string();
-        version_number(&build).map(|_| build).ok_or_else(|| "no published TableMan found".to_string())
+        let is_commit = build.len() == 40 && build.bytes().all(|b| b.is_ascii_hexdigit());
+        if is_commit { Ok(build) } else { Err("no published TableMan found".to_string()) }
     })
 }
 
-/// 1.0.105 (or v1.0.105) as (1, 0, 105), to compare builds.
-fn version_number(version: &str) -> Option<(u64, u64, u64)> {
-    let version = version.strip_prefix('v').unwrap_or(version);
-    let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
-    let number = (parts.next()??, parts.next()??, parts.next()??);
-    parts.next().is_none().then_some(number)
-}
-
-/// The build number people see: 105 for 1.0.105.
-fn build_name(version: &str) -> String {
-    format!("build {}", version.rsplit('.').next().unwrap_or(version))
-}
-
-/// What to tell after a check, and the build to offer when there is a newer one.
-fn update_text(current: Option<&str>, latest: Result<String, String>) -> (String, Option<String>) {
+/// What to tell after a check, and whether a newer TableMan is out. There is one release, always
+/// the newest, so any other commit than the published one is older.
+fn update_text(current: Option<&str>, latest: Result<String, String>) -> (String, bool) {
     match (latest, current.filter(|v| !v.is_empty())) {
-        (Err(error), _) => (format!("Could not check for updates ({error}). Is this computer online?"), None),
-        (Ok(latest), Some(current)) if version_number(&latest) <= version_number(current) => (format!("You have the latest TableMan ({}).", build_name(current)), None),
-        (Ok(latest), Some(current)) => (format!("A newer TableMan is out ({}; you have {}). The install guide shows how to update.", build_name(&latest), build_name(current)), Some(latest)),
-        (Ok(latest), None) => (format!("This copy is a test build. The published TableMan is {}.", build_name(&latest)), Some(latest)),
+        (Err(error), _) => (format!("Could not check for updates ({error}). Is this computer online?"), false),
+        (Ok(latest), Some(current)) if latest == current => ("You have the latest TableMan.".to_string(), false),
+        (Ok(_), Some(_)) => ("A newer TableMan is out. The install guide shows how to update.".to_string(), true),
+        (Ok(_), None) => ("This copy is a test build, not the published TableMan.".to_string(), true),
     }
 }
 
@@ -454,10 +443,10 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
         let network = r.borrow().as_ref().and_then(|ready| ready.state.cfg.network_url());
         ask_own_address(network);
     });
-    // Checks for a newer version; once one is found, the button opens its page.
-    let newer: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    // Checks for a newer TableMan; once one is found, the button opens the download page.
+    let newer = Rc::new(Cell::new(false));
     updates.set_callback(move |b| {
-        if newer.borrow().is_some() {
+        if newer.get() {
             open(RELEASES);
             return;
         }
@@ -472,12 +461,12 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
             Err(mpsc::TryRecvError::Empty) => app::repeat_timeout3(0.2, handle),
             result => {
                 let latest = result.unwrap_or_else(|_| Err("stopped".into()));
-                let (message, offer) = update_text(VERSION, latest);
+                let (message, offer) = update_text(BUILD, latest);
                 set_text(&mut note, &message);
-                if offer.is_some() {
+                if offer {
                     b.set_label("Get the new one");
                 }
-                *newer.borrow_mut() = offer;
+                newer.set(offer);
                 b.activate();
                 b.redraw();
             }
@@ -496,12 +485,19 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     // Closing stops TableMan for every device, so it asks first.
     let quitting = Rc::new(Cell::new(false));
     let (r, q) = (ready.clone(), quitting.clone());
-    window.set_callback(move |_| {
+    window.set_callback(move |w| {
         if app::event() != Event::Close {
             return; // Escape and similar keys do not close the panel
         }
-        if r.borrow().is_none() || confirm_close() {
+        if r.borrow().is_none() {
             q.set(true);
+            return;
+        }
+        match confirm_close(true) {
+            Closing::Close => q.set(true),
+            Closing::Hide if HAS_TRAY => w.hide(),
+            Closing::Hide => w.iconize(),
+            Closing::Keep => {}
         }
     });
     let ready_for_tray = ready.clone();
@@ -628,7 +624,7 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                 }
             }
             Some(tray::Action::Quit) => {
-                if confirm_close() {
+                if confirm_close(false) == Closing::Close {
                     quitting.set(true);
                 }
             }
@@ -696,13 +692,29 @@ fn ask_own_domain(current: Option<String>) {
     }
 }
 
-fn confirm_close() -> bool {
-    dialog::choice2_default(
-        "Close TableMan?\n\nWhile TableMan is closed, tablets, phones and guests cannot use it.",
-        "Keep running",
-        "Close TableMan",
-        "",
-    ) == Some(1)
+/// What to do when someone closes the window.
+#[derive(PartialEq)]
+enum Closing {
+    Keep,
+    Hide,
+    Close,
+}
+
+/// Asks before closing: closing stops TableMan for every device. With `offer_hide`, it also offers
+/// to hide the window to the tray (or minimise it), which keeps TableMan running.
+fn confirm_close(offer_hide: bool) -> Closing {
+    let hide = if !offer_hide { "" } else if HAS_TRAY { "Hide to tray" } else { "Minimise" };
+    let text = if offer_hide {
+        "Close TableMan?\n\nWhile TableMan is closed, tablets, phones and guests cannot use it. \
+         To keep it running out of the way, hide the window instead."
+    } else {
+        "Close TableMan?\n\nWhile TableMan is closed, tablets, phones and guests cannot use it."
+    };
+    match dialog::choice2_default(text, "Keep running", "Close TableMan", hide) {
+        Some(1) => Closing::Close,
+        Some(2) => Closing::Hide,
+        _ => Closing::Keep,
+    }
 }
 
 /// The TableMan icon in the Windows notification area or the macOS menu bar.

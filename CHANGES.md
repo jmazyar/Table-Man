@@ -13,8 +13,10 @@ things that change, headed with a date or a few words.
   changes.
 - **Screens in the TableMan window.** Opens any screen at once, leads to
   turning screens on or off, and opens a chosen screen at every start.
-- **One download.** There is a single, always newest download; **Check for
-  updates** compares build numbers.
+- **One download.** There is a single, always newest download, with no
+  version numbers; **Check for updates** says whether yours is the newest.
+- **Hide to tray when closing.** Closing the TableMan window offers to hide it
+  instead, so TableMan keeps running.
 
 ## 30 December 2026
 

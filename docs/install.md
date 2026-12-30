@@ -68,7 +68,7 @@ The app's screen is the same as the TableMan window below, without the tray and 
 
 ### The TableMan window
 
-The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. **Go online** under **Guests outside the restaurant** gives a free public link, so guests can order from anywhere (see [Guests outside the restaurant](online.md)). Keep it open while you use TableMan: closing it stops TableMan for every tablet and phone, so it asks first. **Hide to tray** puts it out of the way as a small TableMan icon in the Windows notification area or the Mac menu bar; click the icon to bring the window back, or right-click it for more. Tick **Start TableMan when this computer starts** to have it ready every morning.
+The TableMan window shows that TableMan is running, the address and QR code for tablets and phones, which devices are connected, and where your data and backups are. **Go online** under **Guests outside the restaurant** gives a free public link, so guests can order from anywhere (see [Guests outside the restaurant](online.md)). Keep it open while you use TableMan: closing it stops TableMan for every tablet and phone, so it asks first, and offers **Hide to tray** (**Minimise** on Linux) instead. **Hide to tray** puts it out of the way as a small TableMan icon in the Windows notification area or the Mac menu bar; click the icon to bring the window back, or right-click it for more. Tick **Start TableMan when this computer starts** to have it ready every morning.
 
 Click **Open dashboard** to run your restaurant. The dashboard opens in your browser, on this computer or any other device.
 
@@ -139,7 +139,7 @@ The folder also holds `secret.key`, which keeps everyone signed in. Treat backup
 
 ## Update TableMan
 
-There is only one download, always the newest TableMan; each one has a build number, shown when you check for updates. **Check for updates** at the bottom of the TableMan window tells you whether a newer one is out; when one is, the button changes to **Get the new one** and opens the download page, which also lists what changed. TableMan never updates itself.
+There is only one download, always the newest TableMan, with no version numbers. **Check for updates** at the bottom of the TableMan window tells you whether a newer one is out; when one is, the button changes to **Get the new one** and opens the download page, which also lists what changed. TableMan never updates itself.
 
 1. Save a backup (**More → Backup**), or copy the data folder.
 2. Stop TableMan.
