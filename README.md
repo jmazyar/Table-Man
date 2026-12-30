@@ -16,6 +16,11 @@ TableMan is a restaurant operations app. Owners set up their restaurant, menu an
   <a href="https://jmazyar.github.io/Table-Man/guide.html"><kbd>&nbsp;📖&nbsp;User&nbsp;guide&nbsp;</kbd></a>
 </p>
 
+<p align="center">
+  <a href="https://jmazyar.github.io/Table-Man/demo/"><img alt="Open the demo in your browser" src="https://img.shields.io/badge/Open%20the%20demo%20in%20your%20browser-245B45?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
+  <a href="https://jmazyar.github.io/Table-Man/install.html#download"><img alt="Download TableMan" src="https://img.shields.io/badge/Download%20TableMan-B7410E?style=for-the-badge&logo=github&logoColor=white"></a>
+</p>
+
 <table>
   <tr>
     <td width="64%"><img src="docs/screenshots/tables.png" alt="Tables view with a selected table, its open bill and settle buttons"><br><sub>Tables: status, taking an order and settling the bill</sub></td>
