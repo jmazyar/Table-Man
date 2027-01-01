@@ -801,9 +801,9 @@ def small_business(token, manager_token, menu):
     # A bill paid twice shows on the dashboard until a manager marks it refunded
     check(call("GET", "/payments/attention", token=token) == [], "no payments to refund yet")
     order = call("POST", "/orders", {"items": [soup["id"]], "fulfillment": "takeaway"}, token=manager_token)
-    second = call("POST", "/terminal-payments", {"method": "bank:epc", "order_id": order["id"]}, token=manager_token)
+    second = call("POST", "/terminal-payments", {"method": "cash", "order_id": order["id"]}, token=manager_token)
     call("POST", "/terminal-payments", {"method": "cash", "order_id": order["id"]}, token=manager_token, expect=409)  # one at a time
-    # Meanwhile someone marks the order paid by hand, then the guest's transfer arrives too.
+    # Meanwhile someone marks the order paid by hand, then the open payment is taken too.
     call("PUT", f"/orders/{order['id']}/payment", {"payment_status": "paid", "payment_method": "cash"}, token=manager_token)
     call("POST", f"/terminal-payments/{second['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
     attention = call("GET", "/payments/attention", token=manager_token)
