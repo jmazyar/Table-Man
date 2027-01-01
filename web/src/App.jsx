@@ -70,8 +70,10 @@ export default function App() {
   }
 
   const inManagement = !slug && (mode === 'dashboard' || mode === 'kitchen');
-  if (mode === 'checkout' && !slug) return <main className="checkout-main"><CheckoutScreen/></main>;
-  if (mode === 'kiosk' && !slug) return <main className="checkout-main kiosk-main"><Kiosk scan={params.get('kiosk') === 'scan'}/></main>;
+  // The demo keeps its bar on these screens too, as the way back to the rest of the demo.
+  const demoBar = import.meta.env.VITE_DEMO && <DemoBar/>;
+  if (mode === 'checkout' && !slug) return <>{demoBar}<main className="checkout-main"><CheckoutScreen/></main></>;
+  if (mode === 'kiosk' && !slug) return <>{demoBar}<main className="checkout-main kiosk-main"><Kiosk scan={params.get('kiosk') === 'scan'}/></main></>;
   let page;
   if (slug) page = <GuestPage slug={slug} initialTable={params.has('table') ? Number(params.get('table')) : null} reservationToken={params.get('reservation')}
     waitToken={params.get('wait')}/>;
@@ -83,7 +85,7 @@ export default function App() {
   else page = <Auth mode={mode} setMode={setMode} onLogin={() => { setSignedIn(true); setMode(signedInMode(params)); }}/>;
 
   return <>
-    {import.meta.env.VITE_DEMO && <DemoBar/>}
+    {demoBar}
     <Header signedIn={signedIn} inManagement={inManagement} onLogout={logout}/>
     <main>{page}</main>
   </>;

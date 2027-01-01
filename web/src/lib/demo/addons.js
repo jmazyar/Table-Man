@@ -11,7 +11,7 @@ const ADDONS = [
   ['bookings', 'guests', 'Online bookings', 'Guests book a table on your guest page and get a confirmation. Staff can always enter phone bookings.', 'column:reservations_enabled', '', '#settings'],
   ['delivery', 'guests', 'Your own delivery', 'Guests order for delivery on your guest page, with their address and phone number. Your own staff deliver.', 'column:delivery_enabled', '', null],
   ['waitlist', 'guests', 'Waitlist', 'When every table is taken, guests join the queue from a QR code at the door and see on their phone when their table is ready.', 'column:waitlist_enabled', '', '#waitlist'],
-  ['kiosk', 'guests', 'Self-order kiosk', 'A touch screen in the restaurant where guests order and pay by themselves and get a number, and a self-checkout where they scan the barcodes of products.', 'off', '', '#kiosk'],
+  ['kiosk', 'guests', 'Self-order kiosk', 'A touch screen in the restaurant where guests order and pay by themselves and get a number, and a self-checkout where they scan the barcodes of products.', 'on', '', '#kiosk'],
   ['checkout', 'paying', 'Checkout screen', 'A tablet at the counter or the table: guests see their bill, split it and pay by card, phone or bank code, and get a receipt.', 'on', '', '#checkout'],
   ['tips', 'paying', 'Tips', 'Guests can add 5, 10 or 15 % on the checkout screen.', 'column:tips_enabled', '', null, 'checkout'],
   ['stripe', 'paying', 'Stripe', 'Online payment and card readers: cards, Apple Pay, Google Pay and local methods, with your own Stripe account.', 'service', 'AU AT BE BR BG CA HR CY CZ DK EE FI FR DE GI GR HK HU IE IT JP LV LI LT LU MY MT MX NL NZ NO PL PT RO SG SK SI ES SE CH TH AE GB US', '#payments'],

@@ -261,6 +261,8 @@ A touch screen where guests order and pay by themselves, like the ordering scree
    - **Pay at the counter**: the order goes in unpaid, and staff take the payment at the counter.
 4. The screen shows **Your number is 42** in large type, and prints the number on the receipt printer when one is set up. Orders paid at the kiosk reach the kitchen once paid; orders paid at the counter reach it at once.
 
+![The self-order kiosk](screenshots/kiosk.png)
+
 Each order gets a short number, which starts again at 1 every day. Staff see it on the Orders and Kitchen screens and on kitchen tickets, marked as from the kiosk, so they can call it out when the food is ready.
 
 Under **More → Self-order kiosk** you choose the ways to pay, whether guests can eat in, take away or both, and whether the number is printed. A bank transfer at the kiosk still needs a member of staff to tap **Staff: payment received** once the money arrives, so it suits a kiosk near the counter.
@@ -274,6 +276,10 @@ The same screen for shops and counters where guests take items themselves, like 
 - The guest touches **Touch to start** and scans each item with a barcode scanner (USB or Bluetooth, the kind that types the code), with **Scan with camera** on tablets whose browser can read barcodes, or types the code by hand.
 - An unknown code shows a clear message. Each item can be added again, taken down or removed.
 - They pay as at the kiosk (card, phone or at the counter), and get a receipt: printed on the receipt printer when one is set up, or scanned to their phone.
+
+![The self-checkout](screenshots/self-checkout.png)
+
+In the [online demo](demo/?kiosk=scan), which has no scanner, tap one of the sample products under the barcode field to scan it.
 
 Orders from the self-checkout are takeaway and never go to the kitchen. One paid at the counter waits under **Orders** as Ready and Unpaid, with its number, until you take the payment; then it is done.
 

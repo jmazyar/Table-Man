@@ -64,3 +64,8 @@
   .kiosk-order { grid-template-columns: 1fr; }
   .kiosk-cart { position: static; }
 }
+
+/* The online demo's sample products, for visitors without a barcode scanner. */
+.kiosk-demo-codes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.kiosk-demo-codes p { flex-basis: 100%; margin: 0; color: var(--muted); }
+.kiosk-demo-codes button small { margin-left: 6px; opacity: .7; }

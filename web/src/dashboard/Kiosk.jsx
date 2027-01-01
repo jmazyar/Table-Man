@@ -435,6 +435,11 @@ export default function Kiosk({scan = false}) {
           <button disabled={!typed.trim()}>Add</button>
         </form>
         {cameraReads() && <p><button type="button" className="secondary kiosk-camera-button" onClick={() => setCamera(true)}>Scan with camera</button></p>}
+        {import.meta.env.VITE_DEMO && <div className="kiosk-demo-codes">
+          <p>Demo, no scanner at hand? Tap a sample product to scan its barcode.</p>
+          {items.filter(item => item.barcode).map(item =>
+            <button type="button" className="secondary" key={item.id} onClick={() => scanned.current(item.barcode)}>{t.name(item)} <small>{item.barcode}</small></button>)}
+        </div>}
       </div>
       {summary}
     </section>}

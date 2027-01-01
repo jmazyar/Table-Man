@@ -19,6 +19,8 @@ export default function DemoBar() {
     <span><strong>Online demo.</strong> Sample data, kept only in this browser.</span>
     <a href={`${base}?restaurant=demo-bistro`}>Guest page</a>
     <a href={`${base}?owner=1`}>Dashboard</a>
+    <a href={`${base}?kiosk=1`}>Kiosk</a>
+    <a href={`${base}?kiosk=scan`}>Self-checkout</a>
     {program && <a href={program.href} title={program.file}>Download for {program.short}</a>}
     <a href={`${base}../install.html`}>{program ? 'Other systems' : 'Install TableMan'}</a>
     <button type="button" className="text" onClick={reset}>Reset demo</button>

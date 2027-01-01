@@ -146,6 +146,13 @@ Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Pay
 
 <table>
   <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/kiosk.png" alt="Self-order kiosk: dishes with photos and the order so far"><br><sub>Self-order kiosk: guests order and pay by themselves</sub></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/self-checkout.png" alt="Self-checkout with scanned items and the total"><br><sub>Self-checkout: guests scan their items and pay</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
     <td width="60%" valign="top"><img src="docs/screenshots/quick-start.png" alt="Quick start: a menu typed as text, with a preview of the dishes it adds"><br><sub>Quick start: a new restaurant's details, its whole menu typed or pasted as text, and how guests pay</sub></td>
   </tr>
 </table>
