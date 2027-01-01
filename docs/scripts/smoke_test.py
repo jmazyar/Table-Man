@@ -327,6 +327,7 @@ def main():
     waitlist(token, manager_token, slug)
     split_bill(manager_token, menu)
     small_business(token, manager_token, menu)
+    kiosk(token, manager_token, menu)
 
     # Online payments, against the stand-in Stripe of fake_providers.py (STRIPE_STAND_IN is its address)
     if os.environ.get("STRIPE_STAND_IN"):
@@ -614,6 +615,71 @@ def split_bill(manager_token, menu):
     check(call("GET", "/checkout/bill?table=2", token=manager_token)["lines"] == [], "the shared bill is paid")
     call("POST", "/terminal-payments", {"method": "cash", "table_number": 2, "shares": [{"name": "Steak", "price": steak["price"], "of": 3}], "people": 2},
          token=manager_token, expect=400)
+
+
+def kiosk(token, manager_token, menu):
+    """The self-order kiosk and self-checkout: settings, orders with the day's number, paying at the kiosk or the
+    counter, the number printed, and barcodes."""
+    soup = next(i for i in menu if i["name"] == "Soup")
+    cake = next(i for i in menu if i["name"] == "Cake")
+    order = {"items": [soup["id"], soup["id"]], "fulfillment": "eat_in", "pay": "counter"}
+    call("POST", "/kiosk/orders", order, token=manager_token, expect=403)  # the add-on starts off
+    call("PUT", "/addons/kiosk", {"on": True}, token=token)
+    check(call("GET", "/kiosk", token=manager_token) == {"card": True, "qr": True, "counter": True, "print": True, "eat_in": True, "takeaway": True},
+          "the kiosk offers everything at first")
+    call("PUT", "/kiosk", {"takeaway": False}, token=manager_token)
+    call("PUT", "/kiosk", {"card": False, "qr": False, "counter": False}, token=manager_token, expect=400)
+    call("PUT", "/kiosk", {"eat_in": False}, token=manager_token, expect=400)
+
+    # Paying at the counter: straight to the kitchen, unpaid, with the day's next number
+    first = call("POST", "/kiosk/orders", {**order, "request_id": "kiosk-smoke-1"}, token=manager_token)
+    check(first["status"] == "new" and first["number"] >= 1, "a kiosk order paid at the counter goes to the kitchen")
+    again = call("POST", "/kiosk/orders", {**order, "request_id": "kiosk-smoke-1"}, token=manager_token)
+    check(again["id"] == first["id"] and again["number"] == first["number"] and again["repeated"], "an order sent twice is placed once")
+    call("POST", "/kiosk/orders", {**order, "fulfillment": "takeaway"}, token=manager_token, expect=400)
+    listed = next(o for o in call("GET", "/orders?active=true", token=manager_token) if o["id"] == first["id"])
+    check(listed["source"] == "kiosk" and listed["daily_number"] == first["number"] and listed["payment_status"] == "unpaid", "the kitchen sees the kiosk and the number")
+
+    # Paying at the kiosk: the kitchen sees it once paid (cash confirmed by staff stands in for a card here)
+    now = call("POST", "/kiosk/orders", {"items": [cake["id"]], "fulfillment": "eat_in", "pay": "now"}, token=manager_token)
+    check(now["status"] == "awaiting_payment" and now["number"] == first["number"] + 1, "an order paid at the kiosk waits, with the next number")
+    check(all(o["id"] != now["id"] for o in call("GET", "/orders?active=true", token=manager_token)), "the kitchen does not see it yet")
+    started = call("POST", "/terminal-payments", {"method": "cash", "order_id": now["id"]}, token=manager_token)
+    call("POST", f"/terminal-payments/{started['id']}/cash", {"password": "manager-pass-1"}, token=manager_token)
+    paid = next(o for o in call("GET", "/orders?active=true", token=manager_token) if o["id"] == now["id"])
+    check(paid["status"] == "new" and paid["payment_status"] == "paid", "paid, it goes to the kitchen")
+    # Given up before paying, or paid at the counter after all
+    dropped = call("POST", "/kiosk/orders", {"items": [cake["id"]], "fulfillment": "eat_in", "pay": "now"}, token=manager_token)
+    check(call("POST", f"/kiosk/orders/{dropped['id']}/cancel", token=manager_token)["status"] == "cancelled", "an unpaid kiosk order is dropped")
+    call("POST", f"/kiosk/orders/{dropped['id']}/counter", token=manager_token, expect=400)
+    later = call("POST", "/kiosk/orders", {"items": [cake["id"]], "fulfillment": "eat_in", "pay": "now"}, token=manager_token)
+    check(call("POST", f"/kiosk/orders/{later['id']}/counter", token=manager_token)["status"] == "new", "paying at the counter after all")
+    call("POST", f"/kiosk/orders/{first['id']}/cancel", token=manager_token)
+    check(next(o for o in call("GET", "/orders", token=manager_token) if o["id"] == first["id"])["status"] == "new", "a placed order is not dropped")
+
+    # The number on the receipt printer
+    call("POST", f"/kiosk/orders/{first['id']}/print", token=manager_token, expect=400)  # no printer yet
+    printer, listener, printed = printer_listener()
+    call("PUT", "/checkout", {"receipt_printer": f"127.0.0.1:{printer.getsockname()[1]}"}, token=manager_token)
+    call("POST", f"/kiosk/orders/{first['id']}/print", token=manager_token)
+    listener.join(10)
+    printer.close()
+    check(printed and b"Your number" in printed[0] and str(first["number"]).encode() in printed[0] and b"Please pay at the counter." in printed[0], "the number printed")
+    call("PUT", "/checkout", {"receipt_printer": ""}, token=manager_token)
+
+    # Barcodes for the self-checkout: one dish each, scanned goods are handed over already
+    call("PUT", f"/menu/{soup['id']}", {"name": "Soup", "price": soup["price"], "category": soup["category"], "barcode": "4006381333931"}, token=token)
+    call("PUT", f"/menu/{cake['id']}", {"name": "Cake", "price": cake["price"], "barcode": "4006381333931"}, token=token, expect=400)
+    call("PUT", f"/menu/{cake['id']}", {"name": "Cake", "price": cake["price"], "barcode": "has space"}, token=token, expect=400)
+    check(next(i for i in call("GET", "/menu", token=manager_token) if i["id"] == soup["id"])["barcode"] == "4006381333931", "the barcode is saved")
+    call("PUT", f"/menu/{soup['id']}", {"name": "Soup", "price": soup["price"], "category": soup["category"]}, token=token)
+    check(next(i for i in call("GET", "/menu", token=token) if i["id"] == soup["id"])["barcode"] == "4006381333931", "leaving the barcode out keeps it")
+    scanned = call("POST", "/kiosk/orders", {"items": [soup["id"]], "scan": True, "pay": "counter"}, token=manager_token)
+    check(scanned["status"] == "completed" and scanned["number"] > now["number"], "self-checkout goods are handed over, with a number")
+    call("PUT", f"/menu/{soup['id']}", {"name": "Soup", "price": soup["price"], "category": soup["category"], "barcode": ""}, token=token)
+    check(next(i for i in call("GET", "/menu", token=token) if i["id"] == soup["id"])["barcode"] is None, "the barcode is removed")
+    call("PUT", "/kiosk", {"takeaway": True}, token=manager_token)
+    call("PUT", "/addons/kiosk", {"on": False}, token=token)
 
 
 def included_tax(amount, rate):

@@ -53,7 +53,7 @@ pub struct Addon {
 
 /// The groups of the add-on page, in order: id, title, description.
 pub const GROUPS: &[(&str, &str, &str)] = &[
-    ("guests", "For your guests", "What guests can do from their phone: at the table, at the door and at home."),
+    ("guests", "For your guests", "What guests can do by themselves: from their phone at the table, at the door and at home, or at a kiosk in the restaurant."),
     ("paying", "Taking payment", "Cash and your own card terminal always work. These add a checkout screen and payment services; each service charges its own fees."),
     ("delivery_apps", "Delivery apps", "Orders from delivery apps go straight to the kitchen, marked as paid in the app; accepting, starting, finishing or cancelling one tells the app. The apps and the services between them charge their own fees and connect only after an agreement: each card says whom to ask."),
     ("couriers", "Couriers", "A courier for your own delivery orders, sent with one tap from the order. TableMan shows where the courier is and the service's tracking page; the service charges per delivery."),
@@ -113,6 +113,16 @@ pub const CATALOG: &[Addon] = &[
         kind: Kind::Column("waitlist_enabled"),
         countries: &[],
         setup: Some("#waitlist"),
+        needs: None,
+    },
+    Addon {
+        id: "kiosk",
+        group: "guests",
+        name: "Self-order kiosk",
+        summary: "A touch screen in the restaurant where guests order and pay by themselves and get a number, and a self-checkout where they scan the barcodes of products.",
+        kind: Kind::Switch { default_on: false },
+        countries: &[],
+        setup: Some("#kiosk"),
         needs: None,
     },
     Addon {

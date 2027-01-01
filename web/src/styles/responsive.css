@@ -1,0 +1,81 @@
+/* Small screens, touch, reduced motion and the first print rules. Part of the main styles: main.jsx loads the parts in order, and later rules win. */
+/* ==========================================================================
+   7. Responsive, motion and print
+   ========================================================================== */
+@media (max-width: 900px) {
+  .kitchen-board { grid-template-columns: repeat(4, minmax(240px, 80vw)); scroll-snap-type: x mandatory; }
+  .kitchen-column { scroll-snap-align: start; }
+  .floor-columns, .report-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  header { height: 68px; padding-inline: 20px; }
+  .brand { font-size: 21px; }
+  .header-link { padding: 10px 12px; font-size: .8rem; }
+  main { padding: 0 20px 90px; }
+  .landing { display: flex; flex-direction: column; align-items: stretch; gap: 28px; padding-top: 40px; }
+  .landing-copy { padding: 0; }
+  .landing-copy h1 { font-size: clamp(3.2rem, 12vw, 4.5rem); }
+  .landing-copy .lead { margin: 18px 0 22px; font-size: 1rem; }
+  .landing-actions button { flex: 1; }
+  .steps { gap: 10px; margin-top: 34px; }
+  .steps div { font-size: .85rem; }
+  .steps small { font-size: .75rem; }
+  .landing-art { min-height: 330px; padding: 22px; border-radius: 12px 65px 12px 12px; }
+  .plate { width: 215px; }
+  .plate-inner { font-size: 1.7rem; }
+  .visual-footer { font-size: 1.2rem; }
+  .auth, .grid { grid-template-columns: 1fr; gap: 24px; }
+  .auth { min-height: 0; padding-top: 40px; }
+  .top { align-items: flex-start; padding-top: 20px; }
+  .top h1 { font-size: 2rem; }
+  .top-actions { width: 100%; }
+  .top-actions > * { flex: 1; }
+  .dashboard-nav { margin-inline: -4px; gap: 4px; padding: 6px; grid-auto-columns: minmax(max-content, 1fr); }
+  .dashboard-nav a { min-height: 52px; padding: 8px 4px; font-size: .9rem; }
+  .card { padding: 20px; }
+  .order-controls { width: 100%; }
+  .item-actions { max-width: none; justify-content: flex-start; }
+  .hours-day { grid-template-columns: 1fr; gap: 0; }
+  .hours-day > strong { padding-top: 4px; }
+  .input-with-button { flex-direction: column; gap: 0; }
+  .share-link { flex-wrap: wrap; }
+  .share-link input { flex-basis: 100%; }
+  .guest-hero { min-height: 180px; margin-top: 20px; padding: 28px 24px; }
+  .guest-hero-mark { font-size: 55px; }
+  .guest-actions > * { flex: 1; text-align: center; }
+  .guest-menu-head { align-items: flex-start; flex-direction: column; gap: 12px; margin: 40px 0 20px; }
+  .menu-list { grid-template-columns: 1fr; }
+  .menu-item { min-height: 130px; padding: 20px; }
+  .checkout { gap: 8px; bottom: 8px; padding: 14px; }
+  .checkout > button:not(.text) { flex: 1; }
+}
+@media (max-width: 600px) {
+  .floor-grid, .floor-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .floor-table { min-height: 120px; padding: 14px; }
+  .floor-menu button { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 480px) {
+  .brand { font-size: 19px; }
+  .header-actions { gap: 6px; }
+  .header-actions .header-link, .header-signout { padding: 9px 10px; font-size: .75rem; }
+}
+@media (max-width: 450px) {
+  .guest-menu-photo { width: 72px; height: 72px; }
+  .menu-item { gap: 10px; }
+  .item { flex-wrap: wrap; }
+  .order { align-items: flex-start; flex-wrap: wrap; }
+}
+/* Touch screens: larger fields and buttons. */
+@media (pointer: coarse) {
+  button, .button-link { min-height: 50px; }
+  input, select { min-height: 48px; }
+  button.text { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  button, .button-link { transition: none; }
+}
+@media print {
+  header, .dashboard-nav, .top-actions, button { display: none !important; }
+}
+

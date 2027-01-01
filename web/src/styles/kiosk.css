@@ -1,0 +1,66 @@
+/* The self-order kiosk and self-checkout (Kiosk.jsx): large touch targets for strangers standing
+   in front of a tablet or touch screen, on top of the checkout screen's styles. */
+.kiosk-screen { min-height: 100vh; padding: 14px 24px 32px; user-select: none; -webkit-user-select: none; }
+.kiosk-corner { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+.kiosk-corner button { min-height: 40px; padding: 6px 14px; font-size: .9rem; opacity: .7; }
+
+/* Start: the whole screen is one button. */
+.kiosk-welcome { display: grid; gap: 18px; }
+.kiosk-start { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; width: 100%;
+  min-height: calc(100vh - 140px); border-radius: 28px; font-size: 1.4rem; }
+.kiosk-logo { max-width: min(260px, 50vw); max-height: 200px; object-fit: contain; border-radius: 18px; background: #fff; padding: 10px; }
+.kiosk-name { font-size: clamp(2.4rem, 6vw, 4.4rem); letter-spacing: -.04em; line-height: 1.05; }
+.kiosk-touch { font-size: clamp(1.6rem, 3.5vw, 2.4rem); padding: 14px 34px; border: 3px solid currentColor; border-radius: 999px; }
+.kiosk-start small { font-size: 1.15rem; opacity: .85; }
+.kiosk-languages { margin-top: 0; }
+.kiosk-where-tiles button { min-height: 220px; font-size: 2.2rem; }
+
+/* Ordering: categories and dishes on the left, the order on the right. */
+.kiosk-order { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 22px; align-items: start; }
+.kiosk-browse { display: grid; gap: 16px; align-content: start; }
+.kiosk-categories { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.kiosk-categories button { flex: none; min-height: 64px; padding: 0 26px; border-radius: 18px; font-size: 1.2rem; }
+.kiosk-dishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+.kiosk-dish { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 10px 16px; border-radius: 20px; text-align: left;
+  background: #fff; color: var(--ink); border: 1px solid var(--line); font-size: 1.1rem; min-height: 220px; }
+.kiosk-dish img, .kiosk-dish-blank { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: var(--accent-soft); }
+.kiosk-dish strong { font-size: 1.2rem; line-height: 1.2; }
+.kiosk-dish span { color: var(--muted); font-weight: 600; }
+.kiosk-dish.sold-out { opacity: .5; }
+.kiosk-dish.sold-out span { color: var(--danger); }
+
+.kiosk-cart { position: sticky; top: 14px; display: grid; gap: 12px; }
+.kiosk-where { margin: 0; color: var(--muted); font-weight: 600; }
+.kiosk-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 44vh; overflow-y: auto; }
+.kiosk-lines li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 1.1rem; }
+.kiosk-lines li > span { display: grid; }
+.kiosk-lines small { color: var(--muted); }
+.kiosk-lines .stepper button { min-width: 48px; min-height: 48px; }
+.kiosk-tax { margin: 0; color: var(--muted); }
+.kiosk-total { display: flex; justify-content: space-between; align-items: baseline; margin: 0; font-size: 1.4rem; }
+.kiosk-total strong { font-size: 1.9rem; }
+.kiosk-cart button { min-height: 60px; font-size: 1.15rem; }
+.kiosk-cart .kiosk-pay { min-height: 76px; font-size: 1.45rem; }
+
+/* Self-checkout */
+.kiosk-added { font-size: 1.3rem; font-weight: 600; color: var(--accent); }
+.kiosk-camera-button { min-height: 64px; padding: 0 28px; font-size: 1.15rem; }
+.kiosk-camera { width: 100%; max-height: 60vh; border-radius: 14px; background: #000; margin-bottom: 12px; }
+
+/* Dialogs: a dish, the camera, are you still there? */
+.kiosk-panel { width: min(620px, 100%); max-height: 92vh; overflow-y: auto; display: grid; gap: 14px; padding: 26px; border-radius: 22px; background: #fff; font-size: 1.15rem; }
+.kiosk-dish-photo { width: 100%; max-height: 40vh; object-fit: cover; border-radius: 16px; }
+.kiosk-ask { text-align: center; }
+.kiosk-ask button { min-height: 72px; font-size: 1.3rem; }
+
+/* The number */
+.kiosk-done { text-align: center; display: grid; gap: 10px; justify-items: center; }
+.kiosk-number-heading { font-size: clamp(1.6rem, 3vw, 2.2rem); }
+.kiosk-number { display: block; font-size: clamp(6rem, 20vw, 12rem); line-height: 1; letter-spacing: -.02em; color: var(--accent); }
+.kiosk-done-title { font-size: 1.6rem; font-weight: 600; margin: 0; }
+.kiosk-receipt { width: min(320px, 100%); }
+
+@media (max-width: 820px) {
+  .kiosk-order { grid-template-columns: 1fr; }
+  .kiosk-cart { position: static; }
+}

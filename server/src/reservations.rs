@@ -322,7 +322,7 @@ pub async fn request(st: &St, slug: &str, body: BookingRequest) -> ApiResult {
         &format!("New reservation request: {} guests, {date}", booking.party),
         format!(
             "{} asked for a table for {} on {date}.\nContact: {}\n{note}Status: {status}\n\nReview it in your dashboard: {}/?owner=1#reservations",
-            booking.name, booking.party, booking.contact, st.cfg.public_url
+            booking.name, booking.party, booking.contact, crate::util::link_base(&st.cfg)
         ),
     );
     if looks_like_email(&booking.contact) {
@@ -336,7 +336,7 @@ pub async fn request(st: &St, slug: &str, body: BookingRequest) -> ApiResult {
         st.mailer.send(
             &booking.contact,
             &subject,
-            format!("Hello {},\n\n{message}\n\nView or cancel your reservation: {}", booking.name, manage_link(&st.cfg.public_url, slug, &token)),
+            format!("Hello {},\n\n{message}\n\nView or cancel your reservation: {}", booking.name, manage_link(&crate::util::link_base(&st.cfg), slug, &token)),
         );
     }
     Ok(Json(json!({"id": id, "status": status, "token": token})))
@@ -490,7 +490,7 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
         "cancelled" => format!("Your reservation at {name} for {date} has been cancelled."),
         _ => return ok(),
     };
-    let link = manage_link(&st.cfg.public_url, &row.text("slug")?, &row.text("public_token")?);
+    let link = manage_link(&crate::util::link_base(&st.cfg), &row.text("slug")?, &row.text("public_token")?);
     st.mailer.send(&contact, &format!("Reservation {status}: {name}"), format!("Hello {},\n\n{message}\n\nDetails: {link}", row.text("guest_name")?));
     ok()
 }

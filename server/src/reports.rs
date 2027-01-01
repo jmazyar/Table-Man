@@ -255,6 +255,14 @@ struct DayQuery {
     date: Option<String>,
 }
 
+/// The tax rate of a bill: its orders' rates weighted by their totals, as on the receipt. None
+/// when no order is known.
+fn bill_rate(orders: &[(i64, i64)]) -> Option<i64> {
+    let total: i64 = orders.iter().map(|(total, _)| total).sum();
+    let taxed: i64 = orders.iter().map(|(total, rate)| total * rate).sum();
+    (total > 0).then(|| (taxed + total / 2) / total)
+}
+
 /// One day in the restaurant's time zone: what was taken and how, the orders, and the cash count
 /// if the day was closed. Money paid off on the day counts on that day, whenever it was ordered.
 async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiError> {
@@ -300,7 +308,7 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     }
     // Each guest's part of a split bill, on the day they paid it, and the tips of all bill payments.
     let parts = sqlx::query(
-        "SELECT amount,tip,method,split FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='paid' AND (split IS NOT NULL OR tip > 0) \
+        "SELECT amount,tip,method,split,order_ids FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='paid' AND (split IS NOT NULL OR tip > 0) \
          AND updated_at >= $2 AND updated_at < $3 AND currency=$4",
     )
     .bind(owner)
@@ -309,15 +317,33 @@ async fn day(c: &mut Conn, owner: i64, date: Option<&str>) -> Result<Value, ApiE
     .bind(currency.as_str())
     .fetch_all(&mut *c)
     .await?;
+    // The bills' orders, (total, tax rate) by id: a part pays tax at its orders' own rates, which
+    // may differ from today's rate.
+    let bills: Vec<Vec<i64>> = parts
+        .iter()
+        .map(|row| -> Result<Vec<i64>, ApiError> { Ok(serde_json::from_str(&row.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default()) })
+        .collect::<Result<_, ApiError>>()?;
+    let mut rates: HashMap<i64, (i64, i64)> = HashMap::new();
+    let wanted: Vec<i64> = bills.iter().flatten().copied().collect();
+    if !wanted.is_empty() {
+        let mut sql = Sql::new("SELECT id,total,tax_rate FROM orders WHERE owner_id=");
+        sql.arg(owner).push(" AND id IN ");
+        sql.ids(&wanted);
+        for row in sql.query().fetch_all(&mut *c).await? {
+            rates.insert(row.int("id")?, (row.int("total")?, row.int("tax_rate")?));
+        }
+    }
     let mut tips = 0;
-    for row in &parts {
+    for (row, bill) in parts.iter().zip(&bills) {
         let entry = takings.entry(payment_taking(row.text_opt("method")?.as_deref())).or_default();
         let tip = row.int("tip")?;
         tips += tip;
         if row.text_opt("split")?.is_some() {
             entry.0 += row.int("amount")?;
             entry.1 += 1;
-            tax += crate::checkout::included_tax(row.int("amount")? - tip, restaurant.int("tax_rate")?);
+            let orders: Vec<(i64, i64)> = bill.iter().filter_map(|id| rates.get(id).copied()).collect();
+            let rate = bill_rate(&orders).unwrap_or(restaurant.int("tax_rate")?);
+            tax += crate::checkout::included_tax(row.int("amount")? - tip, rate);
         } else {
             // The bill itself counts with its orders above; the tip is on top.
             entry.0 += tip;
@@ -437,7 +463,6 @@ async fn close_day(State(st): State<St>, user: AuthUser, Body(body): Body<Close>
 
 /// The day report as lines for the receipt printer.
 fn day_lines(report: &Value, width: usize) -> Vec<String> {
-    let money = |cents: i64| format!("{}{}.{:02}", if cents < 0 { "-" } else { "" }, cents.abs() / 100, cents.abs() % 100);
     let row = |left: &str, right: String| {
         let space = width.saturating_sub(right.chars().count() + 1);
         let left: String = left.chars().take(space).collect();
@@ -509,7 +534,7 @@ pub fn cell(value: Option<impl AsRef<str>>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cell, day_lines};
+    use super::{bill_rate, cell, day_lines};
     use serde_json::json;
 
     #[test]
@@ -525,6 +550,15 @@ mod tests {
         assert!(lines.iter().all(|l| l.chars().count() <= 42), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("Cash (4)") && l.ends_with("123.45")));
         assert!(lines.iter().any(|l| l.starts_with("Difference") && l.ends_with("-3.45")));
+    }
+
+    #[test]
+    fn a_bill_is_taxed_at_its_orders_rates() {
+        assert_eq!(bill_rate(&[]), None);
+        assert_eq!(bill_rate(&[(0, 1900)]), None);
+        assert_eq!(bill_rate(&[(1000, 700)]), Some(700));
+        // Weighted by the orders' totals: 3/4 at 19 %, 1/4 at 7 %.
+        assert_eq!(bill_rate(&[(3000, 1900), (1000, 700)]), Some(1600));
     }
 
     #[test]

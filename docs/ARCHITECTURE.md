@@ -53,18 +53,23 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number, and finds other TableMans on the network (`find`). |
 | `remote.rs` | A computer using another computer's TableMan (`desktop` feature): at the first start, with no data yet, it looks on the network and asks; its small window opens the other computer's screens in the browser and follows it to a new address. The choice and the screen opened at start are in `this-computer.txt` in the data folder. Also fills the panel's Screens menu. |
 | `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |
-| `schema.sql` | The database schema, written once for both SQLite and PostgreSQL. |
-| `migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |
-| `migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
-| `migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
-| `migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
-| `migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
-| `migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
-| `migration-8.sql` | The guest page layout. |
-| `migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
-| `migration-10.sql` | Marks payments that need a refund (`attention`, `refund`, `resolved_at`) and keeps the setup checklist with the restaurant (`owners.setup_done`). |
-| `migration-11.sql` | The `addons` table: add-ons a restaurant turned on or off, with a connected service's settings and keys (see `addons.rs`, `services.rs`); where an order or booking came from outside. |
-| `migration-12.sql` | A courier booked for an own delivery order: the courier service, its delivery id, status and tracking page (see `couriers.rs`). |
+| `migrations/schema.sql` | The database schema, written once for both SQLite and PostgreSQL. The `migrations/` folder holds it and the numbered changes after it. |
+| `migrations/migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |
+| `migrations/migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
+| `migrations/migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
+| `migrations/migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
+| `migrations/migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
+| `migrations/migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
+| `migrations/migration-8.sql` | The guest page layout. |
+| `migrations/migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
+| `migrations/migration-10.sql` | Marks payments that need a refund (`attention`, `refund`, `resolved_at`) and keeps the setup checklist with the restaurant (`owners.setup_done`). |
+| `migrations/migration-11.sql` | The `addons` table: add-ons a restaurant turned on or off, with a connected service's settings and keys (see `addons.rs`, `services.rs`); where an order or booking came from outside. |
+| `migrations/migration-12.sql` | A courier booked for an own delivery order: the courier service, its delivery id, status and tracking page (see `couriers.rs`). |
+| `migrations/migration-13.sql` | The brand kit: the restaurant's own main colour, light or dark pages, and its logo. |
+| `migrations/migration-14.sql` | The code a device makes for each order it sends (`orders.request_id`), so an order sent again after a dropped connection is not made twice. |
+| `migrations/migration-15.sql` | What kind of place the restaurant is (`owners.shop_kind`). |
+| `migrations/migration-16.sql` | Kiosk and self-checkout: each order's number for the day (`daily_number`), menu item barcodes and the kiosk settings (`owners.kiosk_settings`). |
+| `migrations/migration-17.sql` | Indexes for the payments of a restaurant by status and its orders by payment time (the checks every device makes, and the day report). |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -75,12 +80,13 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `terminals.rs` | Bill payments: card readers (Stripe Terminal smart readers, SumUp Solo through SumUp's Cloud API), codes to scan (Stripe WeChat Pay and PayNow, payment pages of Stripe, Mollie and PayPal) and cash and bank transfer codes confirmed by staff, each with an optional tip. Pairing readers, charging a table's bill or an order, checking the result with the provider and recording it. |
 | `payments.rs` | Online payments: connecting the owner's Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack or SumUp account, payment pages for guest orders (Stripe Checkout, Mollie payments, PayPal orders, Razorpay payment links, Mercado Pago preferences, Paystack transactions), checking payments and cancelling unpaid online orders, and the list of payments to refund (paid after cancelling, paid twice, overpaid). |
 | `checkout.rs` | The checkout screen: the payment methods by currency and connected account, a bill to review, splitting it (equal shares or by item), leaving the screen with a password, receipts with tips and the tax included (public by token) and ESC/POS receipt printing over the network. |
+| `kiosk.rs` | The self-order kiosk and self-checkout (`/?kiosk=1`, `/?kiosk=scan`): their settings, placing an order from the screen (unpaid while it is paid there, or paid at the counter), cancelling an unfinished one and printing the order number on the receipt printer. |
 | `bankqr.rs` | Payment codes for the restaurant's own bank account, with no provider: SEPA "GiroCode" (EPC QR) in euros, PayNow (SGQR) in Singapore dollars, UPI in rupees, Pix in reais and PromptPay in baht. Checks the bank details (IBAN check digits and the like) and builds each code. |
 | `tables.rs` | Dining-room grid, table status, open bills and settling a table. |
 | `service.rs` | Table service requests (assistance, water, bill). |
 | `addons.rs` | The add-on catalog (guest features, payment services, extras), whether each is on for a restaurant, switching them, and `require` for routes of an add-on that is off. |
-| `services.rs` | Booking sites (TheFork, OpenTable, Collins) and delivery apps (HubRise, Mergeport, iFood) connected with the restaurant's keys: connecting and checking keys, fetching bookings and orders on a timer and on request, saving them once (`external_service`, `external_id`), and telling the service when staff cancel a booking or change an order's status. |
-| `couriers.rs` | Couriers for own delivery orders (DoorDash Drive with its self-signed token, Stuart): sending and calling off a courier, and asking where each is every minute; a delivered order is completed. |
+| `services.rs` | Booking sites (TheFork, OpenTable, Collins) and delivery apps (HubRise, Mergeport, iFood) connected with the restaurant's keys, one file per service under `services/`: connecting and checking keys, fetching bookings and orders on a timer and on request, saving them once (`external_service`, `external_id`), and telling the service when staff cancel a booking or change an order's status. |
+| `couriers.rs` | Couriers for own delivery orders (DoorDash Drive with its self-signed token, Stuart; one file each under `couriers/`): sending and calling off a courier, and asking where each is every minute; a delivered order is completed. |
 | `setup.rs` | The setup checklist: progress counted from the restaurant's data, and steps marked by hand, kept with the restaurant. |
 | `reservations.rs` | The pure booking rules, the staff reservation book, reservation settings, guest bookings with emails, and the bookings calendar (iCalendar) at a private address for calendar apps. |
 | `reports.rs` | Sales and activity report for a date range, the CSV order export with the tax included, and the end-of-day report with the cash count, tips and tax. |
@@ -97,15 +103,15 @@ Unit tests sit next to the code they test (`cargo test`). The API checks in `doc
 | Folder | Contents |
 | --- | --- |
 | `App.jsx`, `main.jsx` | Entry point and routing between the landing page, sign-in, password reset, dashboard, kitchen screen and guest page. |
-| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo.js`, only in demo builds), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), drag and drop for fingers and mice (`drag.jsx`), whether this device reaches TableMan and order request codes (`connection.js`, shown by `components/ConnectionBar.jsx`), guest page presets and dashboard sound alerts. |
-| `style.css` | All styles, in sections: tokens and base elements, layout, landing and sign-in, dashboard, guest page, guest themes and layouts, responsive rules. |
+| `lib/` | API client and session (`api.js`), the online demo's in-browser stand-in for the server (`demo/`, one file per area with the shared state in `demo/state.js`, only in demo builds), printing one part of a page (`print.js`), formatting and labels (`format.js`), hooks for polling, loading and actions (`hooks.js`), drag and drop for fingers and mice (`drag.jsx`), whether this device reaches TableMan and order request codes (`connection.js`, shown by `components/ConnectionBar.jsx`), guest page presets and dashboard sound alerts. |
+| `styles/` | The styles. `main.jsx` imports the general ones in a fixed order, which the cascade depends on: `base.css` (tokens, base elements, layout), `landing.css`, `dashboard.css`, `guest.css` (guest page and its colour styles), `responsive.css`, `widgets.css`, `checkout.css`, `features.css`, `layouts.css`, `touch.css`, `kiosk.css`. Screens import their own (`home.css`, `floor.css`, `design.css`, `connection.css` and others). |
 | `fonts/` | DM Sans and Instrument Serif (WOFF2, Latin and Latin Extended), built into the program so pages need no internet and load nothing from other sites. Their SIL Open Font License is in `web/public/fonts` and served with the app. |
 | `components/` | Header, table QR card with printing, and the camera QR scanner. |
 | `pages/` | Landing, sign-in and registration with "forgot password", and the reset-password page. |
 | `dashboard/` | One file per dashboard tab. `live.jsx` polls active orders and requests every 10 seconds and shares them with the tabs, badges and alerts. `Dashboard.jsx` shows the tabs that the signed-in role may use. |
 | `guest/` | Guest page with menu and ordering, live order tracking (`MyOrders.jsx`) and booking with availability (`Booking.jsx`). |
 
-The large QR scanner library loads only when a guest opens the scanner, and React and the QR code generator are built into separate files that browsers keep cached between releases. `package-lock.json` pins every dependency, and ESLint (`npm run lint`) checks for undefined names, unused code and hook misuse. `public/manifest.webmanifest` serves the demo; the server answers `/manifest.webmanifest?start=...` itself (web.rs), so each screen a device adds to its home screen (an owner area, the kitchen display, checkout, a guest page) becomes its own app with its own name and start page. `main.jsx` keeps the manifest link and the Apple title in step with the page shown. The server also makes the 192, 512 and 180 pixel PNG icons from `assets/icon-1024.png` on first request.
+The large QR scanner library loads only when a guest opens the scanner, and React and the QR code generator are built into separate files that browsers keep cached between releases. `package-lock.json` pins every dependency, and ESLint (`npm run lint`) checks for undefined names, unused code and hook misuse. `public/manifest.webmanifest` serves the demo; the server answers `/manifest.webmanifest?start=...` itself (web.rs), so each screen a device adds to its home screen (an owner area, the kitchen display, checkout, a guest page) becomes its own app with its own name and start page; the kitchen display, checkout, kiosk and self-checkout open full screen (`"display": "fullscreen"`), the rest as a normal app window. `main.jsx` keeps the manifest link and the Apple title in step with the page shown. The server also makes the 192, 512 and 180 pixel PNG icons from `assets/icon-1024.png` on first request.
 
 ## Accounts and permissions
 
@@ -173,6 +179,12 @@ A payment can cover part of the bill: `people` (2–50) charges one equal share,
 
 The result is checked as for card readers; paid orders get the method `card`, `cash` or `online`. `GET /api/receipts/<token>` (no sign-in, the token is random) gives the receipt, checking an open payment first. `POST /api/terminal-payments/<id>/print` sends it as ESC/POS to the restaurant's receipt printer (TCP, port 9100 unless given). `POST /api/checkout/unlock` checks the signed-in person's password to leave the screen; a wrong password answers 400, not 401, so the screen stays signed in.
 
+### Self-order kiosk and self-checkout
+
+`/?kiosk=1` (ordering) and `/?kiosk=scan` (scanning barcodes) are one full-screen page for a tablet signed in as staff, behind the `kiosk` add-on. `GET /api/kiosk` gives its settings (ways to pay, eat in or takeaway, printing), changed by managers with `PUT /api/kiosk`. `POST /api/kiosk/orders` places the order through `orders::create_as` with the source `kiosk` or `self_checkout` and a `request_id`. Paid at the screen, it waits as `awaiting_payment` and is paid like a checkout bill (`POST /api/terminal-payments` with its `order_id`); once paid it becomes `new` (kiosk) or `completed` (self-checkout), so the kitchen only sees paid orders, and the payments sweep cancels one left unpaid. `POST /api/kiosk/orders/<id>/counter` sends it in unpaid instead, `/cancel` drops an unfinished one and `/print` prints the number ticket.
+
+Every order placed through `orders::create_as` gets `daily_number`, one more than the highest since midnight in the restaurant's timezone, counted under the order lock. Menu items may carry a `barcode`, unique per restaurant.
+
 ## Kitchen and dining room
 
 The dashboard polls active orders and open requests every 10 seconds. New ones raise a badge, a title counter and, when sound alerts are on, a chime and a browser notification. The kitchen board groups tickets by stage and highlights tickets older than 20 minutes. `/?kitchen=1` opens the board full screen for a kitchen display.
@@ -235,7 +247,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; `schema.sql` is the first, then `migration-2.sql` to `migration-10.sql`. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; they are in `src/migrations/`: `schema.sql` is the first, then `migration-2.sql`, `migration-3.sql` and so on. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
 
 ## Security measures
 

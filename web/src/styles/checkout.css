@@ -1,0 +1,90 @@
+/* The checkout screen at the counter, receipts, QR bills and split bills. Part of the main styles: main.jsx loads the parts in order, and later rules win. */
+/* Checkout screen at the counter (dashboard/CheckoutScreen.jsx): big touch targets, guest-facing */
+.checkout-main { min-height: 100vh; background: var(--page); }
+.checkout-screen { max-width: 1100px; margin: 0 auto; padding: 18px 24px 40px; user-select: none; }
+.checkout-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 1.3rem; }
+.checkout-bar div { display: flex; gap: 8px; }
+.checkout-bar button { min-height: 44px; padding: 8px 16px; font-size: .95rem; }
+.checkout-step h2 { margin-bottom: 22px; }
+.checkout-message { font-size: 1.15rem; padding: 12px 16px; border-radius: 12px; background: #fbe9e7; }
+.checkout-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin-bottom: 26px; }
+.checkout-tiles button { min-height: 120px; display: flex; flex-direction: column; justify-content: center; gap: 6px; border-radius: 20px; font-size: 1.5rem; font-weight: 600; }
+.checkout-tiles button small { font-size: .95rem; font-weight: 400; opacity: .85; }
+.checkout-tiles button:not(.secondary) small { color: inherit; }
+.checkout-methods button.method-scan { background: #1f6f4a; }
+.checkout-methods button.method-phone { background: #2b4f7a; }
+.checkout-methods button.method-cash { background: #7a5a2b; }
+.checkout-order { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; font-size: 1.2rem; }
+.checkout-order label { display: grid; gap: 6px; }
+.checkout-order input { min-height: 64px; width: 240px; font-size: 1.8rem; text-align: center; letter-spacing: .1em; }
+.checkout-order button { min-height: 64px; padding: 0 32px; font-size: 1.2rem; }
+.checkout-lines { width: 100%; border-collapse: collapse; font-size: 1.3rem; margin-bottom: 24px; }
+.checkout-lines td, .checkout-lines th { padding: 12px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.checkout-lines td:last-child, .checkout-lines th:last-child { text-align: right; white-space: nowrap; }
+.checkout-lines tfoot th { font-size: 1.6rem; border-bottom: 0; }
+.checkout-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.checkout-actions button { min-height: 72px; padding: 0 34px; font-size: 1.25rem; flex: 1 1 200px; }
+.checkout-paying { text-align: center; }
+.checkout-code { width: min(420px, 80vw); aspect-ratio: 1; display: block; margin: 0 auto 12px; border-radius: 16px; background: #fff; }
+.checkout-hint { font-size: 1.35rem; max-width: 640px; margin: 0 auto 10px; }
+.checkout-paying [role=status] { font-size: 1.1rem; color: var(--muted); margin-bottom: 20px; }
+.checkout-receipt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 24px; align-items: start; }
+.checkout-receipt-actions { display: grid; gap: 12px; }
+.checkout-receipt-actions button { min-height: 64px; font-size: 1.15rem; }
+.checkout-receipt-actions figure { margin: 0; text-align: center; }
+.checkout-receipt-actions .checkout-code { width: 220px; }
+@media (max-width: 760px) { .checkout-receipt { grid-template-columns: 1fr; } }
+
+/* Receipts (guest/Receipt.jsx) */
+.receipt-page { max-width: 520px; margin: 24px auto; padding: 0 16px; }
+.receipt-waiting { font-size: 1.15rem; }
+.receipt { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px; font-size: 1rem; margin-bottom: 16px; }
+.receipt .receipt-head { text-align: center; margin-bottom: 14px; }
+.receipt .receipt-head h2 { font-size: 1.6rem; margin-bottom: 6px; }
+.receipt .receipt-head p { margin: 2px 0; color: var(--muted); }
+.receipt table { width: 100%; border-collapse: collapse; }
+.receipt td, .receipt th { padding: 6px 0; text-align: left; vertical-align: top; }
+.receipt td:last-child, .receipt th:last-child { text-align: right; white-space: nowrap; padding-left: 12px; }
+.receipt tfoot tr:first-child th { border-top: 1px dashed #999; padding-top: 10px; font-size: 1.15rem; }
+.receipt-thanks { text-align: center; margin: 14px 0 0; }
+.printed-bill { display: grid; gap: 12px; margin: 12px 0; }
+.printed-bill .receipt { margin: 0; }
+.bill-code { margin: 16px 0 0; text-align: center; }
+.bill-code img, .bill-code-space { width: 200px; aspect-ratio: 1; display: block; margin: 0 auto 6px; }
+.bill-code figcaption { font-size: .95rem; }
+/* The Swiss cross in the middle of a QR-bill code */
+.swiss-qr { position: relative; width: fit-content; margin: 0 auto 12px; }
+.swiss-qr > .checkout-code, .swiss-qr > img { margin-bottom: 0; }
+.swiss-cross { position: absolute; left: 50%; top: 50%; width: 14%; aspect-ratio: 1; transform: translate(-50%, -50%); background: #000; outline: 2px solid #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.swiss-cross::before, .swiss-cross::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #fff; }
+.swiss-cross::before { width: 60%; height: 20%; }
+.swiss-cross::after { width: 20%; height: 60%; }
+@media print {
+  body.printing-receipt * { visibility: hidden; }
+  body.printing-receipt .receipt, body.printing-receipt .receipt * { visibility: visible; }
+  body.printing-receipt .receipt { position: absolute; left: 0; top: 0; width: 72mm; border: 0; border-radius: 0; padding: 0; font-family: sans-serif; font-size: 11pt; color: #000; }
+  body.printing-receipt .receipt .receipt-head p { color: #000; }
+  body.printing-receipt .bill-code img { width: 40mm; }
+}
+
+/* Split bill at the checkout screen */
+.stepper { display: inline-flex; align-items: center; gap: 10px; vertical-align: middle; }
+.stepper button { min-width: 56px; min-height: 56px; padding: 0; font-size: 1.6rem; border-radius: 14px; }
+.stepper strong { min-width: 2ch; text-align: center; font-size: 1.5rem; }
+.checkout-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-bottom: 22px; }
+.checkout-split .card { display: grid; gap: 12px; align-content: start; font-size: 1.15rem; }
+.checkout-split .card > button { min-height: 72px; font-size: 1.25rem; }
+.checkout-split .split-people { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.checkout-lines.split-items { font-size: 1.15rem; margin-bottom: 8px; }
+.checkout-lines small { color: var(--muted); font-size: .9rem; }
+/* Who had what: a guest number per dish, several for a shared dish */
+.assign-guests { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.assign-guests button { min-width: 56px; min-height: 56px; padding: 0 12px; font-size: 1.2rem; border-radius: 14px; }
+.guest-shares { margin: 0; padding-left: 1.2em; }
+.guest-shares small { color: var(--muted); }
+.guest-paid { font-weight: 700; color: var(--accent, #2f6b4f); font-size: 1.2rem; }
+.checkout-lines .paid-line td { color: var(--muted); text-decoration: line-through; }
+.checkout-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; font-size: 1.25rem; }
+.checkout-next button { min-height: 64px; padding: 0 34px; font-size: 1.2rem; }
+.receipt tfoot tr:first-child td { border-top: 1px dashed #999; padding-top: 10px; }
+

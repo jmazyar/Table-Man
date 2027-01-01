@@ -3,7 +3,7 @@ import {reportConnection} from './connection';
 const TOKEN_KEY = 'tablelane_token';
 
 // The online demo answers API requests in the browser instead of calling a server.
-const demo = import.meta.env.VITE_DEMO ? import('./demo.js') : null;
+const demo = import.meta.env.VITE_DEMO ? import('./demo/index.js') : null;
 const request = async (url, init) => demo ? (await demo).demoFetch(url, init) : fetch(url, init);
 
 /** Raised when a request got no answer from TableMan: the message says so in plain words. */

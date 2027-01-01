@@ -14,7 +14,15 @@ export const SCREENS = [
   ['waitlist', 'Waitlist', 'Walk-ins waiting for a table'],
   ['kitchen-display', 'Kitchen display', 'Large tickets for a screen at the pass'],
   ['checkout-screen', 'Checkout screen', 'Guests pay at the counter by themselves'],
+  ['kiosk-screen', 'Self-order kiosk', 'Guests order and pay by themselves and get a number'],
+  ['self-checkout', 'Self-checkout', 'Guests scan products\' barcodes and pay'],
 ];
+
+/** The pages of the screens that are not a part of the dashboard: they fill the whole screen. */
+export const SCREEN_PAGES = {'kitchen-display': '?kitchen=1', 'checkout-screen': '?checkout=1', 'kiosk-screen': '?kiosk=1', 'self-checkout': '?kiosk=scan'};
+
+/** Where a screen opens: its own page, or its tab of the dashboard. */
+export const screenHref = id => SCREEN_PAGES[id] ? `${base}${SCREEN_PAGES[id]}` : `#${id}`;
 
 export function deviceScreen() {
   try { return localStorage.getItem(KEY) || ''; } catch { return ''; }
@@ -32,7 +40,6 @@ export function openDeviceScreen() {
   const params = new URLSearchParams(location.search);
   const screen = deviceScreen();
   if (!starting || !screen || location.hash || [...params.keys()].join() !== 'owner') return;
-  if (screen === 'kitchen-display') history.replaceState(null, '', `${base}?kitchen=1`);
-  else if (screen === 'checkout-screen') history.replaceState(null, '', `${base}?checkout=1`);
+  if (SCREEN_PAGES[screen]) history.replaceState(null, '', `${base}${SCREEN_PAGES[screen]}`);
   else history.replaceState(null, '', `${base}?owner=1#${screen}`);
 }

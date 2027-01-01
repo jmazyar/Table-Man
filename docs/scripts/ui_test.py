@@ -420,6 +420,52 @@ with sync_playwright() as p:
     page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)
     page.screenshot(path=f"{OUT}/end-of-day.png", full_page=True)
 
+    # Self-order kiosk: touch to start, eat here, a dish from the menu, pay at the counter, a number
+    api(page, "PUT", "/addons/kiosk", {"on": True})
+    ki = browser.new_context(viewport={"width": 1280, "height": 900}, has_touch=True)
+    ki.add_init_script(f"localStorage.setItem('tablelane_token', {token!r})")
+    kiosk = ki.new_page(); watch(kiosk, "kiosk")
+    kiosk.goto(f"{BASE}/?kiosk=1")
+    kiosk.get_by_role("button", name=re.compile("Touch to order")).click()
+    kiosk.get_by_role("button", name="Eat here").click()
+    kiosk.get_by_role("button", name="Mains", exact=True).click()
+    kiosk.get_by_role("button", name=re.compile("^Risotto")).click()
+    expect(kiosk.get_by_role("dialog")).to_contain_text("Risotto")
+    kiosk.get_by_role("button", name="More Risotto").click()
+    kiosk.get_by_role("button", name=re.compile("^Add to order")).click()
+    expect(kiosk.locator(".kiosk-cart")).to_contain_text("Risotto")
+    kiosk.screenshot(path=f"{OUT}/kiosk-menu.png")
+    kiosk.get_by_role("button", name=re.compile("^Pay ")).click()
+    expect(kiosk.get_by_role("heading", name=re.compile("^How would you like to pay"))).to_be_visible()
+    kiosk.get_by_role("button", name=re.compile("^Pay at the counter")).click()
+    expect(kiosk.get_by_role("heading", name=re.compile(r"^Your number is \d+"))).to_be_visible()
+    kiosk.screenshot(path=f"{OUT}/kiosk-number.png")
+    kiosk.get_by_role("button", name="Done").click()
+    expect(kiosk.get_by_role("button", name=re.compile("Touch to order"))).to_be_visible()
+    number = next(o for o in api(page, "GET", "/orders") if o["source"] == "kiosk")
+    assert number["status"] == "new" and number["daily_number"] and len(number["items"]) == 2, number
+    # Self-checkout: a barcode typed as a scanner would, an unknown one, then pay at the counter
+    api(page, "PUT", f"/menu/{dishes['Tomato soup']['id']}", {"name": "Tomato soup", "price": dishes["Tomato soup"]["price"],
+                                                             "category": dishes["Tomato soup"]["category"], "barcode": "4006381333931"})
+    kiosk.goto(f"{BASE}/?kiosk=scan")
+    kiosk.get_by_role("button", name=re.compile("Touch to start")).click()
+    expect(kiosk.get_by_role("heading", name="Scan your items")).to_be_visible()
+    kiosk.get_by_label("Or type the barcode").fill("123")
+    kiosk.get_by_label("Or type the barcode").press("Enter")
+    expect(kiosk.locator(".checkout-message")).to_contain_text("We do not know the barcode 123")
+    kiosk.get_by_label("Or type the barcode").fill("4006381333931")
+    kiosk.get_by_label("Or type the barcode").press("Enter")
+    expect(kiosk.locator(".kiosk-cart")).to_contain_text("Tomato soup")
+    kiosk.locator("body").click(position={"x": 5, "y": 300})
+    kiosk.keyboard.type("4006381333931", delay=10); kiosk.keyboard.press("Enter")  # a USB scanner types like a keyboard
+    expect(kiosk.locator(".kiosk-lines .stepper strong")).to_have_text("2")
+    kiosk.screenshot(path=f"{OUT}/self-checkout.png")
+    kiosk.get_by_role("button", name=re.compile("^Pay ")).click()
+    kiosk.get_by_role("button", name=re.compile("^Pay at the counter")).click()
+    expect(kiosk.get_by_role("heading", name=re.compile(r"^Your number is \d+"))).to_be_visible()
+    ki.close()
+    api(page, "PUT", "/addons/kiosk", {"on": False})
+
     # Guest page designs: more dishes with descriptions and photos, then each layout on a phone
     descriptions = {"Tomato soup": "Slow-roasted tomatoes, basil and a swirl of cream.", "Risotto": "Carnaroli rice, wild mushrooms, parmesan and thyme.",
                     "Tiramisu": "Mascarpone, espresso-soaked sponge and cocoa."}

@@ -1,0 +1,72 @@
+/* Menu languages, waitlist, end of day, settings cards, tips and the paper menu. Part of the main styles: main.jsx loads the parts in order, and later rules win. */
+/* Menu languages: the switch on the guest page and the settings in the menu editor */
+.language-switch { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px auto 0; padding: 0 16px; }
+.language-switch button { min-height: 40px; padding: 6px 14px; border-radius: 999px; font-size: .95rem; }
+.menu-languages { margin-bottom: 18px; }
+.menu-languages summary { cursor: pointer; }
+.menu-languages form { display: grid; gap: 12px; margin-top: 12px; }
+.language-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; }
+.language-choices legend { margin-bottom: 6px; }
+.category-names input { width: 100%; min-width: 120px; }
+.menu-editor .translation { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.menu-editor .translation summary { cursor: pointer; font-weight: 600; }
+.menu-editor .translation label { margin-top: 8px; }
+.item .translated { font-size: .85rem; color: var(--muted); }
+
+/* Waitlist: the guest's place in line, and the staff list */
+.guest-waitlist { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+.waitlist-place { text-align: center; display: grid; gap: 10px; justify-items: center; }
+.waitlist-place .waitlist-number { font-size: 1.8rem; font-weight: 700; margin: 0; }
+.waitlist-place.called { background: #e3f4e8; border: 2px solid #1f6f4a; animation: waitlist-ready 1.2s ease-in-out 3; }
+.waitlist-place.called h3 { font-size: 2rem; color: #1f6f4a; margin: 0; }
+@keyframes waitlist-ready { 50% { transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { .waitlist-place.called { animation: none; } }
+.waitlist-board { display: grid; gap: 12px; }
+.waitlist-entry { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.waitlist-entry p { margin: 4px 0 0; }
+.waitlist-entry.called { border-left: 6px solid #1f6f4a; }
+.waitlist-called { color: #1f6f4a; font-weight: 600; }
+.waitlist-done { margin: 8px 0 0; padding-left: 20px; }
+
+/* End of day (dashboard/DayClose.jsx) */
+.inline-date { display: grid; gap: 4px; }
+.day-close { align-items: start; }
+.day-report h4 { margin: 18px 0 6px; }
+.day-report .table tfoot th { border-top: 2px solid var(--line); }
+.day-stats { margin: 16px 0 0; }
+.day-stats .stat { padding: 0; }
+.day-top { margin: 0; padding-left: 20px; columns: 2; }
+.cash-off, .cash-off td { color: #a4372a; font-weight: 600; }
+.cash-ok { color: #1f6f4a; font-weight: 600; }
+@media print {
+  body.printing-day * { visibility: hidden; }
+  body.printing-day .day-report, body.printing-day .day-report * { visibility: visible; }
+  body.printing-day .day-report { position: absolute; left: 0; top: 0; width: 100%; border: 0; box-shadow: none; font-family: sans-serif; color: #000; }
+}
+
+/* Settings: a column of cards */
+.settings-stack { display: grid; gap: 20px; align-items: start; }
+.email-settings .hint { color: var(--muted); font-size: .9rem; margin-top: -4px; }
+
+/* Checkout screen: tips and the tax line on receipts */
+.checkout-tips button span { font-size: 1.7rem; }
+.receipt .receipt-tax td { color: var(--muted); font-size: .85rem; }
+
+/* The paper menu: shown on the page, and alone when printed */
+.paper-menu-panel .sectionhead { align-items: center; }
+.paper-menu-panel .guest-actions { align-items: center; flex-wrap: wrap; }
+.paper-menu-panel label { margin: 0; }
+.paper-menu { max-width: 720px; margin: 18px auto 0; padding: 28px 32px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.paper-menu h1 { text-align: center; font-size: 2rem; margin: 0 0 18px; }
+.paper-menu h2 { margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: 1.2rem; text-transform: uppercase; letter-spacing: .06em; }
+.paper-dish { display: flex; justify-content: space-between; gap: 18px; padding: 7px 0; break-inside: avoid; }
+.paper-dish p { margin: 2px 0 0; color: var(--muted); }
+.paper-dish small { color: var(--muted); font-style: italic; }
+.paper-dish span { white-space: nowrap; font-weight: 600; }
+@media print {
+  body.printing-menu * { visibility: hidden; }
+  body.printing-menu .paper-menu, body.printing-menu .paper-menu * { visibility: visible; }
+  body.printing-menu .paper-menu { position: absolute; left: 0; top: 0; width: 100%; max-width: none; margin: 0; border: 0; padding: 0; font-family: Georgia, serif; color: #000; }
+  body.printing-menu .paper-dish p, body.printing-menu .paper-dish small { color: #333; }
+}
+

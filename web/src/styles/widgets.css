@@ -1,0 +1,38 @@
+/* Connected devices, questions in the page, printed table codes, guest contact, Google steps. Part of the main styles: main.jsx loads the parts in order, and later rules win. */
+/* Connected devices on Links & QR */
+.device-check { margin: 0 0 28px; }
+.device-check h3 { margin-bottom: 8px; }
+.device-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.device-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 12px; border-radius: 10px; background: var(--page); border: 1px solid var(--line); }
+.device-check details ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+
+/* Questions asked in the page (components/Ask.jsx) */
+dialog.ask { border: 0; border-radius: 18px; padding: 24px; width: min(440px, calc(100vw - 32px)); box-shadow: 0 24px 60px rgba(0,0,0,.25); color: var(--ink); }
+dialog.ask::backdrop { background: rgba(20, 30, 25, .45); }
+dialog.ask p { margin: 0 0 16px; font-size: 1.1rem; }
+dialog.ask input { width: 100%; margin-bottom: 16px; }
+.ask-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+
+/* Printing table codes from the page (QRCard.jsx printCodes) */
+#print-area { display: none; }
+@media print {
+  body:has(#print-area) > *:not(#print-area) { display: none !important; }
+  #print-area { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; font-family: sans-serif; }
+  #print-area h1 { flex-basis: 100%; text-align: center; font-size: 18px; margin: 0; }
+  #print-area figure { margin: 0; padding: 18px; border: 1px dashed #999; text-align: center; break-inside: avoid; }
+  #print-area figcaption { font-size: 20px; font-weight: 700; margin-bottom: 8px; }
+  #print-area img { width: 220px; height: 220px; }
+  #print-area img.print-logo { display: block; width: auto; height: auto; max-width: 160px; max-height: 60px; margin: 0 auto 10px; object-fit: contain; }
+}
+
+/* Address and phone under the restaurant name; review prompt after paying */
+.guest-hero .guest-contact { font-size: .95rem; opacity: .9; }
+.guest-hero .guest-contact a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.review-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .6rem; }
+
+/* More → Google: numbered steps, done ones ticked */
+.google-steps { display: grid; gap: 1rem; padding-left: 1.4rem; }
+.google-steps > li { background: var(--card, #fff); border-radius: 18px; padding: 1rem 1.2rem; }
+.google-steps > li.done h3 { color: var(--accent, #245b45); }
+.google-steps ol { padding-left: 1.2rem; }
+

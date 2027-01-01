@@ -60,6 +60,9 @@ pub struct Settings {
     /// Daily backups are also copied here.
     #[serde(default)]
     pub backup_folder: Option<String>,
+    /// The restaurant whose owner set TableMan up, and so manages these settings.
+    #[serde(default)]
+    pub installer: Option<i64>,
 }
 
 pub struct Store {
@@ -113,19 +116,27 @@ pub fn routes() -> Router<St> {
         .route("/installation/backup-folder", get(backup_folder).put(save_backup_folder))
 }
 
-/// Whether this person may change the installation's settings: the owner of the first restaurant.
+/// Whether this person may change the installation's settings: the owner of the first restaurant,
+/// recorded when it was created. Another restaurant never takes over, even if that one is removed.
 /// Takes the caller's connection: SQLite has only one.
-pub async fn is_installer(c: &mut Conn, user: AuthUser) -> Result<bool, ApiError> {
+pub async fn is_installer(st: &St, c: &mut Conn, user: AuthUser) -> Result<bool, ApiError> {
     if user.require(Role::Owner).is_err() {
         return Ok(false);
     }
+    if let Some(installer) = st.install.get().installer {
+        return Ok(installer == user.restaurant_id);
+    }
+    // Set up before the first restaurant was recorded: that is the one with the lowest id.
     let first: Option<i64> = sqlx::query_scalar("SELECT MIN(id) FROM owners").fetch_one(&mut *c).await?;
+    if let Some(first) = first {
+        st.install.change(|settings| settings.installer = Some(first))?;
+    }
     Ok(first == Some(user.restaurant_id))
 }
 
 async fn installer(st: &St, user: AuthUser) -> Result<(), ApiError> {
     let mut c = st.db.acquire().await?;
-    if is_installer(&mut c, user).await? {
+    if is_installer(st, &mut c, user).await? {
         Ok(())
     } else {
         Err(forbidden())

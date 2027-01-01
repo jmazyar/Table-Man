@@ -1,5 +1,5 @@
 //! Database access for SQLite (default, one file in the data folder) and PostgreSQL (set
-//! DATABASE_URL). Both run the same SQL: see schema.sql for the conventions that make this work.
+//! DATABASE_URL). Both run the same SQL: see migrations/schema.sql for the conventions that make this work.
 
 use serde_json::{json, Map, Value};
 use sqlx::{
@@ -13,16 +13,27 @@ use crate::{error::*, util::iso};
 pub type Conn = AnyConnection;
 
 /// Numbered schema changes, applied in order. Add new ones at the end; never edit an applied one.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql")), (2, include_str!("migration-2.sql")), (3, include_str!("migration-3.sql")), (4, include_str!("migration-4.sql")), (5, include_str!("migration-5.sql")), (6, include_str!("migration-6.sql")), (7, include_str!("migration-7.sql")), (8, include_str!("migration-8.sql")), (9, include_str!("migration-9.sql")), (10, include_str!("migration-10.sql")), (11, include_str!("migration-11.sql")), (12, include_str!("migration-12.sql")), (13, include_str!("migration-13.sql")), (14, include_str!("migration-14.sql")), (15, include_str!("migration-15.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("migrations/schema.sql")), (2, include_str!("migrations/migration-2.sql")), (3, include_str!("migrations/migration-3.sql")), (4, include_str!("migrations/migration-4.sql")), (5, include_str!("migrations/migration-5.sql")), (6, include_str!("migrations/migration-6.sql")), (7, include_str!("migrations/migration-7.sql")), (8, include_str!("migrations/migration-8.sql")), (9, include_str!("migrations/migration-9.sql")), (10, include_str!("migrations/migration-10.sql")), (11, include_str!("migrations/migration-11.sql")), (12, include_str!("migrations/migration-12.sql")), (13, include_str!("migrations/migration-13.sql")), (14, include_str!("migrations/migration-14.sql")), (15, include_str!("migrations/migration-15.sql")), (16, include_str!("migrations/migration-16.sql")), (17, include_str!("migrations/migration-17.sql"))];
 
 pub async fn connect(url: &str) -> Result<AnyPool, Box<dyn std::error::Error>> {
     sqlx::any::install_default_drivers();
     let sqlite = url.starts_with("sqlite:");
     // SQLite allows one writer at a time, so a single connection avoids "database is locked" errors.
-    let pool = AnyPoolOptions::new().max_connections(if sqlite { 1 } else { 10 }).connect(url).await?;
+    let mut options = AnyPoolOptions::new().max_connections(if sqlite { 1 } else { 10 });
     if sqlite {
+        // SQLite forgets foreign_keys on every new connection, and the pool replaces connections
+        // that sat idle or grew old, so each one turns it on when it opens.
+        options = options.after_connect(|conn, _meta| {
+            Box::pin(async move {
+                sqlx::query("PRAGMA foreign_keys=ON").execute(&mut *conn).await?;
+                Ok::<(), sqlx::Error>(())
+            })
+        });
+    }
+    let pool = options.connect(url).await?;
+    if sqlite {
+        // Stored in the database file, so once is enough.
         sqlx::query("PRAGMA journal_mode=WAL").execute(&pool).await?;
-        sqlx::query("PRAGMA foreign_keys=ON").execute(&pool).await?;
     }
     migrate(&pool, sqlite).await?;
     Ok(pool)

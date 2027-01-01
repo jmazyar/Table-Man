@@ -3,7 +3,18 @@ import {createRoot} from 'react-dom/client';
 import App from './App';
 import {session} from './lib/api';
 import {openDeviceScreen} from './lib/screen';
-import './style.css';
+// The main styles, in this order: later parts override earlier ones.
+import './styles/base.css';
+import './styles/landing.css';
+import './styles/dashboard.css';
+import './styles/guest.css';
+import './styles/responsive.css';
+import './styles/widgets.css';
+import './styles/checkout.css';
+import './styles/features.css';
+import './styles/layouts.css';
+import './styles/touch.css';
+import './styles/kiosk.css';
 
 // The online demo starts signed in to its sample restaurant.
 if (import.meta.env.VITE_DEMO && !session.token()) session.set('demo');

@@ -49,7 +49,7 @@ export default function Kitchen({standalone = false}) {
           {tickets.length ? tickets.map(order => {
             const age = minutesAgo(order.created_at);
             return <article className={`card kitchen-ticket ${age >= 20 ? 'late' : ''}`} key={order.id} {...source(order.id, `#${order.id} · ${fulfillmentLabel(order)}`, status)}>
-              <div className="ticket-head"><strong>#{order.id} · {fulfillmentLabel(order)}</strong><span className="table-pill">{age} min</span></div>
+              <div className="ticket-head"><strong>#{order.id}{order.daily_number != null && ` · No. ${order.daily_number}`} · {fulfillmentLabel(order)}{order.source === 'kiosk' && ' · kiosk'}</strong><span className="table-pill">{age} min</span></div>
               <small>{time(order.created_at)} · {orderStatusLabel[order.status]}{order.source === 'staff' ? ' · by staff' : ''}</small>
               {order.external_service && <span className="source-badge">via {sourceName(order.external_service)}{order.external_id && order.source === 'staff' ? ` #${order.external_id}` : ''}</span>}
               <ul>{summarizeItems(order.items).map(item => <li key={item.name}><b>{item.count}×</b> {item.name}</li>)}</ul>

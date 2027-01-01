@@ -11,7 +11,7 @@ export default function DemoBar() {
       .catch(() => {});
   }, []);
   async function reset() {
-    const {resetDemo} = await import('../lib/demo.js');
+    const {resetDemo} = await import('../lib/demo/index.js');
     resetDemo();
     location.href = base;
   }

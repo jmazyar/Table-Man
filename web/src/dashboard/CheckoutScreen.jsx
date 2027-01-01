@@ -56,7 +56,7 @@ function lineCost(line, count) {
 }
 
 /** A − n + stepper for touch screens. */
-function Stepper({value, min, max, onChange, label}) {
+export function Stepper({value, min, max, onChange, label}) {
   return <span className="stepper">
     <button type="button" className="secondary" aria-label={`Fewer ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
     <strong aria-live="polite">{value}</strong>
@@ -65,7 +65,7 @@ function Stepper({value, min, max, onChange, label}) {
 }
 
 /** A QR code drawn in the page. */
-function Code({value, label}) {
+export function Code({value, label}) {
   const [image, setImage] = useState('');
   useEffect(() => {
     let live = true;

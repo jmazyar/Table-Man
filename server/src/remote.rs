@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// Every screen a computer can open: its id (as in the web app), its name and its page.
-pub const SCREENS: [(&str, &str, &str); 8] = [
+pub const SCREENS: [(&str, &str, &str); 10] = [
     ("dashboard", "Dashboard", "/?owner=1#home"),
     ("floor", "Serving", "/?owner=1#floor"),
     ("kitchen", "Kitchen", "/?owner=1#kitchen"),
@@ -39,6 +39,8 @@ pub const SCREENS: [(&str, &str, &str); 8] = [
     ("waitlist", "Waitlist", "/?owner=1#waitlist"),
     ("kitchen-display", "Kitchen display", "/?kitchen=1"),
     ("checkout-screen", "Checkout screen", "/?checkout=1"),
+    ("kiosk-screen", "Self-order kiosk", "/?kiosk=1"),
+    ("self-checkout", "Self-checkout", "/?kiosk=scan"),
 ];
 
 /// The dashboard page where screens and other add-ons are turned on or off.
@@ -61,6 +63,8 @@ pub struct Choice {
     pub here: bool,
     /// The screen opened when TableMan starts, by id; empty for none.
     pub open: String,
+    /// Opens that screen full screen (see `panel::open_full_screen`).
+    pub full: bool,
 }
 
 const FILE: &str = "this-computer.txt";
@@ -81,6 +85,7 @@ impl Choice {
                 "name" => name = Some(value),
                 "here" => choice.here = value == "yes",
                 "open" if screen_path(&value).is_some() => choice.open = value,
+                "full" => choice.full = value == "yes",
                 _ => {}
             }
         }
@@ -98,6 +103,9 @@ impl Choice {
         }
         if !self.open.is_empty() {
             text += &format!("open={}\n", self.open);
+        }
+        if self.full {
+            text += "full=yes\n";
         }
         text
     }
@@ -219,18 +227,19 @@ impl Own {
 pub fn screens_menu(menu: &mut menu::MenuButton, base: &str, dir: &Path, own: Own, quit: impl Fn() + Clone + 'static) {
     const AT_START: &str = "Open when TableMan starts";
     menu.clear();
-    for (id, label, path) in SCREENS {
+    for (i, (_, label, path)) in SCREENS.into_iter().enumerate() {
         let url = format!("{base}{path}");
-        let flag = if id == "checkout-screen" { MenuFlag::MenuDivider } else { MenuFlag::Normal };
+        let flag = if i + 1 == SCREENS.len() { MenuFlag::MenuDivider } else { MenuFlag::Normal };
         menu.add(label, Shortcut::None, flag, move |_| panel::open(&url));
     }
     let url = format!("{base}{ADDONS}");
     menu.add("Turn screens on or off…", Shortcut::None, MenuFlag::MenuDivider, move |_| panel::open(&url));
-    let chosen = Choice::load(dir).open;
-    for (id, label) in std::iter::once(("", "Nothing")).chain(SCREENS.iter().map(|(id, label, _)| (*id, *label))) {
+    let Choice { open: chosen, full, .. } = Choice::load(dir);
+    for (i, (id, label)) in std::iter::once(("", "Nothing")).chain(SCREENS.iter().map(|(id, label, _)| (*id, *label))).enumerate() {
         let dir = dir.to_path_buf();
         let path = format!("{AT_START}/{label}");
-        menu.add(&path, Shortcut::None, MenuFlag::Radio, move |_| {
+        let flag = if i == SCREENS.len() { MenuFlag::Radio | MenuFlag::MenuDivider } else { MenuFlag::Radio };
+        menu.add(&path, Shortcut::None, flag, move |_| {
             let mut choice = Choice::load(&dir);
             choice.open = id.to_string();
             choice.save(&dir);
@@ -239,6 +248,19 @@ pub fn screens_menu(menu: &mut menu::MenuButton, base: &str, dir: &Path, own: Ow
             if let Some(mut item) = menu.find_item(&path) {
                 item.set();
             }
+        }
+    }
+    // Full screen: for a screen guests use, such as the kiosk or the checkout screen.
+    let full_path = format!("{AT_START}/Full screen");
+    let d = dir.to_path_buf();
+    menu.add(&full_path, Shortcut::None, MenuFlag::Toggle, move |m| {
+        let mut choice = Choice::load(&d);
+        choice.full = m.find_item(&format!("{AT_START}/Full screen")).is_some_and(|item| item.value());
+        choice.save(&d);
+    });
+    if full {
+        if let Some(mut item) = menu.find_item(&full_path) {
+            item.set();
         }
     }
     let dir = dir.to_path_buf();
@@ -328,7 +350,8 @@ pub fn run(server: Found, dir: PathBuf) -> Result<(), FltkError> {
     let intro = text("Each opens in the browser on this computer. Sign in once; the browser remembers it.", 14, MUTED, false);
     screens.fixed(&heading, 18);
     screens.fixed(&intro, 24);
-    for row_screens in SCREENS.chunks(4) {
+    // Five to a row, so the card keeps its height.
+    for row_screens in SCREENS.chunks(5) {
         let mut row = Flex::default().row();
         row.set_pad(10);
         for (id, label, path) in row_screens {
@@ -346,9 +369,15 @@ pub fn run(server: Found, dir: PathBuf) -> Result<(), FltkError> {
     start_choice.add_choice(&std::iter::once("Nothing").chain(SCREENS.iter().map(|(_, label, _)| *label)).collect::<Vec<_>>().join("|"));
     let open_now = choice.borrow().open.clone();
     start_choice.set_value(SCREENS.iter().position(|(id, ..)| *id == open_now).map_or(0, |i| i as i32 + 1));
+    let mut full_screen = button::CheckButton::default().with_label("Full screen");
+    full_screen.set_label_size(14);
+    full_screen.set_label_color(hex(INK));
+    full_screen.set_selection_color(hex(ACCENT));
+    full_screen.set_checked(choice.borrow().full);
     Frame::default();
     start_row.fixed(&start_label, 200);
     start_row.fixed(&start_choice, 200);
+    start_row.fixed(&full_screen, 130);
     start_row.end();
     screens.fixed(&start_row, 32);
     let mut addons = Flex::default().row();
@@ -409,6 +438,11 @@ pub fn run(server: Found, dir: PathBuf) -> Result<(), FltkError> {
     start_choice.set_callback(move |menu| {
         let index = menu.value();
         c.borrow_mut().open = if index > 0 { SCREENS.get(index as usize - 1).map(|(id, ..)| id.to_string()).unwrap_or_default() } else { String::new() };
+        c.borrow().save(&d);
+    });
+    let (c, d) = (choice.clone(), dir.clone());
+    full_screen.set_callback(move |b| {
+        c.borrow_mut().full = b.is_checked();
         c.borrow().save(&d);
     });
     let cur = current.clone();
@@ -508,8 +542,9 @@ pub fn run(server: Found, dir: PathBuf) -> Result<(), FltkError> {
             // The chosen screen opens once, when the other computer first answers.
             if up && !opened {
                 opened = true;
-                if let Some(path) = screen_path(&c.borrow().open) {
-                    panel::open(&format!("{}{path}", cur().url));
+                let choice = c.borrow();
+                if let Some(path) = screen_path(&choice.open) {
+                    panel::open_screen(&format!("{}{path}", cur().url), choice.full, &d);
                 }
             }
         }
@@ -529,9 +564,10 @@ mod tests {
             connect: Some(Found { name: "till".into(), url: "http://192.168.1.20:8080".into() }),
             here: false,
             open: "checkout-screen".into(),
+            full: true,
         };
         assert_eq!(Choice::parse(&choice.text()), choice);
-        let here = Choice { connect: None, here: true, open: String::new() };
+        let here = Choice { connect: None, here: true, open: String::new(), full: false };
         assert_eq!(Choice::parse(&here.text()), here);
     }
 

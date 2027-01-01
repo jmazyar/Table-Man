@@ -4,17 +4,13 @@ import {api, send} from '../lib/api';
 import {direction, money, priceInput, translator} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
 import {useDragDrop} from '../lib/drag';
+import {printOnly} from '../lib/print';
 import MenuEditor from './MenuEditor';
 import MenuLanguages from './MenuLanguages';
 import MenuPaste from './MenuPaste';
 
 /** Prints only the paper menu on the page. */
-function printMenu() {
-  const done = () => { document.body.classList.remove('printing-menu'); window.removeEventListener('afterprint', done); };
-  document.body.classList.add('printing-menu');
-  window.addEventListener('afterprint', done);
-  window.print();
-}
+const printMenu = () => printOnly('menu');
 
 /** A paper menu from the same dishes, in any of the menu's languages, to print or save as PDF. */
 function PaperMenu({restaurant, items, languages, onClose}) {
@@ -73,7 +69,7 @@ export default function Menu({restaurant, canEdit}) {
     const fields = new FormData(form);
     const photo = fields.get('photo');
     const item = {name: fields.get('name'), description: fields.get('description'), category: fields.get('category'),
-      allergens: fields.get('allergens'), price: Math.round(Number(fields.get('price')) * 100)};
+      allergens: fields.get('allergens'), price: Math.round(Number(fields.get('price')) * 100), barcode: fields.get('barcode')};
     const body = new FormData();
     body.append('item', new Blob([JSON.stringify(item)], {type: 'application/json'}));
     if (photo?.size) body.append('photo', photo);
@@ -107,6 +103,7 @@ export default function Menu({restaurant, canEdit}) {
             <p>{item.category || 'Uncategorized'} · {item.available ? 'Available' : <b className="soldout">Sold out</b>}</p>
             {item.description && <p>{item.description}</p>}
             {item.allergens && <p>Allergens: {item.allergens}</p>}
+            {item.barcode && <p>Barcode: {item.barcode}</p>}
             {canEdit && languages.data?.extra.length > 0 && <p className="translated">
               {languages.data.extra.map(code => `${languages.data.names[code] || code} ${item.translations?.[code]?.name ? '✓' : '–'}`).join(' · ')}
             </p>}
@@ -143,6 +140,7 @@ export default function Menu({restaurant, canEdit}) {
         <label>Allergens<input name="allergens" maxLength="500" placeholder="e.g. milk, wheat"/></label>
         <label>Photo <span className="optional">(optional, JPEG or PNG, up to 5 MB)</span><input name="photo" type="file" accept="image/jpeg,image/png"/></label>
         <label>Price in {restaurant.currency}<input name="price" type="number" min="0" {...priceInput(restaurant.currency)} required/></label>
+        <label>Barcode <span className="optional">(optional, for the self-checkout)</span><input name="barcode" maxLength="64" autoComplete="off"/></label>
         <button disabled={busy}>Add to menu</button>
       </form>}
     </div>

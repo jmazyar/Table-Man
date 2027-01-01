@@ -66,6 +66,13 @@ pub const CURRENCIES: [&str; 23] = [
 /// them in cash and with bank codes only.
 pub const WHOLE_UNITS: [&str; 2] = ["IDR", "VND"];
 
+/// An amount in hundredths written with two decimals, such as 12.50 or -0.50. The sign is
+/// written by hand, as -50 / 100 is 0 and would lose it.
+pub fn money(cents: i64) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    format!("{sign}{}.{:02}", cents.unsigned_abs() / 100, cents.unsigned_abs() % 100)
+}
+
 /// Text length as browsers and the previous server counted it (UTF-16 code units).
 pub fn len16(value: &str) -> usize {
     value.encode_utf16().count()
@@ -186,6 +193,17 @@ impl RateLimiter {
     }
 }
 
+/// The address to put in links sent to people, such as password reset and booking emails:
+/// PUBLIC_URL when it is set, else the online address while TableMan is online, else this
+/// computer's address on the restaurant's network. Never localhost when anything better exists.
+pub fn link_base(cfg: &Config) -> String {
+    if cfg.public_url_set {
+        return cfg.public_url.clone();
+    }
+    let base = crate::tunnel::address().or_else(|| cfg.network_url()).unwrap_or_else(|| cfg.public_url.clone());
+    base.trim_end_matches('/').to_string()
+}
+
 /// The address of the device making a request: its own, or the one a trusted proxy reports.
 pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<IpAddr>().ok());
@@ -193,10 +211,21 @@ pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
         (Some(real), _) if cfg.trust_proxy => real,
         // Guests coming through the Cloudflare tunnel (tunnel.rs) arrive from this computer;
         // Cloudflare names the guest's own address, so each guest gets their own rate limit.
-        (_, Some(guest)) if peer.to_canonical().is_loopback() => guest,
+        // Only while the tunnel is up: behind a local proxy anyone could send this header.
+        (_, Some(guest)) if peer.to_canonical().is_loopback() && crate::tunnel::address().is_some() => guest,
         _ => peer,
     }
     .to_canonical()
+}
+
+/// Whether an address is on this computer or the restaurant's own network (private ranges),
+/// rather than somewhere on the internet.
+pub fn on_local_network(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        // Loopback, unique local (fc00::/7) and link-local (fe80::/10) addresses.
+        IpAddr::V6(ip) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00 || (ip.segments()[0] & 0xffc0) == 0xfe80,
+    }
 }
 
 /// Signed-in devices seen recently, per restaurant, so managers can check that a new tablet
@@ -469,6 +498,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn money_keeps_the_sign() {
+        assert_eq!(money(1250), "12.50");
+        assert_eq!(money(5), "0.05");
+        assert_eq!(money(-50), "-0.50");
+        assert_eq!(money(-1205), "-12.05");
+    }
+
+    #[test]
     fn limits_per_key_and_resets_each_minute() {
         let limiter = RateLimiter::default();
         let now = 1_893_456_000_000; // 2030-01-01T00:00:00Z
@@ -486,5 +523,16 @@ mod tests {
         assert!(!looks_like_email("ann example@x.com"));
         assert!(!looks_like_email("a@b@c.com"));
         assert_eq!(valid_email(" Ann@Example.COM ").unwrap(), "ann@example.com");
+    }
+
+    #[test]
+    fn local_network_addresses() {
+        let local = |text: &str| on_local_network(text.parse().unwrap());
+        for ip in ["127.0.0.1", "192.168.1.5", "10.0.0.1", "172.16.4.2", "169.254.1.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.5"] {
+            assert!(local(ip), "{ip} is local");
+        }
+        for ip in ["8.8.8.8", "172.32.0.1", "2001:4860::8888", "::ffff:8.8.8.8"] {
+            assert!(!local(ip), "{ip} is not local");
+        }
     }
 }

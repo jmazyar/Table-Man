@@ -646,7 +646,6 @@ async fn print_bill(State(st): State<St>, user: AuthUser, Query(which): Query<Wh
 
 /// An open bill as plain text lines `width` characters wide, for a receipt printer.
 fn bill_text(bill: &Value, width: usize) -> Vec<String> {
-    let money = |cents: i64| format!("{}.{:02}", cents / 100, (cents % 100).abs());
     let row = |left: &str, right: &str| {
         let space = width.saturating_sub(right.chars().count() + 1);
         let left: String = left.chars().take(space).collect();
@@ -854,7 +853,6 @@ async fn public_receipt(State(st): State<St>, P(token): P<String>) -> ApiResult 
 
 /// The receipt as plain text lines `width` characters wide, for a receipt printer.
 fn receipt_text(receipt: &Value, width: usize) -> Vec<String> {
-    let money = |cents: i64| format!("{}.{:02}", cents / 100, (cents % 100).abs());
     let row = |left: &str, right: &str| {
         let space = width.saturating_sub(right.chars().count() + 1);
         let left: String = left.chars().take(space).collect();

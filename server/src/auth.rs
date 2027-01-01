@@ -137,7 +137,10 @@ impl Jwt {
 
     pub fn issue(&self, restaurant_id: i64, staff_id: Option<i64>, version: i64) -> Result<String, ApiError> {
         let now = chrono::Utc::now().timestamp();
-        let claims = Claims { sub: restaurant_id.to_string(), ver: version, sid: staff_id, iat: now, exp: now + 7 * 24 * 3600 };
+        // Kitchen displays, checkout screens and kiosks stay signed in for months without anyone
+        // at them. Changing the password (or removing the account) still signs a device out at
+        // once, through the token version.
+        let claims = Claims { sub: restaurant_id.to_string(), ver: version, sid: staff_id, iat: now, exp: now + 365 * 24 * 3600 };
         encode(&Header::new(Algorithm::HS256), &claims, &self.encoding).map_err(internal)
     }
 
@@ -206,7 +209,7 @@ struct Account {
     name: Option<String>,
 }
 
-async fn register(State(st): State<St>, Body(account): Body<Account>) -> ApiResult {
+async fn register(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: axum::http::HeaderMap, Body(account): Body<Account>) -> ApiResult {
     let email = required(&account.email, 200)?;
     let password = required(&account.password, 200)?;
     let name = optional(&account.name, 120)?;
@@ -216,6 +219,12 @@ async fn register(State(st): State<St>, Body(account): Body<Account>) -> ApiResu
     let hash = hash_password(password).await?;
     let _guard = st.lock.lock().await;
     let mut c = st.db.acquire().await?;
+    // Once TableMan has its restaurant, strangers reaching it through the online link must not be
+    // able to add restaurants of their own to it: new ones come only from the restaurant's network.
+    let restaurants: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM owners").fetch_one(&mut *c).await?;
+    if restaurants > 0 && !st.cfg.open_registration && !on_local_network(client_ip(&st.cfg, &headers, peer.ip())) {
+        return Err(ApiError::new(axum::http::StatusCode::FORBIDDEN, "A new restaurant can be created only on the restaurant's own network."));
+    }
     if !email_available(&mut c, &email).await? {
         return Err(conflict("Email already registered"));
     }
@@ -228,16 +237,28 @@ async fn register(State(st): State<St>, Body(account): Body<Account>) -> ApiResu
         .fetch_one(&mut *c)
         .await;
     match result {
-        Ok(row) => token(&st, row.int("id")?, None, 0),
+        Ok(row) => {
+            let id = row.int("id")?;
+            // The first restaurant's owner set TableMan up: they manage its email account and
+            // backup folder (install.rs), even if restaurants are added or removed later.
+            if restaurants == 0 {
+                st.install.change(|settings| settings.installer = Some(id))?;
+            }
+            token(&st, id, None, 0)
+        }
         Err(e) if is_unique_violation(&e) => Err(conflict("Email already registered")),
         Err(e) => Err(e.into()),
     }
 }
 
-async fn login(State(st): State<St>, Body(account): Body<Account>) -> ApiResult {
+async fn login(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: axum::http::HeaderMap, Body(account): Body<Account>) -> ApiResult {
     let email = required(&account.email, 200)?.trim().to_lowercase();
     let password = required(&account.password, 200)?;
-    st.limiter.check(&format!("login-email:{email}"), 10)?;
+    // Guessing is limited per device and address; the looser limit per address alone stops
+    // guessing from many devices, without letting one stranger lock the owner out.
+    let ip = client_ip(&st.cfg, &headers, peer.ip());
+    st.limiter.check(&format!("login:{ip}:{email}"), 10)?;
+    st.limiter.check(&format!("login-email:{email}"), 30)?;
     let wrong = || unauthorized("Incorrect email or password");
     if password.len() > 72 {
         return Err(wrong());
@@ -334,7 +355,7 @@ async fn forgot_password(State(st): State<St>, Body(body): Body<EmailBody>) -> A
             "Someone asked to reset the password for your TableMan account.\n\n\
              Open this link within one hour to choose a new password:\n{}/?reset={reset}\n\n\
              If you did not ask for this, you can ignore this email.",
-            st.cfg.public_url
+            crate::util::link_base(&st.cfg)
         ),
     );
     ok()

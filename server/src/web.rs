@@ -75,7 +75,7 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
 const AREAS: [(&str, &str); 5] = [("floor", "Tables"), ("kitchen", "Kitchen"), ("orders", "Orders"), ("reservations", "Bookings"), ("waitlist", "Waitlist")];
 
 /// The page an app added to a home screen opens: a restaurant's guest page, the kitchen display,
-/// the checkout screen, one area of the dashboard (`hash`, such as "kitchen"), or else the
+/// the checkout screen, the self-order kiosk or self-checkout, one area of the dashboard (`hash`, such as "kitchen"), or else the
 /// dashboard.
 fn app_start(path: &str, query: Option<&str>, hash: Option<&str>) -> String {
     if let Some(slug) = guest_slug(path.trim_start_matches('/')) {
@@ -84,6 +84,12 @@ fn app_start(path: &str, query: Option<&str>, hash: Option<&str>) -> String {
     let asked = |page: &str| url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).any(|(key, value)| key == page && value == "1");
     if let Some(page) = ["kitchen", "checkout"].into_iter().find(|page| asked(*page)) {
         return format!("/?{page}=1");
+    }
+    let kiosk = url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).find(|(key, _)| key == "kiosk").map(|(_, value)| value.into_owned());
+    match kiosk.as_deref() {
+        Some("1") => return "/?kiosk=1".into(),
+        Some("scan") => return "/?kiosk=scan".into(),
+        _ => {}
     }
     match AREAS.iter().find(|(area, _)| hash == Some(*area)) {
         Some((area, _)) => format!("/?owner=1#{area}"),
@@ -137,6 +143,27 @@ pub(crate) fn logo_icon(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
     Some(png)
 }
 
+/// Icons made from logos, by logo hash and size, so a logo is not decoded and resized on every
+/// request. A changed logo has a new hash. Emptied when it holds 100, which is rarely reached.
+type LogoIcons = std::sync::Mutex<std::collections::HashMap<(String, u32), Vec<u8>>>;
+
+fn logo_icons() -> &'static LogoIcons {
+    static MADE: std::sync::OnceLock<LogoIcons> = std::sync::OnceLock::new();
+    MADE.get_or_init(Default::default)
+}
+
+pub(crate) fn kept_logo_icon(hash: &str, size: u32) -> Option<Vec<u8>> {
+    logo_icons().lock().unwrap_or_else(|e| e.into_inner()).get(&(hash.to_string(), size)).cloned()
+}
+
+pub(crate) fn keep_logo_icon(hash: String, size: u32, png: Vec<u8>) {
+    let mut made = logo_icons().lock().unwrap_or_else(|e| e.into_inner());
+    if made.len() >= 100 {
+        made.clear();
+    }
+    made.insert((hash, size), png);
+}
+
 fn logo_icon_url(slug: &str, hash: &str, size: u32) -> String {
     format!("/api/public/{slug}/icon/{size}?v={hash}")
 }
@@ -168,6 +195,8 @@ async fn manifest(st: &St, query: Option<&str>) -> Response {
     let mut name: String = match start.as_str() {
         "/?kitchen=1" => "TableMan kitchen display".into(),
         "/?checkout=1" => "TableMan checkout".into(),
+        "/?kiosk=1" => "TableMan kiosk".into(),
+        "/?kiosk=scan" => "TableMan self-checkout".into(),
         other => match other.strip_prefix("/?owner=1#").and_then(|hash| AREAS.iter().find(|(area, _)| *area == hash)) {
             Some((_, title)) => format!("TableMan {}", title.to_lowercase()),
             None => "TableMan".into(),
@@ -196,10 +225,20 @@ async fn manifest(st: &St, query: Option<&str>) -> Response {
     let body = json!({
         "name": name, "short_name": name, "id": start, "start_url": start, "scope": "/",
         "description": "Menus, table orders, reservations and team tools for restaurants.",
-        "display": "standalone", "background_color": "#f7f8f3", "theme_color": "#245b45",
+        "display": display(&start), "background_color": "#f7f8f3", "theme_color": "#245b45",
         "icons": icons,
     });
     ([(header::CONTENT_TYPE, "application/manifest+json"), (header::CACHE_CONTROL, "no-cache")], body.to_string()).into_response()
+}
+
+/// How an installed app opens: the screens guests or the kitchen look at fill the whole screen,
+/// with no bars of the phone or tablet; the others open as an app window.
+fn display(start: &str) -> &'static str {
+    if ["/?kitchen=1", "/?checkout=1", "/?kiosk=1", "/?kiosk=scan"].contains(&start) {
+        "fullscreen"
+    } else {
+        "standalone"
+    }
 }
 
 /// robots.txt and sitemap.xml, so search engines find every restaurant's guest page and leave the
@@ -262,7 +301,7 @@ pub(crate) fn origin(headers: &HeaderMap) -> Option<String> {
 }
 
 fn price(cents: i64) -> String {
-    format!("{}.{:02}", cents / 100, cents % 100)
+    crate::util::money(cents)
 }
 
 const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -424,6 +463,14 @@ mod tests {
         assert_eq!(app_start("", Some("owner=1"), Some("reservations")), "/?owner=1#reservations");
         assert_eq!(app_start("", Some("owner=1"), Some("staff")), "/?owner=1");
         assert_eq!(app_start("", Some("kitchen=1"), Some("orders")), "/?kitchen=1");
+        assert_eq!(app_start("", Some("kiosk=1"), None), "/?kiosk=1");
+        assert_eq!(app_start("", Some("kiosk=scan"), None), "/?kiosk=scan");
+        assert_eq!(app_start("", Some("kiosk=other"), None), "/?owner=1");
+        // Screens facing guests or the kitchen fill the screen; the dashboard opens as an app window.
+        assert_eq!(display("/?kiosk=scan"), "fullscreen");
+        assert_eq!(display("/?kitchen=1"), "fullscreen");
+        assert_eq!(display("/?owner=1#floor"), "standalone");
+        assert_eq!(display("/r/garden-table"), "standalone");
         assert_eq!(icon_size("icon-512.png"), Some(512));
         assert_eq!(icon_size("icon-9.png"), None);
         assert_eq!(icon(192).status(), StatusCode::OK);

@@ -8,7 +8,11 @@
 //! STRIPE_API_BASE, MOLLIE_API_BASE, PAYPAL_API_BASE, RAZORPAY_API_BASE, MERCADOPAGO_API_BASE and
 //! PAYSTACK_API_BASE point the calls elsewhere, for the checks' stand-in server.
 
-use std::{sync::OnceLock, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
 
 use axum::{
     extract::State,
@@ -36,6 +40,12 @@ const ONLINE: [&str; 6] = ["stripe", "mollie", "paypal", "razorpay", "mercadopag
 const ONLINE_SQL: &str = "('stripe','mollie','paypal','razorpay','mercadopago','paystack')";
 /// Unpaid online orders are cancelled after this long. Stripe's page expires a few minutes earlier.
 const PAY_WITHIN_MS: i64 = 35 * 60 * 1000;
+/// One payment is checked with its provider at most this often, however often pages ask.
+const CHECK_EVERY_MS: i64 = 5_000;
+/// Payments given up by the sweep whose page may still be paid are checked this long after,
+const LATE_FOR_MS: i64 = 24 * 60 * 60 * 1000;
+/// this often.
+const LATE_EVERY_MS: i64 = 10 * 60 * 1000;
 
 pub fn routes() -> Router<St> {
     Router::new()
@@ -102,10 +112,19 @@ pub(crate) fn key_hint(secret: &str) -> String {
     }
 }
 
-/// An amount in hundredths as the providers write it, such as 12.50. All of TableMan's currencies
-/// have two decimals.
-fn decimal(amount: i64) -> String {
-    format!("{}.{:02}", amount / 100, amount % 100)
+/// Whether a payment is due for a check with its provider; if so, it counts as checked now. The
+/// guest's receipt and order pages and the staff screens ask every few seconds, without signing in.
+pub(crate) fn due(payment: i64) -> bool {
+    static CHECKED: OnceLock<Mutex<HashMap<i64, i64>>> = OnceLock::new();
+    let now = now_ms();
+    let mut checked = CHECKED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if checked.get(&payment).is_some_and(|at| now - at < CHECK_EVERY_MS) {
+        return false;
+    }
+    // Old entries are dropped, so the list stays short.
+    checked.retain(|_, at| now - *at < 60_000);
+    checked.insert(payment, now);
+    true
 }
 
 /// A new reference for a payment at the provider: letters and digits, which every provider takes.
@@ -401,13 +420,10 @@ pub async fn refresh_order(st: &St, order_id: i64) -> Result<(), ApiError> {
         rows.iter().map(|row| -> Result<_, ApiError> { Ok((row.int("id")?, row.text("reference")?, Account::from_row(row)?)) }).collect::<Result<_, _>>()?
     };
     for (payment, reference, account) in pending {
-        let state = match account.provider.as_str() {
-            "mollie" => mollie::state(&account.secret, &reference).await?,
-            "paypal" => paypal::state(&account, &reference).await?,
-            "stripe" => stripe::state(&account.secret, &reference).await?,
-            _ => page_state(&account, &reference).await?,
-        };
-        match state {
+        if !due(payment) {
+            continue;
+        }
+        match state(&account, &reference).await? {
             PayState::Paid => mark_paid(st, payment, order_id).await?,
             PayState::Expired => set_payment(st, payment, "expired").await?,
             PayState::Open => {}
@@ -427,6 +443,16 @@ pub(crate) async fn page(account: &Account, amount: i64, currency: &str, title: 
         _ => return Err(bad("Unknown payment provider")),
     };
     Ok((reference, url))
+}
+
+/// The state of an online payment at its provider.
+async fn state(account: &Account, reference: &str) -> Result<PayState, ApiError> {
+    match account.provider.as_str() {
+        "mollie" => mollie::state(&account.secret, reference).await,
+        "paypal" => paypal::state(account, reference).await,
+        "stripe" => stripe::state(&account.secret, reference).await,
+        _ => page_state(account, reference).await,
+    }
 }
 
 pub(crate) async fn page_state(account: &Account, reference: &str) -> Result<PayState, ApiError> {
@@ -449,7 +475,8 @@ async fn mark_paid(st: &St, payment: i64, order_id: i64) -> Result<(), ApiError>
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
     // The guest's page and the sweep may both hear "paid" for the same payment: only the first counts.
-    let changed = sqlx::query("UPDATE payments SET status='paid', updated_at=$1 WHERE id=$2 AND status='pending'").bind(now).bind(payment).execute(&mut *tx).await?.rows_affected();
+    // An expired one is paid late (sweep_late): the order was cancelled, so it is shown for a refund.
+    let changed = sqlx::query("UPDATE payments SET status='paid', updated_at=$1 WHERE id=$2 AND status IN ('pending','expired')").bind(now).bind(payment).execute(&mut *tx).await?.rows_affected();
     if changed == 0 {
         return Ok(());
     }
@@ -517,498 +544,129 @@ async fn sweep(st: &St) -> Result<(), ApiError> {
         .bind(now - PAY_WITHIN_MS)
         .execute(&mut *c)
         .await?;
+    drop(c);
+    close_stale(st, now).await?;
+    let mut c = st.db.acquire().await?;
     sqlx::query("UPDATE payments SET status='expired', updated_at=$1 WHERE kind='online' AND status='pending' AND created_at < $2")
         .bind(now)
         .bind(now - 2 * PAY_WITHIN_MS)
         .execute(&mut *c)
         .await?;
+    drop(c);
+    sweep_late(st, now).await
+}
+
+/// Payments and their accounts, from a query with two numbers that selects p.id, p.order_id,
+/// p.reference and the account's columns.
+async fn with_accounts(st: &St, query: &str, first: i64, second: i64) -> Result<Vec<(i64, i64, String, Account)>, ApiError> {
+    let mut c = st.db.acquire().await?;
+    let rows = sqlx::query(query).bind(first).bind(second).fetch_all(&mut *c).await?;
+    rows.iter()
+        .map(|row| -> Result<_, ApiError> { Ok((row.int("id")?, row.int("order_id")?, row.text("reference")?, Account::from_row(row)?)) })
+        .collect()
+}
+
+/// Before the sweep gives up a payment, its page is closed where the provider allows it (some
+/// methods, such as a Mollie bank transfer, stay payable for days) and checked once more, so a
+/// guest who paid meanwhile is recorded. Stripe, Razorpay and Mercado Pago pages have expired by now.
+async fn close_stale(st: &St, now: i64) -> Result<(), ApiError> {
+    let stale = with_accounts(
+        st,
+        "SELECT p.id,p.order_id,p.reference,a.provider,a.secret,a.merchant_code,a.test_mode FROM payments p \
+         JOIN payment_accounts a ON a.owner_id=p.owner_id AND a.provider=p.provider \
+         WHERE p.kind='online' AND p.status='pending' AND p.order_id IS NOT NULL AND p.created_at >= $1 AND p.created_at < $2",
+        now - 2 * PAY_WITHIN_MS - LATE_FOR_MS,
+        now - 2 * PAY_WITHIN_MS,
+    )
+    .await?;
+    for (payment, order, reference, account) in stale {
+        match account.provider.as_str() {
+            "mollie" => mollie::cancel(&account.secret, &reference).await,
+            "razorpay" => razorpay::cancel(&account, &reference).await,
+            _ => {}
+        }
+        match state(&account, &reference).await {
+            Ok(PayState::Paid) => mark_paid(st, payment, order).await?,
+            // Closed for good: not asked again later (sweep_late).
+            Ok(PayState::Expired) => {
+                let mut c = st.db.acquire().await?;
+                sqlx::query("UPDATE payments SET status='expired', message='closed', updated_at=$1 WHERE id=$2 AND status='pending'")
+                    .bind(now)
+                    .bind(payment)
+                    .execute(&mut *c)
+                    .await?;
+            }
+            Ok(PayState::Open) => {}
+            Err(error) => tracing::warn!("Could not check the payment of order #{order}: {}", error.detail),
+        }
+    }
+    Ok(())
+}
+
+/// Mollie, Mercado Pago and Paystack payments can still go through after the sweep gave them up
+/// (a bank transfer, a page that cannot be closed). They are checked every ten minutes for a day;
+/// one paid is recorded and shown for a refund, as its order was cancelled. PayPal takes no money
+/// until TableMan captures it, so it is not asked again.
+async fn sweep_late(st: &St, now: i64) -> Result<(), ApiError> {
+    static LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let last = LAST.load(std::sync::atomic::Ordering::Relaxed);
+    if now - last < LATE_EVERY_MS {
+        return Ok(());
+    }
+    LAST.store(now, std::sync::atomic::Ordering::Relaxed);
+    // Given up by the sweep: expired long after it was made, not told "expired" by the provider.
+    let late = with_accounts(
+        st,
+        "SELECT p.id,p.order_id,p.reference,a.provider,a.secret,a.merchant_code,a.test_mode FROM payments p \
+         JOIN payment_accounts a ON a.owner_id=p.owner_id AND a.provider=p.provider \
+         WHERE p.kind='online' AND p.status='expired' AND p.order_id IS NOT NULL AND p.provider IN ('mollie','mercadopago','paystack') \
+         AND p.message IS NULL AND p.created_at >= $1 AND p.updated_at >= p.created_at + $2",
+        now - LATE_FOR_MS,
+        2 * PAY_WITHIN_MS,
+    )
+    .await?;
+    for (payment, order, reference, account) in late {
+        match state(&account, &reference).await {
+            Ok(PayState::Paid) => mark_paid(st, payment, order).await?,
+            Ok(_) => {}
+            Err(error) => tracing::warn!("Could not check the late payment of order #{order}: {}", error.detail),
+        }
+    }
     Ok(())
 }
 
 /// Stripe Checkout: https://docs.stripe.com/api/checkout/sessions. The payment page offers the
 /// methods the restaurant turned on in its Stripe dashboard: cards, Apple Pay, Google Pay, and
 /// local ones such as WeChat Pay, Alipay, iDEAL, Bancontact, BLIK or Klarna.
-pub(crate) mod stripe {
-    use super::*;
-
-    pub struct Session {
-        pub id: String,
-        pub url: String,
-    }
-
-    fn base() -> String {
-        std::env::var("STRIPE_API_BASE").unwrap_or_else(|_| "https://api.stripe.com".into()).trim_end_matches('/').to_string()
-    }
-
-    fn unavailable(detail: String) -> ApiError {
-        ApiError::new(StatusCode::BAD_GATEWAY, detail)
-    }
-
-    pub(crate) async fn call(secret: &str, path: &str, form: Option<&[(&str, String)]>) -> Result<Value, ApiError> {
-        let url = format!("{}{path}", base());
-        let request = match form {
-            Some(form) => client().post(url).form(form),
-            None => client().get(url),
-        };
-        let response = request
-            .bearer_auth(secret)
-            .send()
-            .await
-            .map_err(|e| unavailable(format!("Cannot reach Stripe. Check this computer's internet connection. ({e})")))?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            let message = body["error"]["message"].as_str().unwrap_or("the request was refused");
-            return Err(unavailable(format!("Stripe: {message}")));
-        }
-        Ok(body)
-    }
-
-    /// Checks that the key works for Checkout, and returns the account's name when the key may read it.
-    pub async fn check_key(secret: &str) -> Result<Option<String>, ApiError> {
-        call(secret, "/v1/checkout/sessions?limit=1", None)
-            .await
-            .map_err(|e| bad(format!("This key does not work for online payments. {}", e.detail)))?;
-        let account = call(secret, "/v1/account", None).await.ok();
-        Ok(account.and_then(|a| {
-            a["settings"]["dashboard"]["display_name"].as_str().or(a["business_profile"]["name"].as_str()).map(str::to_string)
-        }))
-    }
-
-    /// A payment page for `amount` hundredths of `currency` (all of TableMan's currencies have two
-    /// decimals at Stripe). The guest comes back to `return_url` whether they pay or not.
-    pub async fn create_session(secret: &str, amount: i64, currency: &str, title: &str, return_url: &str, order_id: i64) -> Result<Session, ApiError> {
-        page(secret, amount, currency, title, return_url, None, ("metadata[tableman_order]", order_id.to_string())).await
-    }
-
-    /// A payment page; `method` limits it to one payment method, such as alipay or twint.
-    pub async fn page(secret: &str, amount: i64, currency: &str, title: &str, return_url: &str, method: Option<&str>, tag: (&str, String)) -> Result<Session, ApiError> {
-        let expires = now_ms() / 1000 + 31 * 60; // Stripe needs at least 30 minutes
-        let mut form = vec![
-            ("mode", "payment".to_string()),
-            ("line_items[0][quantity]", "1".to_string()),
-            ("line_items[0][price_data][currency]", currency.to_lowercase()),
-            ("line_items[0][price_data][unit_amount]", amount.to_string()),
-            ("line_items[0][price_data][product_data][name]", title.to_string()),
-            ("success_url", return_url.to_string()),
-            ("cancel_url", return_url.to_string()),
-            tag,
-            ("expires_at", expires.to_string()),
-        ];
-        if let Some(method) = method {
-            form.push(("payment_method_types[0]", method.to_string()));
-        }
-        let body = call(secret, "/v1/checkout/sessions", Some(&form[..])).await?;
-        match (body["id"].as_str(), body["url"].as_str()) {
-            (Some(id), Some(url)) => Ok(Session { id: id.to_string(), url: url.to_string() }),
-            _ => Err(unavailable("Stripe did not return a payment page.".into())),
-        }
-    }
-
-    pub async fn state(secret: &str, id: &str) -> Result<PayState, ApiError> {
-        let body = call(secret, &format!("/v1/checkout/sessions/{}", safe_reference(id)?), None).await?;
-        Ok(if body["payment_status"] == "paid" {
-            PayState::Paid
-        } else if body["status"] == "expired" {
-            PayState::Expired
-        } else {
-            PayState::Open
-        })
-    }
-}
+pub(crate) mod stripe;
 
 /// Mollie: https://docs.mollie.com/reference/create-payment. The payment page offers the methods
 /// turned on in the Mollie dashboard: cards, iDEAL, Bancontact, TWINT, Klarna, PayPal and more.
 /// MOLLIE_API_BASE points it elsewhere, for the checks' stand-in server.
-pub(crate) mod mollie {
-    use super::*;
-
-    fn base() -> String {
-        std::env::var("MOLLIE_API_BASE").unwrap_or_else(|_| "https://api.mollie.com".into()).trim_end_matches('/').to_string()
-    }
-
-    pub(crate) async fn call(key: &str, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
-        let mut request = client().request(method, format!("{}{path}", base())).bearer_auth(key);
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let response = request
-            .send()
-            .await
-            .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("Cannot reach Mollie. Check this computer's internet connection. ({e})")))?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            let message = body["detail"].as_str().or(body["title"].as_str()).unwrap_or("the request was refused");
-            return Err(ApiError::new(StatusCode::BAD_GATEWAY, format!("Mollie: {message}")));
-        }
-        Ok(body)
-    }
-
-    /// Checks the key and returns the name of the website profile it belongs to.
-    pub async fn check_key(key: &str) -> Result<Option<String>, ApiError> {
-        let profile = call(key, reqwest::Method::GET, "/v2/profiles/me", None)
-            .await
-            .map_err(|e| bad(format!("This key does not work for online payments. {}", e.detail)))?;
-        Ok(profile["name"].as_str().map(str::to_string))
-    }
-
-    /// A payment page; `method` limits it to one payment method, such as ideal or twint.
-    /// Returns the payment id and the page's address.
-    pub async fn create_payment(key: &str, amount: i64, currency: &str, title: &str, return_url: &str, method: Option<&str>, reference: &str) -> Result<(String, String), ApiError> {
-        let mut body = json!({
-            "amount": {"currency": currency, "value": decimal(amount)},
-            "description": title.chars().take(250).collect::<String>(),
-            "redirectUrl": return_url,
-            "cancelUrl": return_url,
-            "metadata": {"tableman": reference},
-        });
-        if let Some(method) = method {
-            body["method"] = json!(method);
-        }
-        let payment = call(key, reqwest::Method::POST, "/v2/payments", Some(body)).await?;
-        match (payment["id"].as_str(), payment["_links"]["checkout"]["href"].as_str()) {
-            (Some(id), Some(url)) => Ok((id.to_string(), url.to_string())),
-            _ => Err(ApiError::new(StatusCode::BAD_GATEWAY, "Mollie did not return a payment page.")),
-        }
-    }
-
-    pub async fn create(key: &str, amount: i64, currency: &str, title: &str, return_url: &str, order_id: i64) -> Result<(String, String), ApiError> {
-        create_payment(key, amount, currency, title, return_url, None, &format!("order {order_id}")).await
-    }
-
-    pub async fn state(key: &str, id: &str) -> Result<PayState, ApiError> {
-        let payment = call(key, reqwest::Method::GET, &format!("/v2/payments/{}", safe_reference(id)?), None).await?;
-        Ok(match payment["status"].as_str().unwrap_or("") {
-            "paid" => PayState::Paid,
-            "canceled" | "expired" | "failed" => PayState::Expired,
-            _ => PayState::Open,
-        })
-    }
-
-    /// Cancels a payment nobody has paid yet. Mollie refuses for methods that cannot be cancelled.
-    pub async fn cancel(key: &str, id: &str) {
-        if let Ok(id) = safe_reference(id) {
-            let _ = call(key, reqwest::Method::DELETE, &format!("/v2/payments/{id}"), None).await;
-        }
-    }
-}
+pub(crate) mod mollie;
 
 /// PayPal Orders: https://developer.paypal.com/docs/api/orders/v2. The guest approves the payment
 /// on PayPal's page (with a PayPal account or a card); TableMan then captures it. The app's client
-/// id and secret get a short-lived token for each call. PAYPAL_API_BASE points it elsewhere, for
-/// the checks' stand-in server.
-pub(crate) mod paypal {
-    use super::*;
-
-    fn base(sandbox: bool) -> String {
-        match std::env::var("PAYPAL_API_BASE") {
-            Ok(base) => base.trim_end_matches('/').to_string(),
-            Err(_) if sandbox => "https://api-m.sandbox.paypal.com".into(),
-            Err(_) => "https://api-m.paypal.com".into(),
-        }
-    }
-
-    fn unavailable(detail: String) -> ApiError {
-        ApiError::new(StatusCode::BAD_GATEWAY, detail)
-    }
-
-    fn message(body: &Value) -> String {
-        [&body["details"][0]["description"], &body["message"], &body["error_description"]]
-            .iter()
-            .find_map(|v| v.as_str())
-            .unwrap_or("the request was refused")
-            .to_string()
-    }
-
-    async fn token(client_id: &str, secret: &str, sandbox: bool) -> Result<String, ApiError> {
-        let response = client()
-            .post(format!("{}/v1/oauth2/token", base(sandbox)))
-            .basic_auth(client_id, Some(secret))
-            .form(&[("grant_type", "client_credentials")])
-            .send()
-            .await
-            .map_err(|e| unavailable(format!("Cannot reach PayPal. Check this computer's internet connection. ({e})")))?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        match body["access_token"].as_str() {
-            Some(token) if status.is_success() => Ok(token.to_string()),
-            _ => Err(unavailable(format!("PayPal: {}", message(&body)))),
-        }
-    }
-
-    async fn call(account: &Account, method: reqwest::Method, path: &str, body: Option<Value>, request_id: Option<&str>) -> Result<Value, ApiError> {
-        let token = token(&account.client_id, &account.secret, account.test_mode).await?;
-        let mut request = client().request(method, format!("{}{path}", base(account.test_mode))).bearer_auth(token);
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        if let Some(id) = request_id {
-            request = request.header("PayPal-Request-Id", id);
-        }
-        let response = request.send().await.map_err(|e| unavailable(format!("Cannot reach PayPal. Check this computer's internet connection. ({e})")))?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
-            return Err(unavailable(format!("PayPal: {}", message(&body))));
-        }
-        Ok(body)
-    }
-
-    /// Checks the client id and secret, first with live PayPal, then with the sandbox. Returns
-    /// whether they belong to the sandbox (test money).
-    pub async fn check_key(client_id: &str, secret: &str) -> Result<bool, ApiError> {
-        if token(client_id, secret, false).await.is_ok() {
-            return Ok(false);
-        }
-        token(client_id, secret, true)
-            .await
-            .map(|_| true)
-            .map_err(|e| bad(format!("PayPal does not accept this client ID and secret. {}", e.detail)))
-    }
-
-    /// A PayPal page to approve the payment. Returns the PayPal order id and the page's address.
-    pub(crate) async fn create(account: &Account, amount: i64, currency: &str, title: &str, return_url: &str, order_id: i64) -> Result<(String, String), ApiError> {
-        create_order(account, amount, currency, title, return_url, &format!("order-{order_id}")).await
-    }
-
-    pub(crate) async fn create_order(account: &Account, amount: i64, currency: &str, title: &str, return_url: &str, reference: &str) -> Result<(String, String), ApiError> {
-        let body = json!({
-            "intent": "CAPTURE",
-            "purchase_units": [{
-                "custom_id": reference,
-                "description": title.chars().take(120).collect::<String>(),
-                "amount": {"currency_code": currency, "value": decimal(amount)},
-            }],
-            "payment_source": {"paypal": {"experience_context": {
-                "return_url": return_url, "cancel_url": return_url, "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING",
-            }}},
-        });
-        let order = call(account, reqwest::Method::POST, "/v2/checkout/orders", Some(body), Some(&format!("tableman-{reference}-{}", now_ms()))).await?;
-        let link = order["links"].as_array().into_iter().flatten().find(|l| l["rel"] == "payer-action" || l["rel"] == "approve").and_then(|l| l["href"].as_str());
-        match (order["id"].as_str(), link) {
-            (Some(id), Some(url)) => Ok((id.to_string(), url.to_string())),
-            _ => Err(unavailable("PayPal did not return a payment page.".into())),
-        }
-    }
-
-    fn captured(order: &Value) -> Option<&str> {
-        order["purchase_units"][0]["payments"]["captures"][0]["status"].as_str()
-    }
-
-    /// An approved payment is captured here, once: PayPal answers a repeated capture with the
-    /// same request id like the first one.
-    pub(crate) async fn state(account: &Account, id: &str) -> Result<PayState, ApiError> {
-        let id = safe_reference(id)?;
-        let mut order = call(account, reqwest::Method::GET, &format!("/v2/checkout/orders/{id}"), None, None).await?;
-        if order["status"] == "APPROVED" {
-            order = call(account, reqwest::Method::POST, &format!("/v2/checkout/orders/{id}/capture"), Some(json!({})), Some(&format!("tableman-capture-{id}"))).await?;
-        }
-        Ok(match (order["status"].as_str().unwrap_or(""), captured(&order)) {
-            ("COMPLETED", Some("COMPLETED")) => PayState::Paid,
-            ("COMPLETED", Some("DECLINED" | "FAILED")) | ("VOIDED", _) => PayState::Expired,
-            _ => PayState::Open,
-        })
-    }
-}
+/// id and secret get a short-lived token, kept until shortly before it expires. PAYPAL_API_BASE
+/// points it elsewhere, for the checks' stand-in server.
+pub(crate) mod paypal;
 
 /// Razorpay Payment Links: https://razorpay.com/docs/api/payments/payment-links. The page takes
 /// UPI (Google Pay, PhonePe, Paytm), cards, net banking and wallets. The key id and secret are
 /// sent as HTTP basic authentication.
-pub(crate) mod razorpay {
-    use super::*;
-
-    fn explain(body: &Value) -> Option<&str> {
-        body["error"]["description"].as_str()
-    }
-
-    fn request(account_id: &str, secret: &str, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        client().request(method, format!("{}{path}", api_base("RAZORPAY_API_BASE", "https://api.razorpay.com"))).basic_auth(account_id, Some(secret))
-    }
-
-    pub async fn check_key(key_id: &str, secret: &str) -> Result<(), ApiError> {
-        send_json("Razorpay", request(key_id, secret, reqwest::Method::GET, "/v1/payments?count=1"), explain)
-            .await
-            .map(|_| ())
-            .map_err(|e| bad(format!("Razorpay does not accept this key ID and secret. {}", e.detail)))
-    }
-
-    /// Returns the payment link's id and address.
-    pub(crate) async fn create(account: &Account, amount: i64, currency: &str, title: &str, return_url: &str, reference: &str) -> Result<(String, String), ApiError> {
-        let body = json!({
-            "amount": amount, "currency": currency, "accept_partial": false,
-            "description": title.chars().take(250).collect::<String>(),
-            "reference_id": reference, "callback_url": return_url, "callback_method": "get",
-            "expire_by": now_ms() / 1000 + 31 * 60,
-            "notify": {"sms": false, "email": false}, "reminder_enable": false,
-        });
-        let link = send_json("Razorpay", request(&account.client_id, &account.secret, reqwest::Method::POST, "/v1/payment_links").json(&body), explain).await?;
-        match (link["id"].as_str(), link["short_url"].as_str()) {
-            (Some(id), Some(url)) => Ok((id.to_string(), url.to_string())),
-            _ => Err(ApiError::new(StatusCode::BAD_GATEWAY, "Razorpay did not return a payment page.")),
-        }
-    }
-
-    pub(crate) async fn state(account: &Account, id: &str) -> Result<PayState, ApiError> {
-        let path = format!("/v1/payment_links/{}", safe_reference(id)?);
-        let link = send_json("Razorpay", request(&account.client_id, &account.secret, reqwest::Method::GET, &path), explain).await?;
-        Ok(match link["status"].as_str().unwrap_or("") {
-            "paid" => PayState::Paid,
-            "cancelled" | "expired" => PayState::Expired,
-            _ => PayState::Open,
-        })
-    }
-
-    pub(crate) async fn cancel(account: &Account, id: &str) {
-        if let Ok(id) = safe_reference(id) {
-            let path = format!("/v1/payment_links/{id}/cancel");
-            let _ = send_json("Razorpay", request(&account.client_id, &account.secret, reqwest::Method::POST, &path), explain).await;
-        }
-    }
-}
+pub(crate) mod razorpay;
 
 /// Mercado Pago Checkout Pro: https://www.mercadopago.com/developers/en/reference. The page takes
 /// cards, Pix, account money and local methods; payments are found by their external reference.
-pub(crate) mod mercadopago {
-    use super::*;
-
-    fn explain(body: &Value) -> Option<&str> {
-        body["message"].as_str()
-    }
-
-    fn request(token: &str, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        client().request(method, format!("{}{path}", api_base("MERCADOPAGO_API_BASE", "https://api.mercadopago.com"))).bearer_auth(token)
-    }
-
-    /// Checks the access token and returns the account's nickname.
-    pub async fn check_key(token: &str) -> Result<Option<String>, ApiError> {
-        let me = send_json("Mercado Pago", request(token, reqwest::Method::GET, "/users/me"), explain)
-            .await
-            .map_err(|e| bad(format!("This access token does not work. {}", e.detail)))?;
-        Ok(me["nickname"].as_str().map(str::to_string))
-    }
-
-    /// Returns the payment page's address; the page can be paid for 30 minutes.
-    pub async fn create(token: &str, amount: i64, currency: &str, title: &str, return_url: &str, reference: &str) -> Result<String, ApiError> {
-        let until = chrono::Utc::now() + chrono::Duration::minutes(30);
-        let body = json!({
-            "items": [{"title": title.chars().take(250).collect::<String>(), "quantity": 1, "unit_price": amount as f64 / 100.0, "currency_id": currency}],
-            "back_urls": {"success": return_url, "failure": return_url, "pending": return_url},
-            "external_reference": reference,
-            "expires": true,
-            "expiration_date_to": until.format("%Y-%m-%dT%H:%M:%S%.3f+00:00").to_string(),
-        });
-        let preference = send_json("Mercado Pago", request(token, reqwest::Method::POST, "/checkout/preferences").json(&body), explain).await?;
-        preference["init_point"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "Mercado Pago did not return a payment page."))
-    }
-
-    /// Paid once one of the page's payments is approved. A declined card can be tried again on
-    /// the same page, so it does not end the payment.
-    pub async fn state(token: &str, reference: &str) -> Result<PayState, ApiError> {
-        let path = format!("/v1/payments/search?external_reference={}", safe_reference(reference)?);
-        let found = send_json("Mercado Pago", request(token, reqwest::Method::GET, &path), explain).await?;
-        let approved = found["results"].as_array().into_iter().flatten().any(|p| p["status"] == "approved");
-        Ok(if approved { PayState::Paid } else { PayState::Open })
-    }
-}
+pub(crate) mod mercadopago;
 
 /// Paystack: https://paystack.com/docs/api/transaction. The page takes cards, bank transfers,
 /// USSD and mobile money, by country.
-pub(crate) mod paystack {
-    use super::*;
-
-    fn explain(body: &Value) -> Option<&str> {
-        body["message"].as_str()
-    }
-
-    fn request(secret: &str, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        client().request(method, format!("{}{path}", api_base("PAYSTACK_API_BASE", "https://api.paystack.co"))).bearer_auth(secret)
-    }
-
-    pub async fn check_key(secret: &str) -> Result<(), ApiError> {
-        send_json("Paystack", request(secret, reqwest::Method::GET, "/transaction?perPage=1"), explain)
-            .await
-            .map(|_| ())
-            .map_err(|e| bad(format!("This key does not work. {}", e.detail)))
-    }
-
-    /// Returns the payment page's address.
-    pub async fn create(secret: &str, amount: i64, currency: &str, return_url: &str, reference: &str, email: &str) -> Result<String, ApiError> {
-        let body = json!({
-            "amount": amount, "currency": currency, "email": email, "reference": reference,
-            "callback_url": return_url, "metadata": {"cancel_action": return_url},
-        });
-        let answer = send_json("Paystack", request(secret, reqwest::Method::POST, "/transaction/initialize").json(&body), explain).await?;
-        answer["data"]["authorization_url"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| ApiError::new(StatusCode::BAD_GATEWAY, "Paystack did not return a payment page."))
-    }
-
-    pub async fn state(secret: &str, reference: &str) -> Result<PayState, ApiError> {
-        let path = format!("/transaction/verify/{}", safe_reference(reference)?);
-        let answer = send_json("Paystack", request(secret, reqwest::Method::GET, &path), explain).await?;
-        Ok(match answer["data"]["status"].as_str().unwrap_or("") {
-            "success" => PayState::Paid,
-            "reversed" => PayState::Expired,
-            _ => PayState::Open,
-        })
-    }
-}
+pub(crate) mod paystack;
 
 /// SumUp's API: https://developer.sumup.com/api. Used for SumUp Solo card readers (terminals.rs).
 /// SUMUP_API_BASE points it elsewhere, for the checks' stand-in server.
-pub(crate) mod sumup {
-    use super::*;
-
-    fn base() -> String {
-        std::env::var("SUMUP_API_BASE").unwrap_or_else(|_| "https://api.sumup.com".into()).trim_end_matches('/').to_string()
-    }
-
-    /// Calls SumUp with a JSON body, or without one. `Ok(None)` is a "not found" answer.
-    pub(crate) async fn call(key: &str, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Option<Value>, ApiError> {
-        let mut request = client().request(method, format!("{}{path}", base())).bearer_auth(key);
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let response = request
-            .send()
-            .await
-            .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("Cannot reach SumUp. Check this computer's internet connection. ({e})")))?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        if status == reqwest::StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        if !status.is_success() {
-            return Err(ApiError::new(StatusCode::BAD_GATEWAY, format!("SumUp: {}", message(&body))));
-        }
-        Ok(Some(body))
-    }
-
-    /// SumUp's explanation in an error answer, which comes in a few shapes.
-    fn message(body: &Value) -> String {
-        let errors = &body["errors"];
-        [&body["message"], &body["detail"], &errors["detail"], &body["error_message"]]
-            .iter()
-            .find_map(|v| v.as_str())
-            .map(str::to_string)
-            .or_else(|| errors.as_object().and_then(|e| e.iter().next()).map(|(field, problem)| format!("{field} {}", problem[0].as_str().unwrap_or("is invalid"))))
-            .unwrap_or_else(|| "the request was refused".into())
-    }
-
-    /// Checks that the key works for this merchant's card readers.
-    pub async fn check_key(key: &str, merchant: &str) -> Result<(), ApiError> {
-        match call(key, reqwest::Method::GET, &format!("/v0.1/merchants/{merchant}/readers"), None).await {
-            Ok(Some(_)) => Ok(()),
-            Ok(None) => Err(bad("SumUp does not know this merchant code. Check it in your SumUp profile.")),
-            Err(error) => Err(bad(format!("This key does not work for card readers. {}", error.detail))),
-        }
-    }
-}
+pub(crate) mod sumup;
 
 #[cfg(test)]
 mod tests {

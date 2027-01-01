@@ -35,6 +35,11 @@ use crate::{
     St,
 };
 
+/// An order's status once paid: a served one is done; one from the kiosk goes to the kitchen, and
+/// goods scanned at the self-checkout are handed over already.
+const PAID_STATUS: &str = "CASE WHEN status='ready' THEN 'completed' \
+    WHEN status='awaiting_payment' AND source='self_checkout' THEN 'completed' WHEN status='awaiting_payment' THEN 'new' ELSE status END";
+
 /// A payment nobody finished on the reader is given up after this long.
 const GIVE_UP_MS: i64 = 15 * 60 * 1000;
 /// For Stripe calls that send no fields.
@@ -252,9 +257,11 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
     // What is owed now: these orders are the ones the payment covers.
     let (ids, amount, currency, title, email, payment) = {
         let _guard = st.lock.lock().await;
-        let mut c = st.db.acquire().await?;
+        // One transaction, so a bank code that cannot be made leaves no payment behind to block the bill.
+        let mut c = st.db.begin().await?;
         let mut sql = Sql::new("SELECT o.id,o.total,o.paid_part,o.items,o.currency,r.name,r.email,r.bank_details FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.owner_id=");
-        sql.arg(owner).push(" AND o.payment_status='unpaid' AND o.status NOT IN ('cancelled','awaiting_payment')");
+        // An order from the kiosk waits for this payment before the kitchen sees it (kiosk.rs).
+        sql.arg(owner).push(" AND o.payment_status='unpaid' AND o.status<>'cancelled' AND (o.status<>'awaiting_payment' OR o.source IN ('kiosk','self_checkout'))");
         let title = match (body.table_number, body.order_id) {
             (Some(table), None) => {
                 sql.push(" AND o.table_number=").arg(table);
@@ -288,15 +295,16 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             return Err(bad("The tip cannot be more than the bill."));
         }
         let amount = part + tip;
-        // Guests splitting a bill pay one after the other, so two never pay for the same part.
-        let open = sqlx::query("SELECT order_ids,split FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='pending' AND created_at > $2")
+        // One payment at a time for the same orders: guests splitting a bill pay one after the
+        // other, and a bill on a reader cannot also be paid at the checkout screen.
+        let open = sqlx::query("SELECT order_ids FROM payments WHERE owner_id=$1 AND kind='terminal' AND status='pending' AND created_at > $2")
             .bind(owner)
             .bind(now_ms() - GIVE_UP_MS)
             .fetch_all(&mut *c)
             .await?;
         for other in &open {
             let covers: Vec<i64> = serde_json::from_str(&other.text_opt("order_ids")?.unwrap_or_default()).unwrap_or_default();
-            if (split.is_some() || other.text_opt("split")?.is_some()) && covers.iter().any(|id| ids.contains(id)) {
+            if covers.iter().any(|id| ids.contains(id)) {
                 return Err(conflict("Another payment for this bill is in progress. Finish or cancel it first."));
             }
         }
@@ -330,6 +338,7 @@ async fn charge(State(st): State<St>, user: AuthUser, headers: HeaderMap, Body(b
             let code = crate::bankqr::payload(&details, amount, &format!("TM{payment}"), &title)?;
             sqlx::query("UPDATE payments SET qr=$1 WHERE id=$2").bind(code).bind(payment).execute(&mut *c).await?;
         }
+        c.commit().await?;
         let title = format!("{title} · {}", rows[0].text("name")?);
         (ids, amount, currency, title, rows[0].text("email")?, payment)
     };
@@ -446,8 +455,16 @@ enum Outcome {
     Failed(String),
 }
 
-/// Asks the provider about a payment that is still open; a finished one is recorded.
+/// Asks the provider about a payment that is still open; a finished one is recorded. Pages ask
+/// every few seconds, so one payment is checked at most every few seconds (payments::due).
 pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
+    if !payments::due(payment) {
+        return Ok(());
+    }
+    check(st, payment).await
+}
+
+async fn check(st: &St, payment: i64) -> Result<(), ApiError> {
     let row = {
         let mut c = st.db.acquire().await?;
         sqlx::query(
@@ -514,6 +531,13 @@ pub(crate) async fn refresh(st: &St, payment: i64) -> Result<(), ApiError> {
         Outcome::Paid => record_paid(st, payment, method == "cash").await,
         Outcome::Failed(message) if status == "pending" => finish(st, payment, "failed", &message).await,
         _ if status == "pending" && now_ms() - row.int("created_at")? > GIVE_UP_MS => {
+            if method != "card" && !staff_confirmed(&method) {
+                // A payment page may stay open longer than this: it is closed where the provider
+                // allows it and checked once more, so a guest who paid meanwhile is recorded.
+                if let Err(error) = cancel_code(st, row.int("owner_id")?, payment, &row.text("provider")?, &method).await {
+                    tracing::warn!("Could not close payment {payment} with the provider: {}", error.detail);
+                }
+            }
             let message = match method.as_str() {
                 "card" => "No answer from the card reader. Check the reader, then charge again.",
                 "cash" => "Nobody confirmed the cash payment.",
@@ -643,7 +667,7 @@ async fn record_paid(st: &St, payment: i64, settled_elsewhere: bool) -> Result<(
             sql.arg(items).push(", paid_part=").arg(order.paid_part).push(", updated_at=").arg(now);
             if order.paid_part >= order.total {
                 sql.push(", payment_status='paid', payment_method=").arg(paid_with).push(", paid_at=").arg(now);
-                sql.push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END");
+                sql.push(", status=").push(PAID_STATUS);
             }
             sql.push(" WHERE id=").arg(order.id);
             sql.query().execute(&mut *tx).await?;
@@ -661,7 +685,7 @@ async fn record_paid(st: &St, payment: i64, settled_elsewhere: bool) -> Result<(
             sqlx::query("UPDATE payments SET attention=$1, refund=$2 WHERE id=$3").bind(reason).bind(extra).bind(payment).execute(&mut *tx).await?;
         }
         let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method=");
-        sql.arg(paid_with).push(", paid_at=").arg(now).push(", updated_at=").arg(now).push(", status=CASE WHEN status='ready' THEN 'completed' ELSE status END WHERE owner_id=").arg(owner);
+        sql.arg(paid_with).push(", paid_at=").arg(now).push(", updated_at=").arg(now).push(", status=").push(PAID_STATUS).push(" WHERE owner_id=").arg(owner);
         sql.push(" AND payment_status='unpaid' AND status<>'cancelled' AND id IN ");
         sql.ids(&ids);
         sql.query().execute(&mut *tx).await?;
@@ -817,7 +841,11 @@ async fn simulate(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiRes
     let reader = view["reader"].as_str().unwrap_or("").split_once(':').map(|(_, id)| id.to_string()).unwrap_or_default();
     stripe::call(&account.secret, &format!("/v1/test_helpers/terminal/readers/{}/present_payment_method", safe_id(&reader)?), Some(NO_FORM)).await?;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    status(State(st), user, P(id)).await
+    // Checked now, even if the staff screen asked a moment ago.
+    if let Err(error) = check(&st, id).await {
+        tracing::warn!("Could not check card reader payment {id}: {}", error.detail);
+    }
+    payment_view(&st, user.restaurant_id, id).await
 }
 
 /// Checks open reader payments, in case the staff screen was closed before the guest paid.

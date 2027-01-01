@@ -45,7 +45,6 @@ pub async fn daily(st: St) {
 }
 
 /// A copy made now, named with the date and time.
-#[allow(dead_code)]
 pub async fn backup_now(st: &St) -> Result<PathBuf, String> {
     if !sqlite(st) {
         return Err("TableMan uses PostgreSQL here: back it up with pg_dump.".into());
@@ -59,20 +58,26 @@ async fn copy(st: &St, path: PathBuf) -> Result<PathBuf, String> {
     let target = path.to_string_lossy().replace('\'', "''");
     sqlx::query(&format!("VACUUM INTO '{target}'")).execute(&st.db).await.map_err(|e| failed(&e))?;
     prune(&folder(st));
-    if let Err(error) = mirror(st, &path) {
+    if let Err(error) = mirror(st, &path).await {
         tracing::warn!("{error}");
     }
     Ok(path)
 }
 
-/// Copies a backup to the chosen backup folder, if there is one.
-fn mirror(st: &St, path: &Path) -> Result<(), String> {
+/// Copies a backup to the chosen backup folder, if there is one. Copying the whole database to a
+/// USB stick or network folder can take a while, so it runs off the async workers.
+async fn mirror(st: &St, path: &Path) -> Result<(), String> {
     let Some(extra) = st.install.get().backup_folder else { return Ok(()) };
     let extra = PathBuf::from(extra);
     let name = path.file_name().ok_or("Backup without a name")?;
-    fs::copy(path, extra.join(name)).map_err(|e| format!("Could not copy the backup to {}: {e}", extra.display()))?;
-    prune(&extra);
-    Ok(())
+    let (source, target) = (path.to_path_buf(), extra.join(name));
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        fs::copy(&source, &target).map_err(|e| format!("Could not copy the backup to {}: {e}", extra.display()))?;
+        prune(&extra);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Could not copy the backup: {e}"))?
 }
 
 /// Copies the latest backup to the chosen backup folder now, making today's first if needed.
@@ -85,7 +90,7 @@ pub async fn copy_latest(st: &St) -> Result<(), String> {
         // Making it copies it as well.
         return copy(st, today).await.map(|_| ());
     }
-    mirror(st, &today)
+    mirror(st, &today).await
 }
 
 /// The backup files in a folder, oldest first (their names sort by date).
@@ -106,7 +111,6 @@ fn prune(folder: &Path) {
 }
 
 /// A sentence about the latest backup, for the control panel.
-#[allow(dead_code)]
 pub fn note(st: &St) -> String {
     if !sqlite(st) {
         return "PostgreSQL: back it up with pg_dump.".into();

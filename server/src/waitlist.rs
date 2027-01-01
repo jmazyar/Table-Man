@@ -130,7 +130,7 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
     if status == "called" && row.text("status")? != "called" {
         if let Some(contact) = row.text_opt("contact")?.filter(|contact| looks_like_email(contact)) {
             let name = row.text("name")?;
-            let link = format!("{}/r/{}?wait={}#wait", st.cfg.public_url, row.text("slug")?, row.text("public_token")?);
+            let link = format!("{}/r/{}?wait={}#wait", crate::util::link_base(&st.cfg), row.text("slug")?, row.text("public_token")?);
             st.mailer.send(
                 &contact,
                 &format!("Your table at {name} is ready"),

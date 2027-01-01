@@ -249,6 +249,34 @@ The same code is printed on the bill from the **Tables** screen (**Print bill**)
 
 The screen goes back to the start after two minutes without a touch. To leave it, tap **Staff** and enter your password.
 
+## Self-order kiosk
+
+A touch screen where guests order and pay by themselves, like the ordering screens in fast-food restaurants. Turn on **Self-order kiosk** under **More → Add-ons**, choose what it offers under **More → Self-order kiosk**, then tap **Open the kiosk** on a tablet signed in as a member of staff. The first touch fills the screen, and the screen stays awake.
+
+1. The guest touches **Touch to order** and chooses **Eat here** or **Take away**.
+2. They pick a category and tap dishes to see the photo and description, choose how many and tap **Add to order**. Sold-out dishes show but cannot be added. The order and its total, with tax, stay in view; a guest can change the language when the menu has more than one.
+3. They tap **Pay** and choose how:
+   - **Card**: the amount goes to the card reader (see [Card readers](#card-readers)).
+   - **Their phone**: the same ways to pay as on the checkout screen (a provider's payment page, WeChat Pay, your bank transfer code and so on), each shown by name; the guest scans a code and pays on the phone.
+   - **Pay at the counter**: the order goes in unpaid, and staff take the payment at the counter.
+4. The screen shows **Your number is 42** in large type, and prints the number on the receipt printer when one is set up. Orders paid at the kiosk reach the kitchen once paid; orders paid at the counter reach it at once.
+
+Each order gets a short number, which starts again at 1 every day. Staff see it on the Orders and Kitchen screens and on kitchen tickets, marked as from the kiosk, so they can call it out when the food is ready.
+
+Under **More → Self-order kiosk** you choose the ways to pay, whether guests can eat in, take away or both, and whether the number is printed. A bank transfer at the kiosk still needs a member of staff to tap **Staff: payment received** once the money arrives, so it suits a kiosk near the counter.
+
+The kiosk is for strangers: after a minute without a touch it asks **Are you still there?**, and if nobody answers it starts over and drops the unfinished order. To leave it, tap **Staff** and enter your password. To open it by itself on that tablet every time, keep the tablet on the **Self-order kiosk** screen (see [Screens](#screens)), or add it to the home screen; it then opens full screen.
+
+## Self-checkout
+
+The same screen for shops and counters where guests take items themselves, like a supermarket self-checkout. Give each item its barcode in the menu (**Menu**, the **Barcode** field), then tap **Open the self-checkout** under **More → Self-order kiosk**.
+
+- The guest touches **Touch to start** and scans each item with a barcode scanner (USB or Bluetooth, the kind that types the code), with **Scan with camera** on tablets whose browser can read barcodes, or types the code by hand.
+- An unknown code shows a clear message. Each item can be added again, taken down or removed.
+- They pay as at the kiosk (card, phone or at the counter), and get a receipt: printed on the receipt printer when one is set up, or scanned to their phone.
+
+Orders from the self-checkout are takeaway and count as done once paid, so they do not go to the kitchen.
+
 ## Waitlist
 
 For walk-ins when every table is taken. Turn on **Waitlist** under **More → Add-ons**, then print the **Waitlist code for the door** from **More → Links & QR** and put it by the door.

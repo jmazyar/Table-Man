@@ -24,7 +24,7 @@ use crate::{
     St,
 };
 
-const ITEM_COLUMNS: &str = "id,name,description,price,category,allergens,available,position,photo_hash,translations";
+const ITEM_COLUMNS: &str = "id,name,description,price,category,allergens,available,position,photo_hash,translations,barcode";
 
 /// Languages a menu can be written in or translated into: (code, name in the language itself).
 pub const LANGUAGES: &[(&str, &str)] = &[
@@ -118,6 +118,8 @@ fn item_json(row: &AnyRow, slug: &str) -> Result<Value, ApiError> {
         "available": row.flag("available")?,
         "position": row.int("position")?,
         "photo_url": photo,
+        // The product's barcode, scanned at the self-checkout (kiosk.rs).
+        "barcode": row.text_opt("barcode")?,
         "translations": row.text_opt("translations")?.and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or_else(|| json!({})),
     }))
 }
@@ -204,6 +206,7 @@ struct Item {
     #[serde(default, deserialize_with = "de::flag")]
     available: Option<bool>,
     translations: Option<Value>,
+    barcode: Option<String>,
 }
 
 struct CleanItem {
@@ -214,6 +217,21 @@ struct CleanItem {
     allergens: String,
     available: Option<bool>,
     translations: Option<String>,
+    /// Left out: unchanged. Empty: removed.
+    barcode: Option<Option<String>>,
+}
+
+/// A barcode as scanners type it: letters, digits and the few signs barcodes carry, no spaces.
+fn clean_barcode(value: &Option<String>) -> Result<Option<Option<String>>, ApiError> {
+    let Some(text) = value else { return Ok(None) };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(Some(None));
+    }
+    if text.len() > 64 || !text.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(bad("A barcode has up to 64 letters and digits, without spaces."));
+    }
+    Ok(Some(Some(text.to_string())))
 }
 
 impl Item {
@@ -221,7 +239,8 @@ impl Item {
         let name = required(&self.name, 120)?;
         let text = |value: &Option<String>, max| optional(value, max).map(|v| v.unwrap_or_default().trim().to_string());
         let price = self.price.unwrap_or(0);
-        if !(0..=10_000_000_000).contains(&price) {
+        // Order totals must fit in 32 bits (orders.rs), so a single price does too.
+        if !(0..=i64::from(i32::MAX)).contains(&price) {
             return Err(invalid());
         }
         Ok(CleanItem {
@@ -232,7 +251,23 @@ impl Item {
             allergens: text(&self.allergens, 500)?,
             available: self.available,
             translations: self.translations.as_ref().map(clean_translations).transpose()?,
+            barcode: clean_barcode(&self.barcode)?,
         })
+    }
+}
+
+/// Refuses a barcode another dish of the menu already has, so a scan always finds one dish.
+async fn check_barcode(c: &mut Conn, owner: i64, barcode: &Option<Option<String>>, id: i64) -> Result<(), ApiError> {
+    let Some(Some(code)) = barcode else { return Ok(()) };
+    let other: Option<String> = sqlx::query_scalar("SELECT name FROM menu WHERE owner_id=$1 AND barcode=$2 AND id<>$3")
+        .bind(owner)
+        .bind(code.as_str())
+        .bind(id)
+        .fetch_optional(&mut *c)
+        .await?;
+    match other {
+        Some(name) => Err(bad(format!("{name} already has this barcode."))),
+        None => Ok(()),
     }
 }
 
@@ -264,7 +299,7 @@ async fn add(State(st): State<St>, user: AuthUser, request: Request) -> ApiResul
         (item, None)
     };
     let item = item.validate()?;
-    let mut sql = Sql::new("INSERT INTO menu (owner_id,name,description,price,category,allergens,available,translations,position");
+    let mut sql = Sql::new("INSERT INTO menu (owner_id,name,description,price,category,allergens,available,translations,barcode,position");
     if photo.is_some() {
         sql.push(",photo,photo_type,photo_hash");
     }
@@ -284,6 +319,8 @@ async fn add(State(st): State<St>, user: AuthUser, request: Request) -> ApiResul
         .arg(item.available.unwrap_or(true))
         .push(",")
         .arg(item.translations)
+        .push(",")
+        .arg(item.barcode.clone().flatten())
         .push(",(SELECT COALESCE(MAX(position),0)+1 FROM menu WHERE owner_id=")
         .arg(owner)
         .push(")");
@@ -293,6 +330,7 @@ async fn add(State(st): State<St>, user: AuthUser, request: Request) -> ApiResul
     sql.push(") RETURNING id");
     let _guard = st.lock.lock().await;
     let mut c = st.db.acquire().await?;
+    check_barcode(&mut c, owner, &item.barcode, 0).await?;
     let row = sql.query().fetch_one(&mut *c).await?;
     Ok(Json(json!({"id": row.int("id")?})))
 }
@@ -346,8 +384,13 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(item):
     if let Some(translations) = item.translations {
         sql.push(", translations=").arg(translations);
     }
+    if let Some(barcode) = &item.barcode {
+        sql.push(", barcode=").arg(barcode.clone());
+    }
     sql.push(" WHERE id=").arg(id).push(" AND owner_id=").arg(owner);
+    let _guard = st.lock.lock().await;
     let mut c = st.db.acquire().await?;
+    check_barcode(&mut c, owner, &item.barcode, id).await?;
     if sql.query().execute(&mut *c).await?.rows_affected() == 0 {
         return Err(not_found("Menu item not found"));
     }
@@ -482,6 +525,15 @@ mod tests {
         assert!(clean_translations(&json!({"xx": {"name": "?"}})).is_err());
         assert!(clean_translations(&json!({"de": {"name": 3}})).is_err());
         assert!(clean_translations(&json!(["de"])).is_err());
+    }
+
+    #[test]
+    fn barcodes_are_checked() {
+        assert_eq!(clean_barcode(&None).unwrap(), None);
+        assert_eq!(clean_barcode(&Some(" ".into())).unwrap(), Some(None));
+        assert_eq!(clean_barcode(&Some(" 4006381333931 ".into())).unwrap(), Some(Some("4006381333931".into())));
+        assert!(clean_barcode(&Some("40063 81333931".into())).is_err());
+        assert!(clean_barcode(&Some("x".repeat(65))).is_err());
     }
 
     #[test]

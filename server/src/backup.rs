@@ -46,7 +46,7 @@ const RESTAURANT: &[(&str, T)] = &[
     ("waitlist_enabled", Int), ("menu_languages", OptText), ("bank_details", OptText), ("tax_rate", Int), ("tax_label", OptText),
     ("tips_enabled", Int), ("kitchen_printer", OptText), ("calendar_token", OptText), ("guest_layout", Text), ("tax_added", Int),
     ("brand_color", OptText), ("brand_mode", OptText), ("logo", Blob), ("logo_type", OptText), ("logo_hash", OptText),
-    ("shop_kind", OptText),
+    ("shop_kind", OptText), ("kiosk_settings", OptText),
 ];
 
 /// The restaurant's own tables, in the order they are restored. Row ids are not kept, except the
@@ -55,14 +55,14 @@ const TABLES: &[(&str, &[(&str, T)])] = &[
     ("staff", &[("email", Text), ("password", Text), ("name", Text), ("role", Text), ("token_version", Int), ("created_at", Int)]),
     ("menu", &[
         ("id", Int), ("name", Text), ("description", Text), ("price", Int), ("category", Text), ("allergens", Text), ("available", Int),
-        ("position", Int), ("photo", Blob), ("photo_type", OptText), ("photo_hash", OptText), ("translations", OptText),
+        ("position", Int), ("photo", Blob), ("photo_type", OptText), ("photo_hash", OptText), ("translations", OptText), ("barcode", OptText),
     ]),
     ("orders", &[
         ("table_number", OptInt), ("items", Text), ("total", Int), ("currency", Text), ("status", Text), ("fulfillment", Text),
         ("payment_method", OptText), ("payment_status", Text), ("paid_at", OptInt), ("delivery_name", OptText),
         ("delivery_phone", OptText), ("delivery_address", OptText), ("note", OptText), ("public_token", Text), ("source", Text),
         ("created_at", Int), ("updated_at", Int), ("paid_part", Int), ("tax_rate", Int), ("external_service", OptText), ("external_id", OptText),
-        ("courier", OptText), ("courier_id", OptText), ("courier_status", OptText), ("courier_url", OptText),
+        ("courier", OptText), ("courier_id", OptText), ("courier_status", OptText), ("courier_url", OptText), ("daily_number", OptInt),
     ]),
     ("service_requests", &[("table_number", Int), ("request_type", Text), ("status", Text), ("created_at", Int), ("completed_at", OptInt)]),
     ("restaurant_tables", &[("table_number", Int), ("status", Text)]),

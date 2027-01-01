@@ -87,170 +87,9 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     Sha256::new().chain_update(&outer).chain_update(inner_hash).finalize().into()
 }
 
-mod doordash {
-    use super::*;
+mod doordash;
 
-    fn api() -> String {
-        services::base("DOORDASH_API_BASE", "https://openapi.doordash.com")
-    }
-
-    /// DoorDash's own short-lived token: a JWT signed with the access key's secret, with its
-    /// version in the header (which JWT libraries do not offer).
-    fn token(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<String, String> {
-        let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        let raw = text(secret, "signing_secret").trim_end_matches('=');
-        let key = engine.decode(raw).map_err(|_| "The signing secret does not look right: copy it again from DoorDash's portal.".to_string())?;
-        let now = now_ms() / 1000;
-        let header = engine.encode(json!({"alg": "HS256", "typ": "JWT", "dd-ver": "DD-JWT-V1"}).to_string());
-        let claims = engine.encode(
-            json!({"aud": "doordash", "iss": text(settings, "developer_id"), "kid": text(settings, "key_id"), "iat": now, "exp": now + 300}).to_string(),
-        );
-        let signature = engine.encode(hmac_sha256(&key, format!("{header}.{claims}").as_bytes()));
-        Ok(format!("{header}.{claims}.{signature}"))
-    }
-
-    fn request(c: &Connection, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
-        Ok(crate::payments::client().request(method, format!("{}{path}", api())).bearer_auth(token(&c.settings, &c.secret)?))
-    }
-
-    /// The keys work if DoorDash answers a question about a delivery that does not exist with
-    /// "not found" rather than "who are you".
-    pub async fn check(c: &Connection) -> Result<(), String> {
-        let response = request(c, reqwest::Method::GET, "/drive/v2/deliveries/tableman-key-check")?
-            .send()
-            .await
-            .map_err(|e| format!("Cannot reach DoorDash. Check this computer's internet connection. ({e})"))?;
-        match response.status().as_u16() {
-            401 | 403 => Err("DoorDash: the keys were refused.".into()),
-            _ => Ok(()),
-        }
-    }
-
-    pub(super) fn state(status: &str) -> &'static str {
-        match status {
-            "created" => "requested",
-            "confirmed" | "enroute_to_pickup" => "assigned",
-            "arrived_at_pickup" => "at_pickup",
-            "picked_up" | "enroute_to_dropoff" | "arrived_at_dropoff" => "picked_up",
-            "delivered" => "delivered",
-            "cancelled" => "cancelled",
-            _ => "requested",
-        }
-    }
-
-    fn delivery(answer: &Value) -> Result<Delivery, String> {
-        Ok(Delivery {
-            id: answer["external_delivery_id"].as_str().ok_or("DoorDash sent no delivery id.")?.to_string(),
-            status: state(answer["delivery_status"].as_str().unwrap_or("")),
-            tracking: answer["tracking_url"].as_str().map(str::to_string),
-        })
-    }
-
-    pub async fn send(c: &Connection, trip: &Trip) -> Result<Delivery, String> {
-        let body = json!({
-            "external_delivery_id": trip.reference,
-            "pickup_business_name": trip.restaurant,
-            "pickup_address": trip.restaurant_address,
-            "pickup_phone_number": trip.restaurant_phone,
-            "dropoff_contact_given_name": trip.guest,
-            "dropoff_address": trip.guest_address,
-            "dropoff_phone_number": trip.guest_phone,
-            "dropoff_instructions": trip.note.clone().unwrap_or_default(),
-            "order_value": trip.value,
-            "currency": trip.currency,
-        });
-        delivery(&call("DoorDash", request(c, reqwest::Method::POST, "/drive/v2/deliveries")?.json(&body)).await?)
-    }
-
-    pub async fn status(c: &Connection, id: &str) -> Result<Delivery, String> {
-        delivery(&call("DoorDash", request(c, reqwest::Method::GET, &format!("/drive/v2/deliveries/{}", services::urlencode(id)))?).await?)
-    }
-
-    pub async fn cancel(c: &Connection, id: &str) -> Result<(), String> {
-        let path = format!("/drive/v2/deliveries/{}/cancel", services::urlencode(id));
-        call("DoorDash", request(c, reqwest::Method::PUT, &path)?.json(&json!({}))).await.map(|_| ())
-    }
-}
-
-mod stuart {
-    use super::*;
-
-    fn api() -> String {
-        services::base("STUART_API_BASE", "https://api.stuart.com")
-    }
-
-    async fn token(secret: &Map<String, Value>) -> Result<String, String> {
-        let id = text(secret, "client_id");
-        let key = format!("stuart:{id}");
-        if let Some(token) = services::cached(&key) {
-            return Ok(token);
-        }
-        let form = [("grant_type", "client_credentials"), ("client_id", id), ("client_secret", text(secret, "client_secret")), ("scope", "api")];
-        let answer = call("Stuart", crate::payments::client().post(format!("{}/oauth/token", api())).form(&form)).await?;
-        let token = answer["access_token"].as_str().ok_or("Stuart sent no access token.")?.to_string();
-        services::remember(&key, &token, answer["expires_in"].as_i64().unwrap_or(3600));
-        Ok(token)
-    }
-
-    async fn request(c: &Connection, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
-        Ok(crate::payments::client().request(method, format!("{}{path}", api())).bearer_auth(token(&c.secret).await?))
-    }
-
-    pub async fn check(c: &Connection) -> Result<(), String> {
-        token(&c.secret).await.map(|_| ())
-    }
-
-    /// The trip's state from its delivery, or from the job while no delivery is planned yet.
-    pub(super) fn state(job: &str, delivery: &str) -> &'static str {
-        match delivery {
-            "pending" => "requested",
-            "almost_picking" | "picking" => "assigned",
-            "waiting_at_pickup" => "at_pickup",
-            "delivering" | "almost_delivering" | "waiting_at_dropoff" => "picked_up",
-            "delivered" => "delivered",
-            "canceled" | "cancelled" | "expired" | "voided" => "cancelled",
-            _ => match job {
-                "in_progress" => "assigned",
-                "finished" => "delivered",
-                "canceled" | "cancelled" | "expired" => "cancelled",
-                _ => "requested",
-            },
-        }
-    }
-
-    fn delivery(answer: &Value) -> Result<Delivery, String> {
-        let id = answer["id"].as_i64().map(|n| n.to_string()).or(answer["id"].as_str().map(str::to_string)).ok_or("Stuart sent no job id.")?;
-        let first = &answer["deliveries"][0];
-        Ok(Delivery {
-            id,
-            status: state(answer["status"].as_str().unwrap_or(""), first["status"].as_str().unwrap_or("")),
-            tracking: first["tracking_url"].as_str().map(str::to_string),
-        })
-    }
-
-    pub async fn send(c: &Connection, trip: &Trip) -> Result<Delivery, String> {
-        let body = json!({"job": {
-            "pickups": [{"address": trip.restaurant_address, "contact": {"company": trip.restaurant, "phone": trip.restaurant_phone}}],
-            "dropoffs": [{
-                "address": trip.guest_address,
-                "package_type": "small",
-                "client_reference": trip.reference,
-                "comment": trip.note.clone().unwrap_or_default(),
-                "contact": {"firstname": trip.guest, "phone": trip.guest_phone},
-            }],
-        }});
-        delivery(&call("Stuart", request(c, reqwest::Method::POST, "/v2/jobs").await?.json(&body)).await?)
-    }
-
-    pub async fn status(c: &Connection, id: &str) -> Result<Delivery, String> {
-        delivery(&call("Stuart", request(c, reqwest::Method::GET, &format!("/v2/jobs/{}", services::urlencode(id))).await?).await?)
-    }
-
-    pub async fn cancel(c: &Connection, id: &str) -> Result<(), String> {
-        let path = format!("/v2/jobs/{}/cancel", services::urlencode(id));
-        call("Stuart", request(c, reqwest::Method::POST, &path).await?.json(&json!({}))).await.map(|_| ())
-    }
-}
+mod stuart;
 
 /// Whether a courier service's keys work, when the restaurant connects it.
 pub async fn check(addon: &str, settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<(), String> {
@@ -369,11 +208,11 @@ async fn request_courier(State(st): State<St>, user: AuthUser, P(id): P<i64>, Bo
     if !services::of(&addon).is_some_and(|s| s.does == Does::Couriers) {
         return Err(invalid());
     }
-    let (trip, connection) = {
+    let (trip, connection, previous_status, previous_id) = {
         let mut c = st.db.acquire().await?;
         let connection = connection(&mut c, owner, &addon).await?.ok_or_else(|| bad("Connect this courier service under More → Add-ons first."))?;
         let order = sqlx::query(
-            "SELECT o.fulfillment,o.status,o.total,o.currency,o.delivery_name,o.delivery_phone,o.delivery_address,o.note,o.courier_status,\
+            "SELECT o.fulfillment,o.status,o.total,o.currency,o.delivery_name,o.delivery_phone,o.delivery_address,o.note,o.courier_status,o.courier_id,\
              r.name,r.address,r.phone FROM orders o JOIN owners r ON r.id=o.owner_id WHERE o.id=$1 AND o.owner_id=$2",
         )
         .bind(id)
@@ -403,9 +242,47 @@ async fn request_courier(State(st): State<St>, user: AuthUser, P(id): P<i64>, Bo
             value: order.int("total")?,
             currency: order.text("currency")?,
         };
-        (trip, connection)
+        (trip, connection, order.text_opt("courier_status")?, order.text_opt("courier_id")?)
     };
-    let delivery = send(&addon, &connection, &trip).await.map_err(|problem| ApiError::new(axum::http::StatusCode::BAD_GATEWAY, problem))?;
+    // Claims the order before calling the service, so two quick taps (or two tills) cannot book
+    // two couriers. It shows as looking for a courier; with no courier id the minute check leaves it alone.
+    {
+        let _guard = st.lock.lock().await;
+        let mut c = st.db.acquire().await?;
+        let claimed = sqlx::query(
+            "UPDATE orders SET courier_status='requested',courier_id=NULL,updated_at=$1 \
+             WHERE id=$2 AND owner_id=$3 AND (courier_status IS NULL OR courier_status IN ('delivered','cancelled'))",
+        )
+        .bind(now_ms())
+        .bind(id)
+        .bind(owner)
+        .execute(&mut *c)
+        .await?
+        .rows_affected();
+        if claimed != 1 {
+            return Err(conflict("A courier is already on the way for this order."));
+        }
+    }
+    let delivery = match send(&addon, &connection, &trip).await {
+        Ok(delivery) => delivery,
+        Err(problem) => {
+            // Gives the claim back, so staff can try again.
+            let _guard = st.lock.lock().await;
+            let mut c = st.db.acquire().await?;
+            sqlx::query(
+                "UPDATE orders SET courier_status=CAST($1 AS TEXT),courier_id=CAST($2 AS TEXT),updated_at=$3 \
+                 WHERE id=$4 AND owner_id=$5 AND courier_status='requested' AND courier_id IS NULL",
+            )
+            .bind(previous_status.as_deref())
+            .bind(previous_id.as_deref())
+            .bind(now_ms())
+            .bind(id)
+            .bind(owner)
+            .execute(&mut *c)
+            .await?;
+            return Err(ApiError::new(axum::http::StatusCode::BAD_GATEWAY, problem));
+        }
+    };
     {
         let _guard = st.lock.lock().await;
         let mut c = st.db.acquire().await?;

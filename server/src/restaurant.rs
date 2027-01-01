@@ -86,7 +86,7 @@ async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
     object.insert("role".into(), json!(user.role.id()));
     object.insert("email_enabled".into(), json!(st.mailer.enabled()));
     // The person who set TableMan up: they set its email account and backup folder.
-    object.insert("installation_owner".into(), json!(crate::install::is_installer(&mut c, user).await?));
+    object.insert("installation_owner".into(), json!(crate::install::is_installer(&st, &mut c, user).await?));
     object.insert("addons".into(), json!(crate::addons::enabled(&mut c, user.restaurant_id).await?));
     // Only for the dashboard: guests have no use for it. Empty for restaurants set up before it was asked.
     object.insert("shop_kind".into(), json!(row.text_opt("shop_kind")?));
@@ -308,7 +308,12 @@ async fn delete_account(State(st): State<St>, user: AuthUser, Body(body): Body<P
     .bind(owner)
     .execute(&mut *tx)
     .await?;
-    for table in ["payments", "payment_accounts", "staff", "menu", "orders", "service_requests", "restaurant_tables", "restaurant_provider_preferences", "reservations", "opening_hours"] {
+    // Every table with the restaurant's rows, named here rather than left to ON DELETE CASCADE:
+    // SQLite only cascades on connections where foreign keys were switched on. Add new tables here.
+    for table in [
+        "payments", "payment_accounts", "staff", "menu", "orders", "service_requests", "restaurant_tables", "restaurant_provider_preferences",
+        "reservations", "opening_hours", "waitlist", "day_closes", "addons",
+    ] {
         sqlx::query(&format!("DELETE FROM {table} WHERE owner_id=$1")).bind(owner).execute(&mut *tx).await?;
     }
     sqlx::query("DELETE FROM owners WHERE id=$1").bind(owner).execute(&mut *tx).await?;

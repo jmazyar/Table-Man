@@ -12,8 +12,8 @@
 //! MERGEPORT_API_BASE and IFOOD_API_BASE point the calls elsewhere, for the checks' stand-in server (docs/scripts/fake_services.py).
 
 use std::{
-    collections::HashMap,
-    sync::{Mutex, OnceLock},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
@@ -226,219 +226,11 @@ fn local(date: &str, time: &str, zone: chrono_tz::Tz) -> Option<i64> {
     zone.from_local_datetime(&date.and_time(time)).earliest().map(|t| t.timestamp_millis())
 }
 
-mod thefork {
-    use super::*;
+mod thefork;
 
-    fn api() -> String {
-        base("THEFORK_API_BASE", "https://api.thefork.io/manager")
-    }
+mod opentable;
 
-    async fn token(secret: &Map<String, Value>) -> Result<String, String> {
-        let id = text(secret, "client_id");
-        let key = format!("thefork:{id}");
-        if let Some(token) = cached(&key) {
-            return Ok(token);
-        }
-        let url = std::env::var("THEFORK_AUTH_URL").unwrap_or_else(|_| "https://auth.thefork.io/oauth/token".into());
-        let body = json!({"grant_type": "client_credentials", "client_id": id, "client_secret": text(secret, "client_secret"), "audience": "https://api.thefork.io"});
-        let answer = call("TheFork", crate::payments::client().post(url).json(&body)).await?;
-        let token = answer["access_token"].as_str().ok_or("TheFork sent no access token.")?.to_string();
-        remember(&key, &token, answer["expires_in"].as_i64().unwrap_or(3600));
-        Ok(token)
-    }
-
-    async fn get(secret: &Map<String, Value>, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
-        let token = token(secret).await?;
-        call("TheFork", crate::payments::client().get(format!("{}{path}", api())).bearer_auth(token).query(query)).await
-    }
-
-    pub(super) fn status(reservation: &Value) -> &'static str {
-        match reservation["status"].as_str().unwrap_or("") {
-            "CANCELED" => "cancelled",
-            "NO_SHOW" => "no_show",
-            "REFUSED" => "declined",
-            "REQUESTED" => "pending",
-            _ if matches!(reservation["mealStatus"].as_str(), Some("ARRIVED" | "PARTIALLY_ARRIVED" | "SEATED" | "BILL" | "LEFT")) => "seated",
-            _ => "confirmed",
-        }
-    }
-
-    pub async fn check(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<(), String> {
-        get(secret, "/v1/reservations", &[("restaurantUuid", text(settings, "restaurant_uuid").into()), ("limit", "1".into())]).await.map(|_| ())
-    }
-
-    pub async fn bookings(settings: &Map<String, Value>, secret: &Map<String, Value>, since: i64) -> Result<Vec<Booking>, String> {
-        let restaurant = text(settings, "restaurant_uuid").to_string();
-        let start = Utc.timestamp_millis_opt(since).single().unwrap_or_else(Utc::now).format("%Y-%m-%d").to_string();
-        let list = get(secret, "/v1/reservations", &[("restaurantUuid", restaurant), ("filterBy", "updatedDate".into()), ("startDate", start), ("limit", "10000".into())]).await?;
-        let mut found = Vec::new();
-        for id in list["data"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            let reservation = get(secret, &format!("/v1/reservations/{}", urlencode(id)), &[]).await?;
-            let customer = match reservation["customerUuid"].as_str() {
-                Some(customer) => get(secret, &format!("/v1/customers/{}", urlencode(customer)), &[]).await.unwrap_or(Value::Null),
-                None => Value::Null,
-            };
-            let Some(starts_at) = reservation["mealDate"].as_str().and_then(parse_utc) else { continue };
-            let contact = customer["phone"].as_str().filter(|p| !p.is_empty()).or(customer["email"].as_str()).unwrap_or("");
-            found.push(Booking {
-                id: id.to_string(),
-                name: full_name(customer["firstName"].as_str().unwrap_or(""), customer["lastName"].as_str().unwrap_or(""), "TheFork guest"),
-                contact: contact.to_string(),
-                party: reservation["partySize"].as_i64().unwrap_or(1),
-                starts_at,
-                status: status(&reservation),
-                note: reservation["customerNote"].as_str().map(str::to_string),
-            });
-        }
-        Ok(found)
-    }
-
-    pub async fn cancel(secret: &Map<String, Value>, id: &str) -> Result<(), String> {
-        let token = token(secret).await?;
-        let url = format!("{}/v1/reservations/{}/cancel", api(), urlencode(id));
-        call("TheFork", crate::payments::client().patch(url).bearer_auth(token).json(&json!({}))).await.map(|_| ())
-    }
-}
-
-mod opentable {
-    use super::*;
-
-    fn api() -> String {
-        base("OPENTABLE_API_BASE", "https://platform.opentable.com")
-    }
-
-    async fn token(secret: &Map<String, Value>) -> Result<String, String> {
-        let id = text(secret, "client_id");
-        let key = format!("opentable:{id}");
-        if let Some(token) = cached(&key) {
-            return Ok(token);
-        }
-        let url = format!("{}/api/v2/oauth/token?grant_type=client_credentials", base("OPENTABLE_OAUTH_BASE", "https://oauth.opentable.com"));
-        // OpenTable asks for a Content-Length even with no body.
-        let request = crate::payments::client().post(url).basic_auth(id, Some(text(secret, "client_secret"))).header("Content-Length", "0").body("");
-        let answer = call("OpenTable", request).await?;
-        let token = answer["access_token"].as_str().ok_or("OpenTable sent no access token.")?.to_string();
-        remember(&key, &token, answer["expires_in"].as_i64().unwrap_or(3600));
-        Ok(token)
-    }
-
-    fn status(state: &str) -> &'static str {
-        match state {
-            "Cancelled" => "cancelled",
-            "NoShow" => "no_show",
-            "PartiallyArrived" | "AllArrived" | "PartiallySeated" | "Seated" | "Appetizer" | "Entree" | "Dessert" | "Cleared" | "CheckDropped" | "Paid"
-            | "BusTable" | "Done" | "AssumedSeated" | "AssumedDone" => "seated",
-            _ => "confirmed",
-        }
-    }
-
-    pub async fn check(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<(), String> {
-        let token = token(secret).await?;
-        let query = [("rid", text(settings, "rid").to_string()), ("limit", "1".into())];
-        call("OpenTable", crate::payments::client().get(format!("{}/sync/v2/reservations", api())).bearer_auth(token).query(&query)).await.map(|_| ())
-    }
-
-    pub async fn bookings(settings: &Map<String, Value>, secret: &Map<String, Value>, since: i64) -> Result<Vec<Booking>, String> {
-        let token = token(secret).await?;
-        let after = Utc.timestamp_millis_opt(since).single().unwrap_or_else(Utc::now).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
-        let mut request = crate::payments::client()
-            .get(format!("{}/sync/v2/reservations", api()))
-            .query(&[("rid", text(settings, "rid").to_string()), ("updated_after", after), ("limit", "1000".into())]);
-        let mut found = Vec::new();
-        for _ in 0..20 {
-            let page = call("OpenTable", request.bearer_auth(&token)).await?;
-            for item in page["items"].as_array().into_iter().flatten() {
-                let id = match &item["id"] {
-                    Value::String(id) => id.clone(),
-                    Value::Number(id) => id.to_string(),
-                    _ => continue,
-                };
-                let Some(starts_at) = item["scheduled_time_utc"].as_str().and_then(parse_utc) else { continue };
-                // Names and phone numbers come from the guest record, when the access includes it.
-                let guest = match item["guest"].as_str().filter(|url| url.starts_with(&api())) {
-                    Some(url) => call("OpenTable", crate::payments::client().get(url).bearer_auth(&token)).await.unwrap_or(Value::Null),
-                    None => Value::Null,
-                };
-                let contact = guest["phone"].as_str().filter(|p| !p.is_empty()).or(guest["email"].as_str()).unwrap_or("");
-                found.push(Booking {
-                    id,
-                    name: full_name(guest["first_name"].as_str().unwrap_or(""), guest["last_name"].as_str().unwrap_or(""), "OpenTable guest"),
-                    contact: contact.to_string(),
-                    party: item["party_size"].as_i64().unwrap_or(1),
-                    starts_at,
-                    status: status(item["state"].as_str().unwrap_or("")),
-                    note: item["guest_request"].as_str().filter(|n| !n.is_empty()).map(str::to_string),
-                });
-            }
-            match page["nextPageUrl"].as_str().filter(|url| page["hasNextPage"].as_bool() == Some(true) && url.starts_with(&api())) {
-                Some(next) => request = crate::payments::client().get(next),
-                None => break,
-            }
-        }
-        Ok(found)
-    }
-}
-
-mod collins {
-    use super::*;
-
-    fn api() -> String {
-        base("COLLINS_API_BASE", "https://api.designmynight.com/v4")
-    }
-
-    fn authorization(secret: &Map<String, Value>, settings: &Map<String, Value>) -> String {
-        format!("{}:{}", text(settings, "user_id"), text(secret, "api_key"))
-    }
-
-    fn status(value: &str) -> &'static str {
-        match value {
-            "new" | "in_progress" => "pending",
-            "rejected" => "declined",
-            "deleted" | "lost" => "cancelled",
-            _ => "confirmed",
-        }
-    }
-
-    async fn list(settings: &Map<String, Value>, secret: &Map<String, Value>, query: &[(&str, String)]) -> Result<Value, String> {
-        let request = crate::payments::client().get(format!("{}/bookings", api())).header("Authorization", authorization(secret, settings)).query(query);
-        call("Collins", request).await
-    }
-
-    pub async fn check(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<(), String> {
-        list(settings, secret, &[("venue_id", text(settings, "venue_id").to_string())]).await.map(|_| ())
-    }
-
-    pub async fn bookings(settings: &Map<String, Value>, secret: &Map<String, Value>, since: i64, zone: chrono_tz::Tz) -> Result<Vec<Booking>, String> {
-        let after = Utc.timestamp_millis_opt(since).single().unwrap_or_else(Utc::now).format("%Y-%m-%dT%H:%M:%S").to_string();
-        let answer = list(settings, secret, &[("venue_id", text(settings, "venue_id").to_string()), ("last_updated", format!("{after} TO *"))]).await?;
-        let items = answer["payload"]["bookings"].as_array().or(answer["bookings"].as_array()).or(answer.as_array()).cloned().unwrap_or_default();
-        Ok(items
-            .iter()
-            .filter_map(|item| {
-                let id = item["_id"].as_str().or(item["booking_id"].as_str())?.to_string();
-                let starts_at = local(item["date"].as_str()?, item["time"].as_str()?, zone)?;
-                let contact = item["phone"].as_str().filter(|p| !p.is_empty()).or(item["email"].as_str()).unwrap_or("");
-                Some(Booking {
-                    id,
-                    name: full_name(item["first_name"].as_str().unwrap_or(""), item["last_name"].as_str().unwrap_or(""), "Collins guest"),
-                    contact: contact.to_string(),
-                    party: item["num_people"].as_i64().unwrap_or(1),
-                    starts_at,
-                    status: status(item["status"].as_str().unwrap_or("")),
-                    note: item["comments"].as_str().filter(|n| !n.is_empty()).map(str::to_string),
-                })
-            })
-            .collect())
-    }
-
-    pub async fn cancel(settings: &Map<String, Value>, secret: &Map<String, Value>, id: &str) -> Result<(), String> {
-        let request = crate::payments::client()
-            .post(format!("{}/bookings/{}", api(), urlencode(id)))
-            .header("Authorization", authorization(secret, settings))
-            .json(&json!({"status": "rejected"}));
-        call("Collins", request).await.map(|_| ())
-    }
-}
+mod collins;
 
 /// An order from a delivery app, in TableMan's terms. Prices in hundredths.
 #[derive(Debug, Default)]
@@ -475,307 +267,11 @@ fn hundredths(value: &Value) -> i64 {
     value.as_f64().map(|v| (v * 100.0).round() as i64).unwrap_or(0)
 }
 
-mod mergeport {
-    use super::*;
+mod mergeport;
 
-    fn api() -> String {
-        base("MERGEPORT_API_BASE", "https://ordering.mergeport.com/v4")
-    }
+mod ifood;
 
-    fn request(secret: &Map<String, Value>, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        crate::payments::client().request(method, format!("{}{path}", api())).header("Authorization", text(secret, "api_key"))
-    }
-
-    pub async fn check(secret: &Map<String, Value>) -> Result<(), String> {
-        call("Mergeport", request(secret, reqwest::Method::GET, "/pos/orders?filter=active")).await.map(|_| ())
-    }
-
-    fn order(o: &Value) -> Option<Order> {
-        let id = o["id"].as_str()?.to_string();
-        let items = o["items"].as_array().cloned().unwrap_or_default();
-        // Items are a flat list: options point to the item they belong to.
-        let mut lines = Vec::new();
-        for item in items.iter().filter(|i| i["parentId"].is_null()) {
-            let options: Vec<&str> = items
-                .iter()
-                .filter(|o| o["parentId"].is_string() && o["parentId"] == item["orderItemId"])
-                .filter_map(|o| o["orderItemName"].as_str())
-                .collect();
-            let quantity = item["quantity"].as_i64().unwrap_or(1).max(1);
-            let row_total = minor(&item["rowTotal"]);
-            let price = if row_total > 0 { row_total / quantity } else { minor(&item["singlePrice"]) };
-            let name = item["orderItemName"].as_str().unwrap_or("Item");
-            lines.push(Line { name: if options.is_empty() { name.to_string() } else { format!("{name} ({})", options.join(", ")) }, quantity, price });
-        }
-        let info = if o["deliveryInfo"].is_object() { &o["deliveryInfo"] } else { &o["pickupInfo"] };
-        let address = o["deliveryInfo"].is_object().then(|| {
-            let d = &o["deliveryInfo"];
-            let parts: Vec<&str> = ["street", "number", "apt", "floor", "zip", "city"].iter().filter_map(|k| d[*k].as_str()).filter(|s| !s.is_empty()).collect();
-            parts.join(" ")
-        });
-        let note: Vec<&str> = [o["notes"].as_str(), info["comment"].as_str()].into_iter().flatten().filter(|n| !n.is_empty()).collect();
-        Some(Order {
-            id,
-            label: format!("{} #{}", o["providerName"].as_str().unwrap_or("Delivery app"), o["orderReference"].as_str().or(o["orderId"].as_str()).unwrap_or("")),
-            lines,
-            customer: full_name(info["firstName"].as_str().unwrap_or(""), info["lastName"].as_str().unwrap_or(""), "Guest"),
-            phone: info["phone"].as_str().unwrap_or("").to_string(),
-            delivery: address.is_some(),
-            address,
-            note: (!note.is_empty()).then(|| note.join(" · ")),
-            cancelled: o["status"].as_str() == Some("canceledByProvider"),
-        })
-    }
-
-    pub async fn orders(secret: &Map<String, Value>) -> Result<Vec<Order>, String> {
-        let answer = call("Mergeport", request(secret, reqwest::Method::GET, "/pos/orders?filter=active")).await?;
-        let list = answer.as_array().or(answer["orders"].as_array()).or(answer["data"].as_array()).cloned().unwrap_or_default();
-        Ok(list.iter().filter_map(order).collect())
-    }
-
-    /// TableMan's order status as Mergeport's state.
-    pub async fn status(secret: &Map<String, Value>, id: &str, status: &str, previous: &str) -> Result<(), String> {
-        let state = match status {
-            "accepted" => "acceptedByPOS",
-            "preparing" => "preparing",
-            "ready" => "ready",
-            "cancelled" if previous == "new" => "rejectedByPOS",
-            "cancelled" => "canceledByPOS",
-            _ => return Ok(()),
-        };
-        let path = format!("/pos/orders/{}", urlencode(id));
-        call("Mergeport", request(secret, reqwest::Method::PATCH, &path).json(&json!({"state": state}))).await.map(|_| ())
-    }
-}
-
-mod ifood {
-    use super::*;
-
-    fn api() -> String {
-        base("IFOOD_API_BASE", "https://merchant-api.ifood.com.br")
-    }
-
-    async fn token(secret: &Map<String, Value>) -> Result<String, String> {
-        let id = text(secret, "client_id");
-        let key = format!("ifood:{id}");
-        if let Some(token) = cached(&key) {
-            return Ok(token);
-        }
-        let form = [("grantType", "client_credentials"), ("clientId", id), ("clientSecret", text(secret, "client_secret"))];
-        let answer = call("iFood", crate::payments::client().post(format!("{}/authentication/v1.0/oauth/token", api())).form(&form)).await?;
-        let token = answer["accessToken"].as_str().ok_or("iFood sent no access token.")?.to_string();
-        remember(&key, &token, answer["expiresIn"].as_i64().unwrap_or(3600));
-        Ok(token)
-    }
-
-    async fn request(secret: &Map<String, Value>, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
-        Ok(crate::payments::client().request(method, format!("{}{path}", api())).bearer_auth(token(secret).await?))
-    }
-
-    pub async fn check(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<(), String> {
-        let path = format!("/merchant/v1.0/merchants/{}/status", urlencode(text(settings, "merchant_id")));
-        call("iFood", request(secret, reqwest::Method::GET, &path).await?).await.map(|_| ())
-    }
-
-    fn order(o: &Value) -> Option<Order> {
-        let lines = o["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|item| {
-                let options: Vec<&str> = item["options"].as_array().into_iter().flatten().filter_map(|o| o["name"].as_str()).collect();
-                let quantity = item["quantity"].as_i64().or(item["quantity"].as_f64().map(|q| q.round() as i64)).unwrap_or(1).max(1);
-                let total = hundredths(&item["totalPrice"]);
-                let name = item["name"].as_str().unwrap_or("Item");
-                let observation = item["observations"].as_str().filter(|n| !n.is_empty());
-                let mut label = if options.is_empty() { name.to_string() } else { format!("{name} ({})", options.join(", ")) };
-                if let Some(observation) = observation {
-                    label.push_str(&format!(" – {observation}"));
-                }
-                Line { name: label, quantity, price: if total > 0 { total / quantity } else { hundredths(&item["unitPrice"]) } }
-            })
-            .collect();
-        let delivery = o["orderType"].as_str() == Some("DELIVERY");
-        Some(Order {
-            id: o["id"].as_str()?.to_string(),
-            label: format!("iFood #{}", o["displayId"].as_str().unwrap_or("")),
-            lines,
-            customer: o["customer"]["name"].as_str().unwrap_or("Guest").to_string(),
-            phone: o["customer"]["phone"]["number"].as_str().unwrap_or("").to_string(),
-            address: delivery.then(|| o["delivery"]["deliveryAddress"]["formattedAddress"].as_str().unwrap_or("").to_string()),
-            delivery,
-            note: o["extraInfo"].as_str().filter(|n| !n.is_empty()).map(str::to_string),
-            cancelled: false,
-        })
-    }
-
-    /// New and cancelled orders since the last poll; every event is acknowledged.
-    pub async fn orders(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<Vec<Order>, String> {
-        let polling = request(secret, reqwest::Method::GET, "/events/v1.0/events:polling").await?.header("x-polling-merchants", text(settings, "merchant_id"));
-        let events = call("iFood", polling).await?;
-        let events = events.as_array().cloned().unwrap_or_default();
-        let mut found = Vec::new();
-        for event in &events {
-            let Some(id) = event["orderId"].as_str() else { continue };
-            match event["code"].as_str() {
-                Some("PLC") => {
-                    let path = format!("/order/v1.0/orders/{}", urlencode(id));
-                    if let Some(order) = order(&call("iFood", request(secret, reqwest::Method::GET, &path).await?).await?) {
-                        found.push(order);
-                    }
-                }
-                Some("CAN") => found.push(Order { id: id.to_string(), cancelled: true, ..Order::default() }),
-                _ => {}
-            }
-        }
-        if !events.is_empty() {
-            let seen: Vec<Value> = events.iter().filter_map(|e| e["id"].as_str()).map(|id| json!({"id": id})).collect();
-            call("iFood", request(secret, reqwest::Method::POST, "/events/v1.0/events/acknowledgment").await?.json(&seen)).await?;
-        }
-        Ok(found)
-    }
-
-    pub async fn status(secret: &Map<String, Value>, id: &str, status: &str) -> Result<(), String> {
-        let action = match status {
-            "accepted" => "confirm",
-            "preparing" => "startPreparation",
-            "ready" => "readyToPickup",
-            "cancelled" => {
-                // iFood asks for one of its own reasons: the first it offers for this order.
-                let reasons = call("iFood", request(secret, reqwest::Method::GET, &format!("/order/v1.0/orders/{}/cancellationReasons", urlencode(id))).await?).await?;
-                let reason = reasons.as_array().and_then(|r| r.first()).cloned().unwrap_or(Value::Null);
-                let body = json!({"reason": reason["description"].as_str().unwrap_or("Cancelled by the restaurant"), "cancellationCode": reason["cancelCodeId"]});
-                let path = format!("/order/v1.0/orders/{}/requestCancellation", urlencode(id));
-                return call("iFood", request(secret, reqwest::Method::POST, &path).await?.json(&body)).await.map(|_| ());
-            }
-            _ => return Ok(()),
-        };
-        let path = format!("/order/v1.0/orders/{}/{action}", urlencode(id));
-        call("iFood", request(secret, reqwest::Method::POST, &path).await?.json(&json!({}))).await.map(|_| ())
-    }
-}
-
-mod hubrise {
-    use super::*;
-
-    fn api() -> String {
-        base("HUBRISE_API_BASE", "https://api.hubrise.com/v1")
-    }
-
-    /// The one-time code from HubRise for a token that does not expire, and the location it is for.
-    pub async fn exchange(secret: &Map<String, Value>) -> Result<(String, String), String> {
-        let url = format!("{}/token", base("HUBRISE_OAUTH_BASE", "https://manager.hubrise.com/oauth2/v1"));
-        let request = crate::payments::client()
-            .post(url)
-            .basic_auth(text(secret, "client_id"), Some(text(secret, "client_secret")))
-            .form(&[("code", text(secret, "code"))]);
-        let answer = call("HubRise", request).await?;
-        let token = answer["access_token"].as_str().ok_or("HubRise sent no access token: get a new code and try again.")?;
-        let location = answer["location_id"].as_str().ok_or("This code is not for a location: allow access to your location in HubRise.")?;
-        Ok((token.to_string(), location.to_string()))
-    }
-
-    fn request(secret: &Map<String, Value>, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        crate::payments::client().request(method, format!("{}{path}", api())).header("X-Access-Token", text(secret, "access_token"))
-    }
-
-    /// The keys work if HubRise takes TableMan's "passive callback": the list of changed orders
-    /// TableMan then asks for, as it needs no public address.
-    pub async fn check(secret: &Map<String, Value>) -> Result<(), String> {
-        let body = json!({"url": null, "events": {"order": ["create", "update"]}});
-        call("HubRise", request(secret, reqwest::Method::POST, "/callback").json(&body)).await.map(|_| ())
-    }
-
-    /// "9.00 EUR" as 900.
-    fn amount(value: &Value) -> i64 {
-        value.as_str().and_then(|t| t.split_whitespace().next()).and_then(|n| n.parse::<f64>().ok()).map(|v| (v * 100.0).round() as i64).unwrap_or(0)
-    }
-
-    fn number(value: &Value) -> i64 {
-        value.as_i64().or_else(|| value.as_str().and_then(|t| t.parse::<f64>().ok()).map(|q| q.round() as i64)).unwrap_or(1).max(1)
-    }
-
-    fn order(o: &Value) -> Option<Order> {
-        let lines = o["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|item| {
-                let mut name = item["product_name"].as_str().unwrap_or("Item").to_string();
-                if let Some(size) = item["sku_name"].as_str().filter(|s| !s.is_empty()) {
-                    name.push_str(&format!(" {size}"));
-                }
-                let options: Vec<String> = item["options"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|o| Some(if o["removed"].as_bool() == Some(true) { format!("no {}", o["name"].as_str()?) } else { o["name"].as_str()?.to_string() }))
-                    .collect();
-                if !options.is_empty() {
-                    name.push_str(&format!(" ({})", options.join(", ")));
-                }
-                if let Some(note) = item["customer_notes"].as_str().filter(|n| !n.is_empty()) {
-                    name.push_str(&format!(" – {note}"));
-                }
-                let quantity = number(&item["quantity"]);
-                let subtotal = amount(&item["subtotal"]);
-                Line { name, quantity, price: if subtotal > 0 { subtotal / quantity } else { amount(&item["price"]) } }
-            })
-            .collect();
-        let customer = &o["customer"];
-        let delivery = o["service_type"].as_str() == Some("delivery");
-        let address: Vec<&str> = ["address_1", "address_2", "postal_code", "city"].iter().filter_map(|k| customer[*k].as_str()).filter(|s| !s.is_empty()).collect();
-        let reference = o["collection_code"].as_str().or(o["ref"].as_str()).or(o["id"].as_str()).unwrap_or("");
-        Some(Order {
-            id: o["id"].as_str()?.to_string(),
-            label: format!("{} #{reference}", o["channel"].as_str().filter(|c| !c.is_empty()).unwrap_or("HubRise")),
-            lines,
-            customer: full_name(customer["first_name"].as_str().unwrap_or(""), customer["last_name"].as_str().unwrap_or(""), "Guest"),
-            phone: customer["phone"].as_str().unwrap_or("").to_string(),
-            address: delivery.then(|| address.join(" ")),
-            delivery,
-            note: o["customer_notes"].as_str().filter(|n| !n.is_empty()).map(str::to_string),
-            cancelled: matches!(o["status"].as_str(), Some("cancelled" | "rejected" | "delivery_failed")),
-        })
-    }
-
-    /// New and changed orders since the last time; each event is acknowledged once read.
-    pub async fn orders(settings: &Map<String, Value>, secret: &Map<String, Value>) -> Result<Vec<Order>, String> {
-        let events = call("HubRise", request(secret, reqwest::Method::GET, "/callback/events")).await?;
-        let mut found = Vec::new();
-        for event in events.as_array().into_iter().flatten() {
-            let (Some(event_id), Some(order_id)) = (event["id"].as_str(), event["order_id"].as_str()) else { continue };
-            if event["resource_type"].as_str() == Some("order") {
-                let location = event["location_id"].as_str().unwrap_or(text(settings, "location_id"));
-                let path = format!("/locations/{}/orders/{}", urlencode(location), urlencode(order_id));
-                if let Some(order) = order(&call("HubRise", request(secret, reqwest::Method::GET, &path)).await?) {
-                    found.push(order);
-                }
-            }
-            call("HubRise", request(secret, reqwest::Method::DELETE, &format!("/callback/events/{}", urlencode(event_id)))).await?;
-        }
-        Ok(found)
-    }
-
-    /// TableMan's order status as HubRise's, which passes it on to the delivery app.
-    pub async fn status(settings: &Map<String, Value>, secret: &Map<String, Value>, id: &str, status: &str, previous: &str) -> Result<(), String> {
-        let mut body = json!({"status": match status {
-            "accepted" => "accepted",
-            "preparing" => "in_preparation",
-            "ready" => "awaiting_collection",
-            "completed" => "completed",
-            "cancelled" if previous == "new" => "rejected",
-            "cancelled" => "cancelled",
-            _ => return Ok(()),
-        }});
-        if status == "accepted" {
-            // When it will be ready, as HubRise asks with an accepted order: in 20 minutes.
-            body["confirmed_time"] = json!((Utc::now() + chrono::Duration::minutes(20)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
-        }
-        let path = format!("/locations/{}/orders/{}", urlencode(text(settings, "location_id")), urlencode(id));
-        call("HubRise", request(secret, reqwest::Method::PATCH, &path).json(&body)).await.map(|_| ())
-    }
-}
+mod hubrise;
 
 /// Adds an order from a delivery app to the kitchen, or cancels one the app cancelled. Returns
 /// whether anything changed.
@@ -1077,8 +573,22 @@ fn every(addon: &str) -> u64 {
     }
 }
 
-/// Fetches every connected service, while TableMan runs.
+/// Connections being fetched right now, by restaurant and add-on.
+type Running = Arc<Mutex<HashSet<(i64, String)>>>;
+
+/// Marks a connection as being fetched, until dropped (also when the fetch panics).
+struct Fetching(Running, (i64, String));
+
+impl Drop for Fetching {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+    }
+}
+
+/// Fetches every connected service, while TableMan runs. Each connection is fetched on its own,
+/// so a slow service does not hold up the others; one still busy from the last round is skipped.
 pub async fn watch(st: St) {
+    let running: Running = Arc::default();
     for round in 1u64.. {
         tokio::time::sleep(Duration::from_secs(30)).await;
         let connected: Vec<(i64, String)> = match st.db.acquire().await {
@@ -1090,11 +600,21 @@ pub async fn watch(st: St) {
             Err(_) => continue,
         };
         for (owner, addon) in connected {
-            if of(&addon).is_some() && round % every(&addon) == 0 {
+            if of(&addon).is_none() || round % every(&addon) != 0 {
+                continue;
+            }
+            let key = (owner, addon.clone());
+            if !running.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+                continue;
+            }
+            let fetching = Fetching(running.clone(), key);
+            let st = st.clone();
+            tokio::spawn(async move {
+                let _fetching = fetching;
                 if let Err(problem) = sync(&st, owner, &addon).await {
                     tracing::warn!("{addon}: {}", problem.detail);
                 }
-            }
+            });
         }
     }
 }

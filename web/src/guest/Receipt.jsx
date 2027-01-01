@@ -3,16 +3,11 @@ import {api} from '../lib/api';
 import {money, percent} from '../lib/format';
 import {usePolling} from '../lib/hooks';
 import {useStaffBrand} from '../lib/brand';
+import {printOnly} from '../lib/print';
 
 /** Prints only the receipt on the page, on narrow receipt paper or a normal page. */
-export function printReceipt() {
-  const done = () => { document.body.classList.remove('printing-receipt'); window.removeEventListener('afterprint', done); };
-  document.body.classList.add('printing-receipt');
-  window.addEventListener('afterprint', done);
-  window.print();
-}
+export const printReceipt = () => printOnly('receipt');
 
-/** A rate in hundredths of a percent: 19 %, 7.5 %. */
 /** A paid bill: the restaurant, what was paid for and how, with any tip and the tax included. */
 export function ReceiptView({receipt}) {
   const {restaurant} = receipt;

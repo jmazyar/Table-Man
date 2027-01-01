@@ -25,6 +25,8 @@ export default function MenuEditor({item, currency, languages, onSave, onCancel,
     <label>Description<textarea name="description" rows="4" maxLength="500" defaultValue={item.description}/></label>
     <label>Allergens<input name="allergens" maxLength="500" defaultValue={item.allergens || ''} placeholder="e.g. milk, wheat"/></label>
     <label>Price in {currency}<input name="price" type="number" min="0" {...priceInput(currency)} required defaultValue={(item.price / 100).toFixed(wholeUnits(currency) ? 0 : 2)}/></label>
+    <label>Barcode <span className="optional">(optional, for the self-checkout: scan it here or type it)</span>
+      <input name="barcode" maxLength="64" autoComplete="off" defaultValue={item.barcode || ''}/></label>
     <label className="delivery-toggle"><input type="checkbox" name="available" defaultChecked={item.available}/> Available to order</label>
     {extra.map(code => <details key={code} className="translation" lang={code} open={!item.translations?.[code]?.name}>
       <summary>{languages.names[code] || code}</summary>

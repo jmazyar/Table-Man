@@ -523,8 +523,9 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
                     let own = remote::Own { network_url: st.cfg.network_url(), name: st.cfg.local_name.clone(), port: st.cfg.port };
                     remote::screens_menu(&mut screens, &base, &st.cfg.data_dir, own, quit.clone());
                     screens.activate();
-                    if let Some(path) = remote::screen_path(&remote::Choice::load(&st.cfg.data_dir).open) {
-                        open(&format!("{base}{path}"));
+                    let choice = remote::Choice::load(&st.cfg.data_dir);
+                    if let Some(path) = remote::screen_path(&choice.open) {
+                        open_screen(&format!("{base}{path}"), choice.full, &st.cfg.data_dir);
                     }
                     online_switch.activate();
                     own_domain.activate();
@@ -800,6 +801,55 @@ pub(crate) fn open(target: &str) {
     if let Err(error) = result {
         tracing::warn!("Could not open {target}: {error}");
     }
+}
+
+/// Opens a screen: full screen, or in the usual browser.
+pub(crate) fn open_screen(url: &str, full: bool, data_dir: &std::path::Path) {
+    if full {
+        open_full_screen(url, data_dir);
+    } else {
+        open(url);
+    }
+}
+
+/// Opens a screen full screen, with no browser bar, the way a kiosk or checkout screen should
+/// look: in Edge, Chrome or Chromium in kiosk mode. It uses a browser profile of its own in the
+/// data folder ("browser"), so it opens full screen even when that browser is already open, and
+/// keeps its sign-in there. Alt+F4 (Cmd+Q on a Mac) closes it. Without one of those browsers, the
+/// screen opens in the usual browser.
+pub(crate) fn open_full_screen(url: &str, data_dir: &std::path::Path) {
+    let Some(browser) = chromium() else {
+        open(url);
+        return;
+    };
+    let profile = data_dir.join("browser");
+    let started = Command::new(&browser)
+        .arg("--kiosk")
+        .arg("--edge-kiosk-type=fullscreen")
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args(["--no-first-run", "--no-default-browser-check", "--disable-session-crashed-bubble"])
+        .arg(url)
+        .spawn();
+    if let Err(error) = started {
+        tracing::warn!("Could not open {} full screen ({error}); opening it in the usual browser.", browser.display());
+        open(url);
+    }
+}
+
+/// Edge, Chrome or Chromium, where they are usually installed; Edge comes with Windows.
+fn chromium() -> Option<PathBuf> {
+    let candidates: Vec<PathBuf> = if cfg!(windows) {
+        let roots = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"].iter().filter_map(|name| std::env::var_os(name)).map(PathBuf::from).collect::<Vec<_>>();
+        let programs = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe", r"Chromium\Application\chrome.exe"];
+        programs.iter().flat_map(|program| roots.iter().map(move |root| root.join(program))).collect()
+    } else if cfg!(target_os = "macos") {
+        ["Google Chrome", "Microsoft Edge", "Chromium"].iter().map(|name| PathBuf::from(format!("/Applications/{name}.app/Contents/MacOS/{name}"))).collect()
+    } else {
+        let names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"];
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        names.iter().flat_map(|name| std::env::split_paths(&path).map(move |dir| dir.join(name))).collect()
+    };
+    candidates.into_iter().find(|path| path.is_file())
 }
 
 /// On Windows, runs a helper command without flashing a console window.

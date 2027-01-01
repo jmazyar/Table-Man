@@ -17,6 +17,27 @@ things that change, headed with a date or a few words.
   version numbers; **Check for updates** says whether yours is the newest.
 - **Hide to tray when closing.** Closing the TableMan window offers to hide it
   instead, so TableMan keeps running.
+- **Screens that start full screen.** The screen chosen to open when TableMan
+  starts can open full screen, without the browser bar, on the computer
+  running TableMan or on one using it.
+- **Self-order kiosk.** A tablet where guests order by themselves, like in
+  fast-food restaurants: eat here or take away, dishes with photos, and paying
+  by card reader, a code on the phone or at the counter. Each order gets a
+  short number for the day, shown large and printed on the receipt printer.
+- **Self-checkout.** Give menu items a barcode; guests scan them with a
+  barcode scanner or the tablet's camera, pay and get a receipt.
+- **Order numbers.** Orders get a short number that starts again each day,
+  shown on the Orders and Kitchen screens and on kitchen tickets.
+- **Full screen apps.** The kitchen display, checkout screen, kiosk and
+  self-checkout open full screen when added to a tablet's home screen.
+- **Fixes.** Emails (password reset, bookings, waitlist) link to an address
+  that works on guests' phones, not to "localhost". Kitchen displays, checkout
+  screens and kiosks stay signed in instead of asking again every week. A bill
+  can no longer be charged twice at the same time, and a courier no longer
+  booked twice. Online payments finished late are still recorded (or listed
+  for a refund). Two devices accepting the same order print one ticket.
+  Strangers reaching TableMan through its online link can no longer create
+  restaurants on it.
 
 ## 30 December 2026
 

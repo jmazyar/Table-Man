@@ -2,14 +2,10 @@ import React, {useState} from 'react';
 import {api, send} from '../lib/api';
 import {dateTime, localDateInput, money} from '../lib/format';
 import {useAction, useResource} from '../lib/hooks';
+import {printOnly} from '../lib/print';
 
 /** Prints only the day report on the page. */
-function printReport() {
-  const done = () => { document.body.classList.remove('printing-day'); window.removeEventListener('afterprint', done); };
-  document.body.classList.add('printing-day');
-  window.addEventListener('afterprint', done);
-  window.print();
-}
+const printReport = () => printOnly('day');
 
 /**
  * The end of the day: what was taken and how, the cash count against what the payments say

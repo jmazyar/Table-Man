@@ -63,17 +63,17 @@ export default function Orders({restaurant}) {
       {!list.data ? <p role="status">Loading orders…</p> : list.data.length ? list.data.map(o => <div className="order" key={o.id}
         {...(canDrag(o) ? source(o.id, `#${o.id} · ${money(o.total, o.currency)}`, `status:${o.status}`) : {})}>
         <div>
-          <strong>{fulfillmentLabel(o)} · Order #{o.id}</strong> <span className={`pill pill-${o.payment_status}`}>{o.payment_status === 'paid' ? `Paid${o.payment_method === 'delivery_app' ? ' in the app' : o.payment_method ? ` · ${o.payment_method}` : ''}` : 'Unpaid'}</span>
+          <strong>{fulfillmentLabel(o)} · Order #{o.id}{o.daily_number != null && ` · No. ${o.daily_number}`}</strong> <span className={`pill pill-${o.payment_status}`}>{o.payment_status === 'paid' ? `Paid${o.payment_method === 'delivery_app' ? ' in the app' : o.payment_method ? ` · ${o.payment_method}` : ''}` : 'Unpaid'}</span>
           <p>{summarizeItems(o.items).map(i => `${i.count} × ${i.name}`).join(', ')} · {money(o.total, o.currency)}</p>
           {o.note && <p>Note: {o.note}</p>}
           {o.payment_status !== 'paid' && o.payment_method && o.status !== 'awaiting_payment' && <p>Payment preference: {o.payment_method === 'cash' ? 'Cash' : o.payment_method === 'online' ? 'Online (not paid)' : 'Card in person'}</p>}
           {charging === o.id && <CardReader target={{order_id: o.id}} nothingDue={o.payment_status === 'paid'} onPaid={() => Promise.all([list.reload(), live.reload()])}/>}
           {o.fulfillment === 'delivery' && <p>{o.delivery_name} · <a href={`tel:${o.delivery_phone}`}>{o.delivery_phone}</a><br/>{o.delivery_address}</p>}
           {o.fulfillment === 'delivery' && !o.external_service && <Courier order={o} couriers={couriers} busy={busy} run={run} onChange={() => Promise.all([list.reload(), live.reload()])}/>}
-          <small>{dateTime(o.created_at)}{o.source === 'staff' ? ' · entered by staff' : ''}</small>
+          <small>{dateTime(o.created_at)}{({staff: ' · entered by staff', kiosk: ' · from the kiosk', self_checkout: ' · self-checkout'})[o.source] || ''}</small>
           {o.external_service && <span className="source-badge">via {sourceName(o.external_service)}{o.external_id && o.source === 'staff' ? ` #${o.external_id}` : ''}</span>}
         </div>
-        {o.status === 'awaiting_payment' ? <div className="order-controls"><span className="pill">Waiting for online payment</span></div> : <div className="order-controls">
+        {o.status === 'awaiting_payment' ? <div className="order-controls"><span className="pill">{o.source === 'guest' ? 'Waiting for online payment' : 'Being paid at the kiosk'}</span></div> : <div className="order-controls">
           <select aria-label={`Status of order ${o.id}`} value={o.status} disabled={busy} onChange={e => changeStatus(o.id, e.target.value)}>
             {orderStatuses.map(s => <option key={s} value={s}>{orderStatusLabel[s]}</option>)}
           </select>

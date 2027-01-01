@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {api} from '../lib/api';
-import {base, isLocalAddress, money, requestLabel, setShareOrigin, time} from '../lib/format';
+import {isLocalAddress, money, requestLabel, setShareOrigin, time} from '../lib/format';
 import {useConnection} from '../lib/connection';
 import {useResource} from '../lib/hooks';
 import {alertsEnabled, setAlertsEnabled} from '../lib/alerts';
@@ -21,13 +21,14 @@ import Backup from './Backup';
 import Payments from './Payments';
 import GoogleSetup from './GoogleSetup';
 import CheckoutSettings from './CheckoutSettings';
+import KioskSettings from './KioskSettings';
 import DayClose from './DayClose';
 import WaitlistBoard from './WaitlistBoard';
 import Manage, {SetupChecklist} from './Manage';
 import RefundAlerts from './RefundAlerts';
 import QuickStart from './QuickStart';
 import Addons from './Addons';
-import {SCREENS, deviceScreen, setDeviceScreen} from '../lib/screen';
+import {SCREENS, deviceScreen, screenHref, setDeviceScreen} from '../lib/screen';
 import {staffVars, useStaffBrand} from '../lib/brand';
 import {setPrintBrand} from '../components/QRCard';
 import ConnectionBar from '../components/ConnectionBar';
@@ -48,6 +49,7 @@ const MANAGE = [
   ['google', 'Google', 'manager', 'Show your menu, bookings and ordering on Google, and collect reviews.'],
   ['settings', 'Settings', 'manager', 'Restaurant details, payment at the table, tax, opening hours and email.'],
   ['checkout', 'Checkout screen', 'manager', 'A touch screen where guests pay by card, WeChat Pay, Alipay, PayNow and more, with a receipt.'],
+  ['kiosk', 'Self-order kiosk', 'manager', 'A touch screen where guests order and pay by themselves, and a self-checkout that scans barcodes.'],
   ['payments', 'Payments', 'owner', 'Online payment and card readers, with your own Stripe, Mollie, PayPal or SumUp account.'],
   ['staff', 'Team', 'owner', 'Sign-ins for managers and staff.'],
   ['backup', 'Backup', 'owner', 'Save everything to one file, or restore it on a new computer.'],
@@ -55,12 +57,12 @@ const MANAGE = [
 ];
 export const can = (me, role) => rank[me.role] <= rank[role];
 /** Pages that belong to an add-on: page id -> add-on id. */
-const ADDON_PAGES = {checkout: 'checkout', google: 'google'};
+const ADDON_PAGES = {checkout: 'checkout', kiosk: 'kiosk', google: 'google'};
 /** The groups of tiles under "More", in order: [title, page ids]. */
 export const MANAGE_GROUPS = [
   ['Every day', ['menu', 'service', 'day', 'reports']],
   ['Your restaurant', ['settings', 'design', 'tables', 'addons']],
-  ['Guests paying and finding you', ['payments', 'checkout', 'google']],
+  ['Guests paying and finding you', ['payments', 'checkout', 'kiosk', 'google']],
   ['Team and safety', ['staff', 'backup', 'account']],
 ];
 
@@ -111,7 +113,8 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
   // A device kept on one screen shows only that screen: no tabs, nothing else to choose.
   const focused = screen && screen === active;
   const screens = SCREENS.filter(([id]) => ids.includes(id)
-    || id === 'kitchen-display' || (id === 'checkout-screen' && me.addons?.includes('checkout')));
+    || id === 'kitchen-display' || (id === 'checkout-screen' && me.addons?.includes('checkout'))
+    || (['kiosk-screen', 'self-checkout'].includes(id) && me.addons?.includes('kiosk')));
 
   const views = {
     home: <Home me={me} screens={screens} badges={badges} kept={screen} keep={keep}/>,
@@ -135,6 +138,7 @@ function DashboardBody({me, network, reloadMe, logout, onTokenChange}) {
     google: <GoogleSetup me={me}/>,
     addons: <Addons me={me} reload={reloadMe}/>,
     checkout: <CheckoutSettings me={me}/>,
+    kiosk: <KioskSettings me={me}/>,
     account: <Account me={me} logout={logout} onTokenChange={onTokenChange}/>,
   };
 
@@ -236,14 +240,13 @@ function Today({me}) {
  * screen, with what waits there, and the choice to keep this device on one screen. */
 function Home({me, screens, badges, kept, keep}) {
   const [keeping, setKeeping] = useState(Boolean(kept));
-  const href = id => id === 'kitchen-display' ? `${base}?kitchen=1` : id === 'checkout-screen' ? `${base}?checkout=1` : `#${id}`;
   const label = SCREENS.find(([id]) => id === kept)?.[1];
   return <section className="home">
     {can(me, 'manager') && <SetupChecklist me={me} compact/>}
     <Today me={me}/>
     <h2>What are you working on?</h2>
     <div className="screen-grid">
-      {orderScreens(screens, me.shop_kind).map(([id, name, hint]) => <a key={id} className="screen-tile" href={href(id)} onClick={() => { if (keeping) keep(id); }}>
+      {orderScreens(screens, me.shop_kind).map(([id, name, hint]) => <a key={id} className="screen-tile" href={screenHref(id)} onClick={() => { if (keeping) keep(id); }}>
         <strong>{name}{badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} new`}>{badges[id]}</span>}</strong>
         <span>{hint}</span>
       </a>)}

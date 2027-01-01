@@ -18,6 +18,7 @@ mod db;
 pub mod embedded;
 mod error;
 mod install;
+mod kiosk;
 mod mdns;
 mod menu;
 mod orders;
@@ -274,6 +275,7 @@ fn api() -> Router<St> {
         .merge(payments::routes())
         .merge(terminals::routes())
         .merge(checkout::routes())
+        .merge(kiosk::routes())
         .merge(waitlist::routes())
         .merge(install::routes())
         .merge(public::routes())

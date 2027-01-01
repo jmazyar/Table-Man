@@ -29,6 +29,9 @@ pub struct Config {
     pub rate_limit: u32,
     /// Trust the X-Real-IP header, when TableMan runs behind a reverse proxy.
     pub trust_proxy: bool,
+    /// Anyone may create a restaurant from anywhere (a server hosting many restaurants). Off: once
+    /// the first restaurant exists, new ones can be created only from the restaurant's own network.
+    pub open_registration: bool,
     /// The name announced on the local network, as <name>.local. None turns it off.
     pub local_name: Option<String>,
 }
@@ -117,6 +120,7 @@ impl Config {
             mail_starttls: flag("MAIL_STARTTLS", true),
             rate_limit: number("RATE_LIMIT_PER_MINUTE", 30)?,
             trust_proxy: flag("TRUST_PROXY", false),
+            open_registration: flag("OPEN_REGISTRATION", false),
             local_name: local_name()?,
             data_dir,
         })
@@ -132,13 +136,13 @@ impl Config {
 static CHOSEN: OnceLock<PathBuf> = OnceLock::new();
 
 /// Uses this folder for the data in place of the one next to the program (control panel's choice).
-#[allow(dead_code)]
+#[cfg(feature = "desktop")]
 pub fn choose_data_dir(dir: PathBuf) {
     let _ = CHOSEN.set(dir);
 }
 
 /// The folder next to the program, when no DATA_DIR is set and TableMan cannot write there.
-#[allow(dead_code)]
+#[cfg(feature = "desktop")]
 pub fn blocked_data_dir() -> Option<PathBuf> {
     if var("DATA_DIR").is_some() || CHOSEN.get().is_some() {
         return None;
@@ -238,7 +242,18 @@ fn stored_secret(dir: &Path) -> Result<Vec<u8>, String> {
         }
     }
     let secret = crate::util::random_token(48);
-    fs::write(&path, &secret).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Whoever reads this key can sign in as anyone, so only this user may read it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(&path)
+        .and_then(|mut file| file.write_all(secret.as_bytes()))
+        .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
     Ok(secret.into_bytes())
 }
 

@@ -37,7 +37,7 @@ export function readable(color, on, ratio = 4.5, toward = contrast(on, '#000000'
   return toward;
 }
 
-/** Every shade of a guest page from one colour, as the colour styles in style.css have them. */
+/** Every shade of a guest page from one colour, as the colour styles in styles/guest.css have them. */
 export function palette(color, dark) {
   if (!dark) {
     const bg = mix(color, '#ffffff', 0.93);
@@ -59,7 +59,7 @@ export function palette(color, dark) {
 /** The restaurant's main colour: its own, else its colour style's. */
 export const mainColor = restaurant => (hex(restaurant?.brand_color) ? restaurant.brand_color : presetFor(restaurant?.hero_style || 'garden').color);
 
-/** How a guest page looks: a colour style from style.css, or the restaurant's own colour. */
+/** How a guest page looks: a colour style from styles/guest.css, or the restaurant's own colour. */
 export function brandOf(restaurant, prefersDark = false) {
   const style = restaurant?.hero_style || 'garden';
   if (!hex(restaurant?.brand_color)) return {custom: false, theme: style, pattern: style, dark: Boolean(presetFor(style).dark), hero: presetFor(style).color, vars: {}};

@@ -11,6 +11,7 @@ const COSTS = {
   sumup: ['Needs a card reader · fee per payment', true],
   stripe: ['Fee per payment · card readers optional', true],
   checkout: ['Free · card payments through a provider have fees', false],
+  kiosk: ['Free · card payments through a provider have fees', false],
   tips: ['Free', false],
 };
 const GROUP_COSTS = {

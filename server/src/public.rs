@@ -109,6 +109,15 @@ async fn logo_icon(State(st): State<St>, P((slug, size)): P<(String, u32)>) -> A
         return Err(not_found("Not found"));
     }
     let mut c = st.db.acquire().await?;
+    // Made once per logo and size: decoding and resizing a large logo takes a while.
+    let hash: Option<String> = sqlx::query_scalar::<_, Option<String>>("SELECT logo_hash FROM owners WHERE slug=$1 AND logo IS NOT NULL")
+        .bind(slug.as_str())
+        .fetch_optional(&mut *c)
+        .await?
+        .ok_or_else(|| not_found("Not found"))?;
+    if let Some(png) = hash.as_deref().and_then(|hash| crate::web::kept_logo_icon(hash, size)) {
+        return Ok(image(png, "image/png".into()));
+    }
     let row = sqlx::query("SELECT logo FROM owners WHERE slug=$1 AND logo IS NOT NULL")
         .bind(slug)
         .fetch_optional(&mut *c)
@@ -116,6 +125,9 @@ async fn logo_icon(State(st): State<St>, P((slug, size)): P<(String, u32)>) -> A
         .ok_or_else(|| not_found("Not found"))?;
     let bytes = row.bytes("logo")?;
     let png = tokio::task::spawn_blocking(move || crate::web::logo_icon(&bytes, size)).await.map_err(internal)?.ok_or_else(|| not_found("Not found"))?;
+    if let Some(hash) = hash {
+        crate::web::keep_logo_icon(hash, size, png.clone());
+    }
     Ok(image(png, "image/png".into()))
 }
 
@@ -170,8 +182,15 @@ async fn order(State(st): State<St>, headers: HeaderMap, P(slug): P<String>, Bod
             Ok(url) => created["payment_url"] = json!(url),
             Err(error) => {
                 // The guest is told and can order again, for example paying at the counter.
+                let _guard = st.lock.lock().await;
                 let mut c = st.db.acquire().await?;
-                sqlx::query("UPDATE orders SET status='cancelled', updated_at=$1 WHERE id=$2").bind(now_ms()).bind(order_id).execute(&mut *c).await?;
+                // The table stays occupied: the guest is still sitting at it.
+                sqlx::query("UPDATE orders SET status='cancelled', updated_at=$1 WHERE id=$2 AND owner_id=$3")
+                    .bind(now_ms())
+                    .bind(order_id)
+                    .bind(id)
+                    .execute(&mut *c)
+                    .await?;
                 return Err(error);
             }
         }

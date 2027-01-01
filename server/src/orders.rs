@@ -16,7 +16,7 @@ use crate::{auth::AuthUser, db::*, error::*, util::*, St};
 
 pub const STATUSES: [&str; 6] = ["new", "accepted", "preparing", "ready", "completed", "cancelled"];
 const COLUMNS: &str = "id,table_number,items,total,currency,status,fulfillment,payment_method,payment_status,paid_at,\
-    delivery_name,delivery_phone,delivery_address,note,source,external_service,external_id,courier,courier_status,courier_url,created_at,updated_at";
+    delivery_name,delivery_phone,delivery_address,note,source,external_service,external_id,courier,courier_status,courier_url,daily_number,created_at,updated_at";
 
 #[derive(Deserialize)]
 pub struct OrderRequest {
@@ -54,6 +54,13 @@ impl StatusBody {
 
 /// Places an order. Prices come from the menu, never from the request. `source` is "guest" or "staff".
 pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &str) -> ApiResult {
+    create_as(st, restaurant_id, order, source, None).await
+}
+
+/// Places an order with the status it starts in, for the kiosk (kiosk.rs): "awaiting_payment" while
+/// the guest pays at the kiosk, "completed" for goods a guest scanned and already has. Every order
+/// gets the day's next short number.
+pub async fn create_as(st: &St, restaurant_id: i64, order: OrderRequest, source: &str, status: Option<&str>) -> ApiResult {
     if order.table_number.is_some_and(|table| table < 1) {
         return Err(invalid());
     }
@@ -82,17 +89,17 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     let _guard = st.lock.lock().await;
     let mut tx = st.db.begin().await?;
     if let Some(request) = request_id.as_deref() {
-        let placed = sqlx::query("SELECT id,status,public_token,total,currency FROM orders WHERE owner_id=$1 AND request_id=$2")
+        let placed = sqlx::query("SELECT id,status,public_token,total,currency,daily_number FROM orders WHERE owner_id=$1 AND request_id=$2")
             .bind(restaurant_id)
             .bind(request)
             .fetch_optional(&mut *tx)
             .await?;
         if let Some(row) = placed {
             return Ok(Json(json!({"id": row.int("id")?, "status": row.text("status")?, "token": row.text("public_token")?,
-                "total": row.int("total")?, "currency": row.text("currency")?, "repeated": true})));
+                "total": row.int("total")?, "currency": row.text("currency")?, "number": row.int_opt("daily_number")?, "repeated": true})));
         }
     }
-    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled,tax_rate,tax_added FROM owners WHERE id=$1")
+    let restaurant = sqlx::query("SELECT tables_count,currency,delivery_enabled,accept_cash,accept_card,ordering_enabled,tax_rate,tax_added,timezone FROM owners WHERE id=$1")
         .bind(restaurant_id)
         .fetch_optional(&mut *tx)
         .await?
@@ -186,9 +193,19 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
     let now = now_ms();
     let currency = restaurant.text("currency")?;
     let paid_in_app = app.is_some();
+    // The day's next number, counted from midnight where the restaurant is. Orders are placed one
+    // at a time (st.lock), so two never get the same number.
+    let zone = crate::reservations::zone(&restaurant.text("timezone")?);
+    let midnight = crate::reservations::start_of_day(zone, datetime(now).with_timezone(&zone).date_naive()).timestamp_millis();
+    let number: i64 = sqlx::query("SELECT CAST(COALESCE(MAX(daily_number),0)+1 AS BIGINT) AS next_number FROM orders WHERE owner_id=$1 AND created_at >= $2")
+        .bind(restaurant_id)
+        .bind(midnight)
+        .fetch_one(&mut *tx)
+        .await?
+        .int("next_number")?;
     let mut sql = Sql::new(
         "INSERT INTO orders (owner_id,table_number,items,total,currency,tax_rate,fulfillment,delivery_name,delivery_phone,delivery_address,payment_method,\
-         payment_status,paid_at,external_service,external_id,note,public_token,source,status,created_at,updated_at,request_id) VALUES (",
+         payment_status,paid_at,external_service,external_id,note,public_token,source,status,created_at,updated_at,request_id,daily_number) VALUES (",
     );
     sql.arg(restaurant_id)
         .push(",")
@@ -228,17 +245,19 @@ pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &s
         .arg(source)
         .push(",")
         // An order paid online reaches the kitchen once the payment has gone through.
-        .arg(if online { "awaiting_payment" } else { "new" })
+        .arg(status.unwrap_or(if online { "awaiting_payment" } else { "new" }))
         .push(",")
         .arg(now)
         .push(",")
         .arg(now)
         .push(",")
         .arg(request_id)
+        .push(",")
+        .arg(number)
         .push(") RETURNING id,status,public_token");
     let row = sql.query().fetch_one(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(json!({"id": row.int("id")?, "status": row.text("status")?, "token": row.text("public_token")?, "total": total, "currency": currency})))
+    Ok(Json(json!({"id": row.int("id")?, "status": row.text("status")?, "token": row.text("public_token")?, "total": total, "currency": currency, "number": number})))
 }
 
 pub fn routes() -> Router<St> {
@@ -280,29 +299,43 @@ async fn set_status(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(bo
         return Err(bad("Invalid status"));
     }
     let mut c = st.db.acquire().await?;
-    let previous: Option<String> = sqlx::query_scalar("SELECT status FROM orders WHERE id=$1 AND owner_id=$2")
+    let previous: String = sqlx::query_scalar("SELECT status FROM orders WHERE id=$1 AND owner_id=$2")
         .bind(id)
         .bind(user.restaurant_id)
         .fetch_optional(&mut *c)
-        .await?;
-    let updated = sqlx::query("UPDATE orders SET status=$1, updated_at=$2 WHERE id=$3 AND owner_id=$4")
+        .await?
+        .ok_or_else(|| not_found("Order not found"))?;
+    // Only if nobody changed it since it was read: two devices accepting the same order at once
+    // would otherwise print two kitchen tickets and tell a delivery app twice.
+    let updated = sqlx::query("UPDATE orders SET status=$1, updated_at=$2 WHERE id=$3 AND owner_id=$4 AND status=$5")
         .bind(status.as_str())
         .bind(now_ms())
         .bind(id)
         .bind(user.restaurant_id)
+        .bind(previous.as_str())
         .execute(&mut *c)
         .await?
         .rows_affected();
     if updated == 0 {
-        return Err(not_found("Order not found"));
+        let current: Option<String> = sqlx::query_scalar("SELECT status FROM orders WHERE id=$1 AND owner_id=$2")
+            .bind(id)
+            .bind(user.restaurant_id)
+            .fetch_optional(&mut *c)
+            .await?;
+        return match current {
+            None => Err(not_found("Order not found")),
+            // Another device made the same change first, and did the printing and telling.
+            Some(current) if current == status => ok(),
+            Some(_) => Err(conflict("This order was just changed on another device. Refresh and try again.")),
+        };
     }
     drop(c);
     // An order from a delivery app: the app hears of the change.
-    if previous.as_deref().is_some_and(|p| p != status) {
-        tokio::spawn(crate::services::order_changed(st.clone(), user.restaurant_id, id, status.clone(), previous.clone().unwrap_or_default()));
+    if previous != status {
+        tokio::spawn(crate::services::order_changed(st.clone(), user.restaurant_id, id, status.clone(), previous.clone()));
     }
     // The kitchen accepted it: its ticket prints in the background.
-    if status == "accepted" && previous.as_deref() == Some("new") {
+    if status == "accepted" && previous == "new" {
         let st = st.clone();
         let owner = user.restaurant_id;
         tokio::spawn(async move {
@@ -326,7 +359,7 @@ async fn print_ticket(st: &St, owner: i64, id: i64, asked: bool) -> Result<(), A
     let (printer, data) = {
         let mut c = st.db.acquire().await?;
         let row = sqlx::query(
-            "SELECT o.id,o.table_number,o.items,o.fulfillment,o.note,o.created_at,r.kitchen_printer,r.timezone FROM orders o \
+            "SELECT o.id,o.table_number,o.items,o.fulfillment,o.note,o.source,o.daily_number,o.created_at,r.kitchen_printer,r.timezone FROM orders o \
              JOIN owners r ON r.id=o.owner_id WHERE o.id=$1 AND o.owner_id=$2",
         )
         .bind(id)
@@ -374,7 +407,12 @@ fn ticket(row: &sqlx::any::AnyRow) -> Result<Vec<u8>, ApiError> {
     };
     let zone: chrono_tz::Tz = row.text("timezone")?.parse().unwrap_or(chrono_tz::UTC);
     let time = Utc.timestamp_millis_opt(row.int("created_at")?).single().map(|t| t.with_timezone(&zone).format("%H:%M").to_string()).unwrap_or_default();
-    let heading = vec![format!("Order #{} - {time}", row.int("id")?)];
+    let mut heading = vec![format!("Order #{} - {time}", row.int("id")?)];
+    // The number the guest was given, so the kitchen can call it out.
+    if let Some(number) = row.int_opt("daily_number")? {
+        let from = if row.text("source")? == "kiosk" { " (kiosk)" } else { "" };
+        heading.push(format!("No. {number}{from}"));
+    }
     let items: Vec<Value> = serde_json::from_str(&row.text("items")?).unwrap_or_default();
     let mut counts: Vec<(String, i64)> = Vec::new();
     for item in &items {

@@ -35,10 +35,11 @@ permissions:
   # A failed check stops the rest of the run ("Stop the run" below).
   actions: write
 
-# A newer check of the same branch replaces one still running. A publish is never cancelled.
+# A newer check of the same branch replaces one still running. Publishing runs one at a time,
+# each waiting for the one before, and is never cancelled.
 concurrency:
-  group: ${{ inputs.publish && format('publish-{0}', github.run_id) || format('checks-{0}', github.ref) }}
-  cancel-in-progress: true
+  group: ${{ inputs.publish && 'publish' || format('checks-{0}', github.ref) }}
+  cancel-in-progress: ${{ !inputs.publish }}
 
 jobs:
   checks:
@@ -708,18 +709,23 @@ jobs:
             if [ -z "$missing" ]; then gh release edit latest --notes-file notes.md; fi
             exit 0
           fi
-          # The single release: the files go to a draft first; once they are all uploaded, the
-          # previous release and its tag are deleted and the draft is published as "latest".
-          gh release delete latest-draft --yes 2>/dev/null || true
-          gh release create latest-draft files/* --draft --target "$SHA" --title "TableMan" --notes-file notes.md
-          id="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '[.[] | select(.draft and .tag_name == "latest-draft")][0].id')"
-          # Every earlier release goes, including the old numbered ones (v0.0.1 and so on).
-          gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | while read -r tag; do
+          # The single release. It never goes missing: the new one is uploaded and published
+          # under a passing name first, then the earlier releases are deleted, and only then
+          # does the new one take the name "latest". Downloads follow GitHub's latest release
+          # throughout.
+          passing="publishing-$GITHUB_RUN_ID"
+          gh release delete latest-draft --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$passing" files/* --draft --target "$SHA" --title "TableMan" --notes-file notes.md
+          id="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.draft and .tag_name == \"$passing\")][0].id")"
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true >/dev/null
+          # Every earlier release goes, including old numbered ones (v0.0.1 and so on).
+          gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | grep -vx "$passing" | while read -r tag; do
             gh release delete "$tag" --cleanup-tag --yes || true
           done
           # A tag left without its release would hold the new release on the old commit.
           gh api -X DELETE "repos/$GH_REPO/git/refs/tags/latest" >/dev/null 2>&1 || true
-          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f tag_name=latest -f target_commitish="$SHA" -F draft=false -f make_latest=true >/dev/null
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f tag_name=latest -f target_commitish="$SHA" >/dev/null
+          gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$passing" >/dev/null 2>&1 || true
           echo "::notice title=Published::The latest release now holds this run's programs."
 
   # The website, published with each release: built after the checks, from the commit with any
