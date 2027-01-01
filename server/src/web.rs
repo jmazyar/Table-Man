@@ -75,8 +75,8 @@ pub async fn static_files(State(st): State<St>, headers: HeaderMap, uri: Uri) ->
 const AREAS: [(&str, &str); 5] = [("floor", "Tables"), ("kitchen", "Kitchen"), ("orders", "Orders"), ("reservations", "Bookings"), ("waitlist", "Waitlist")];
 
 /// The page an app added to a home screen opens: a restaurant's guest page, the kitchen display,
-/// the checkout screen, the self-order kiosk or self-checkout, one area of the dashboard (`hash`, such as "kitchen"), or else the
-/// dashboard.
+/// the checkout screen, the self-order kiosk or self-checkout, one area of the dashboard (`hash`,
+/// such as "kitchen"), or else the dashboard.
 fn app_start(path: &str, query: Option<&str>, hash: Option<&str>) -> String {
     if let Some(slug) = guest_slug(path.trim_start_matches('/')) {
         return format!("/r/{slug}");

@@ -1,12 +1,12 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
+import {requestId} from '../lib/connection';
 import {base, countItems, direction, isLocalAddress, money, percent, setShareOrigin, shareBase, translator} from '../lib/format';
-import {usePolling, useResource} from '../lib/hooks';
+import {useFullscreen, usePolling, useResource} from '../lib/hooks';
 import {useStaffBrand} from '../lib/brand';
 import {Code, Stepper} from './CheckoutScreen';
 import ConnectionBar from '../components/ConnectionBar';
-import '../styles/kiosk.css';
 
 const READER = 'tableman_reader';
 /** After this long without a touch, the kiosk asks whether the guest is still there… */
@@ -21,10 +21,6 @@ const PAYING_IDLE_MS = 3 * 60 * 1000;
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
 /** Paid once staff confirm it: a bank transfer code. */
 const staffConfirmed = method => method === 'cash' || method?.startsWith('bank:');
-
-/** A code for one guest's order, so an order sent twice (the answer was lost) is placed once.
- * crypto.randomUUID needs a secure address, which a tablet on the Wi-Fi often does not have. */
-const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
 
 /** The camera reads barcodes where the browser can (Chrome on Android). */
 const cameraReads = () => 'BarcodeDetector' in window && Boolean(navigator.mediaDevices?.getUserMedia);
@@ -51,6 +47,7 @@ function Camera({onCode, onClose}) {
           if (stopped) return;
           try {
             const codes = await detector.detect(video.current);
+            if (stopped) return;
             if (codes.length) { found.current(codes[0].rawValue); return; }
           } catch { /* the next picture */ }
           timer = setTimeout(look, 250);
@@ -108,6 +105,7 @@ export default function Kiosk({scan = false}) {
   const open = useRef({});
   open.current = {order, payment};
   const scanned = useRef(() => {});
+  const screenFill = useFullscreen();
   useStaffBrand(me.data, true);
 
   useEffect(() => {
@@ -228,12 +226,9 @@ export default function Kiosk({scan = false}) {
     return next;
   });
 
-  // Browsers allow full screen only after a touch: the first touch of the start screen asks for it.
-  const fill = () => {
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-  };
   function begin() {
-    fill();
+    // Browsers allow full screen only after a touch: the first touch of the start screen asks for it.
+    screenFill.enter();
     setMessage('');
     if (scan) setStep('scan');
     else if (s.eat_in !== false && s.takeaway !== false) setStep('where');
@@ -384,8 +379,7 @@ export default function Kiosk({scan = false}) {
   return <div className={`kiosk-screen${scan ? ' kiosk-scan' : ''}`} lang={lang || undefined} dir={direction(lang)}>
     <ConnectionBar/>
     <div className="kiosk-corner">
-      {!document.fullscreenElement && document.documentElement.requestFullscreen &&
-        <button type="button" className="secondary" onClick={fill}>Full screen</button>}
+      {!screenFill.full && screenFill.possible && <button type="button" className="secondary" onClick={screenFill.enter}>Full screen</button>}
       <button type="button" className="secondary" onClick={leave}>Staff</button>
     </div>
     {message && <p role="alert" className="checkout-message">{message}</p>}

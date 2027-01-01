@@ -12,8 +12,10 @@ use crate::{error::*, util::iso};
 
 pub type Conn = AnyConnection;
 
-/// Numbered schema changes, applied in order. Add new ones at the end; never edit an applied one.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("migrations/schema.sql")), (2, include_str!("migrations/migration-2.sql")), (3, include_str!("migrations/migration-3.sql")), (4, include_str!("migrations/migration-4.sql")), (5, include_str!("migrations/migration-5.sql")), (6, include_str!("migrations/migration-6.sql")), (7, include_str!("migrations/migration-7.sql")), (8, include_str!("migrations/migration-8.sql")), (9, include_str!("migrations/migration-9.sql")), (10, include_str!("migrations/migration-10.sql")), (11, include_str!("migrations/migration-11.sql")), (12, include_str!("migrations/migration-12.sql")), (13, include_str!("migrations/migration-13.sql")), (14, include_str!("migrations/migration-14.sql")), (15, include_str!("migrations/migration-15.sql")), (16, include_str!("migrations/migration-16.sql")), (17, include_str!("migrations/migration-17.sql"))];
+/// Schema versions, applied in order. 1 is the starting schema. A later change goes in a new file
+/// (migrations/migration-2.sql, then 3 and so on) added at the end here. Never edit one that may
+/// already have been applied to a database.
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("migrations/schema.sql"))];
 
 pub async fn connect(url: &str) -> Result<AnyPool, Box<dyn std::error::Error>> {
     sqlx::any::install_default_drivers();
@@ -59,16 +61,6 @@ async fn migrate(pool: &AnyPool, sqlite: bool) -> Result<(), Box<dyn std::error:
     sqlx::query("CREATE TABLE IF NOT EXISTS tableman_schema (version BIGINT NOT NULL)").execute(&mut *tx).await?;
     let current: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM tableman_schema").fetch_one(&mut *tx).await?;
     let current = current.unwrap_or(0);
-    if current == 0 && !sqlite {
-        let existing: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('owners', 'flyway_schema_history')",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if existing > 0 {
-            return Err("This PostgreSQL database already has tables from an older TableMan version. Use an empty database.".into());
-        }
-    }
     for (version, sql) in MIGRATIONS {
         if *version <= current {
             continue;

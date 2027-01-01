@@ -1,43 +1,45 @@
 # What's new
 
-Written by hand, newest first. There is one download, always the latest; its
-page shows the top section here. Add a new section at the top for the next
-things that change, headed with a date or a few words.
+Newest first. There is one download, always the newest TableMan; its download
+page shows the top section here.
+
+<!-- Written by hand: add a new section at the top for the next things that
+change, headed with a date or a few words. -->
 
 ## Since the first release
 
-- **More than one computer.** A new computer that finds TableMan already
-  running on the network asks whether to use it: the till where guests pay,
-  for example, then opens the other computer's screens (Serving, Checkout
-  screen…) with no restaurant of its own, and finds it again when its address
-  changes.
-- **Screens in the TableMan window.** Opens any screen at once, leads to
-  turning screens on or off, and opens a chosen screen at every start.
-- **One download.** There is a single, always newest download, with no
-  version numbers; **Check for updates** says whether yours is the newest.
-- **Hide to tray when closing.** Closing the TableMan window offers to hide it
-  instead, so TableMan keeps running.
-- **Screens that start full screen.** The screen chosen to open when TableMan
-  starts can open full screen, without the browser bar, on the computer
-  running TableMan or on one using it.
 - **Self-order kiosk.** A tablet where guests order by themselves, like in
   fast-food restaurants: eat here or take away, dishes with photos, and paying
-  by card reader, a code on the phone or at the counter. Each order gets a
-  short number for the day, shown large and printed on the receipt printer.
+  by card reader, a code on their phone or at the counter. Each order gets a
+  short number, shown large and printed on the receipt printer.
 - **Self-checkout.** Give menu items a barcode; guests scan them with a
   barcode scanner or the tablet's camera, pay and get a receipt.
-- **Order numbers.** Orders get a short number that starts again each day,
-  shown on the Orders and Kitchen screens and on kitchen tickets.
-- **Full screen apps.** The kitchen display, checkout screen, kiosk and
-  self-checkout open full screen when added to a tablet's home screen.
-- **Fixes.** Emails (password reset, bookings, waitlist) link to an address
-  that works on guests' phones, not to "localhost". Kitchen displays, checkout
-  screens and kiosks stay signed in instead of asking again every week. A bill
-  can no longer be charged twice at the same time, and a courier no longer
-  booked twice. Online payments finished late are still recorded (or listed
-  for a refund). Two devices accepting the same order print one ticket.
-  Strangers reaching TableMan through its online link can no longer create
-  restaurants on it.
+- **Order numbers.** Every order gets a short number that starts again each
+  day, shown on the Orders and Kitchen screens and on kitchen tickets.
+- **Screens in the TableMan window.** The new **Screens** button opens any
+  screen at once, leads to turning screens on or off, and chooses a screen to
+  open every time TableMan starts, full screen without the browser bar if you
+  like: the kiosk or checkout screen is ready as soon as the computer is on.
+- **More than one computer.** A new computer that finds TableMan already
+  running on the network asks whether to use it. The till where guests pay,
+  for example, then opens the other computer's screens with no restaurant of
+  its own, can open one by itself at every start, and finds the other computer
+  again when its address changes.
+- **Full screen on tablets.** The kitchen display, checkout screen, kiosk and
+  self-checkout each open full screen when added to a tablet's home screen.
+- **Hide to tray.** Closing the TableMan window offers to hide it instead, so
+  TableMan keeps running.
+- **One download.** There is a single download, always the newest;
+  **Check for updates** says whether yours is the newest and, if not, **Get
+  the new one** opens the download page.
+- **Fixes and safety.** Emails (password reset, bookings, waitlist) link to
+  the online or network address, so they open on guests' phones, not
+  "localhost". Sign-ins last a year, so kitchen displays, checkout screens and
+  kiosks no longer ask again every week. A bill can no longer be charged twice
+  at the same time, nor a courier booked twice. Online payments that finish
+  late are still recorded, or listed for a refund. Two devices accepting the
+  same order print one ticket. Once TableMan has a restaurant, nobody can
+  create another one through its online link.
 
 ## 30 December 2026
 

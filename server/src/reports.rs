@@ -201,9 +201,9 @@ async fn csv(State(st): State<St>, user: AuthUser, Query(query): Query<HashMap<S
             cell(Some(row.text("payment_status")?)),
             cell(row.text_opt("payment_method")?),
             cell(Some(row.text("currency")?)),
-            cell(Some(format!("{:.2}", row.int("total")? as f64 / 100.0))),
-            cell(Some(format!("{:.2}", row.int("tax_rate")? as f64 / 100.0))),
-            cell(Some(format!("{:.2}", crate::checkout::order_tax(row.int("total")?, &serde_json::from_str::<Vec<Value>>(&row.text("items")?).unwrap_or_default(), row.int("tax_rate")?) as f64 / 100.0))),
+            cell(Some(money(row.int("total")?))),
+            cell(Some(money(row.int("tax_rate")?))),
+            cell(Some(money(crate::checkout::order_tax(row.int("total")?, &lines, row.int("tax_rate")?)))),
             cell((!names.is_empty()).then(|| names.join("; "))),
             cell(row.text_opt("note")?),
         ];

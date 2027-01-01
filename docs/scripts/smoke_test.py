@@ -669,13 +669,15 @@ def kiosk(token, manager_token, menu):
 
     # Barcodes for the self-checkout: one dish each, scanned goods are handed over already
     call("PUT", f"/menu/{soup['id']}", {"name": "Soup", "price": soup["price"], "category": soup["category"], "barcode": "4006381333931"}, token=token)
-    call("PUT", f"/menu/{cake['id']}", {"name": "Cake", "price": cake["price"], "barcode": "4006381333931"}, token=token, expect=400)
-    call("PUT", f"/menu/{cake['id']}", {"name": "Cake", "price": cake["price"], "barcode": "has space"}, token=token, expect=400)
+    call("PUT", f"/menu/{cake['id']}", {"name": "Cake", "price": cake["price"], "category": cake["category"], "barcode": "4006381333931"}, token=token, expect=400)
+    call("PUT", f"/menu/{cake['id']}", {"name": "Cake", "price": cake["price"], "category": cake["category"], "barcode": "has space"}, token=token, expect=400)
     check(next(i for i in call("GET", "/menu", token=manager_token) if i["id"] == soup["id"])["barcode"] == "4006381333931", "the barcode is saved")
     call("PUT", f"/menu/{soup['id']}", {"name": "Soup", "price": soup["price"], "category": soup["category"]}, token=token)
     check(next(i for i in call("GET", "/menu", token=token) if i["id"] == soup["id"])["barcode"] == "4006381333931", "leaving the barcode out keeps it")
     scanned = call("POST", "/kiosk/orders", {"items": [soup["id"]], "scan": True, "pay": "counter"}, token=manager_token)
-    check(scanned["status"] == "completed" and scanned["number"] > now["number"], "self-checkout goods are handed over, with a number")
+    check(scanned["status"] == "ready" and scanned["number"] > now["number"], "self-checkout goods wait at the counter, with a number")
+    call("PUT", f"/orders/{scanned['id']}/payment", {"payment_status": "paid", "payment_method": "cash"}, token=manager_token)
+    check(any(o["id"] == scanned["id"] for o in call("GET", "/orders?status=completed", token=manager_token)), "paid at the counter, they are done")
     call("PUT", f"/menu/{soup['id']}", {"name": "Soup", "price": soup["price"], "category": soup["category"], "barcode": ""}, token=token)
     check(next(i for i in call("GET", "/menu", token=token) if i["id"] == soup["id"])["barcode"] is None, "the barcode is removed")
     call("PUT", "/kiosk", {"takeaway": True}, token=manager_token)
@@ -1271,19 +1273,7 @@ def checkout(token, manager_token, dish):
     call("POST", "/checkout/unlock", {"password": "manager-pass-1"}, token=manager_token)
 
     # The receipt on a network receipt printer
-    printer = socket.socket()
-    printer.bind(("127.0.0.1", 0))
-    printer.listen(1)
-    printed = []
-    def receive():
-        connection, _ = printer.accept()
-        with connection:
-            data = b""
-            while chunk := connection.recv(4096):
-                data += chunk
-            printed.append(data)
-    listener = threading.Thread(target=receive, daemon=True)
-    listener.start()
+    printer, listener, printed = printer_listener()
     call("POST", f"/terminal-payments/{paid['id']}/print", token=manager_token, expect=400)  # no printer yet
     settings = call("PUT", "/checkout", {"receipt_printer": f"127.0.0.1:{printer.getsockname()[1]}"}, token=manager_token)
     check(settings["receipt_printer"].startswith("127.0.0.1:"), "receipt printer saved")

@@ -33,6 +33,21 @@ export function useResource(path, {poll = 0, enabled = true} = {}) {
   return {data, error, reload, setData};
 }
 
+/** Whether the page fills the screen, and a way to ask for it. Browsers allow it only right after a
+ * touch or key press. The answer follows the browser, so a "Full screen" button hides once it works. */
+export function useFullscreen() {
+  const [full, setFull] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const changed = () => setFull(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  const enter = useCallback(() => {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  }, []);
+  return {full, possible: Boolean(document.documentElement.requestFullscreen), enter};
+}
+
 /** Wraps an async action with a busy flag and error message, for buttons and forms. */
 export function useAction() {
   const [busy, setBusy] = useState(false);

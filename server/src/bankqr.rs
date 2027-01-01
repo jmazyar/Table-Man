@@ -206,7 +206,7 @@ fn with_crc(mut code: String) -> String {
 }
 
 fn amount(cents: i64) -> String {
-    format!("{}.{:02}", cents / 100, cents % 100)
+    crate::util::money(cents)
 }
 
 /// An amount in whole units, for currencies people pay without hundredths.

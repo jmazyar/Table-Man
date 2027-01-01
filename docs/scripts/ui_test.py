@@ -15,7 +15,7 @@ errors = []
 def api(page, method, path, body=None):
     """Calls the API as the signed-in owner of the page."""
     return page.evaluate("""async ([method, path, body]) => {
-      const r = await fetch('/api' + path, {method, headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('tablelane_token')},
+      const r = await fetch('/api' + path, {method, headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('tableman_token')},
         body: body === null ? undefined : JSON.stringify(body)});
       const text = await r.text();
       if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text}`);
@@ -60,7 +60,7 @@ def upload_photo(page, item, data):
       const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
       const body = new FormData();
       body.append('photo', new Blob([bytes], {type: 'image/png'}), 'dish.png');
-      const r = await fetch(`/api/menu/${id}/photo`, {method: 'PUT', headers: {Authorization: 'Bearer ' + localStorage.getItem('tablelane_token')}, body});
+      const r = await fetch(`/api/menu/${id}/photo`, {method: 'PUT', headers: {Authorization: 'Bearer ' + localStorage.getItem('tableman_token')}, body});
       if (!r.ok) throw new Error(`photo ${id}: ${r.status} ${await r.text()}`);
     }""", [item, base64.b64encode(data).decode()])
 
@@ -83,7 +83,7 @@ with sync_playwright() as p:
     page.get_by_label("Password").fill("ui-password-1")
     page.get_by_role("button", name="Create account").click()
     expect(page.get_by_role("heading", name="Garden Table")).to_be_visible()
-    token = page.evaluate("localStorage.getItem('tablelane_token')")
+    token = page.evaluate("localStorage.getItem('tableman_token')")
 
     # A new restaurant starts with the quick start: details, the menu as text, how guests pay
     expect(page.get_by_role("heading", name="Your restaurant")).to_be_visible()
@@ -150,7 +150,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Move Tiramisu up").click(); page.wait_for_timeout(400)
     page.screenshot(path=f"{OUT}/menu.png", full_page=True)
 
-    me = page.evaluate("fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('tablelane_token')}}).then(r=>r.json())")
+    me = page.evaluate("fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('tableman_token')}}).then(r=>r.json())")
     slug = me["slug"]
 
     # Guest at table 3 orders
@@ -423,7 +423,7 @@ with sync_playwright() as p:
     # Self-order kiosk: touch to start, eat here, a dish from the menu, pay at the counter, a number
     api(page, "PUT", "/addons/kiosk", {"on": True})
     ki = browser.new_context(viewport={"width": 1280, "height": 900}, has_touch=True)
-    ki.add_init_script(f"localStorage.setItem('tablelane_token', {token!r})")
+    ki.add_init_script(f"localStorage.setItem('tableman_token', {token!r})")
     kiosk = ki.new_page(); watch(kiosk, "kiosk")
     kiosk.goto(f"{BASE}/?kiosk=1")
     kiosk.get_by_role("button", name=re.compile("Touch to order")).click()
@@ -456,7 +456,8 @@ with sync_playwright() as p:
     kiosk.get_by_label("Or type the barcode").fill("4006381333931")
     kiosk.get_by_label("Or type the barcode").press("Enter")
     expect(kiosk.locator(".kiosk-cart")).to_contain_text("Tomato soup")
-    kiosk.locator("body").click(position={"x": 5, "y": 300})
+    # Out of the field, as a scanner types wherever the screen is; a click could land on the field's label.
+    kiosk.evaluate("document.activeElement.blur()")
     kiosk.keyboard.type("4006381333931", delay=10); kiosk.keyboard.press("Enter")  # a USB scanner types like a keyboard
     expect(kiosk.locator(".kiosk-lines .stepper strong")).to_have_text("2")
     kiosk.screenshot(path=f"{OUT}/self-checkout.png")

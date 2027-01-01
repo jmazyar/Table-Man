@@ -4,3 +4,4 @@ dist/
 target/
 .cache/
 workspace/
+__pycache__/

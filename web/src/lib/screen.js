@@ -39,6 +39,14 @@ export function openDeviceScreen() {
   try { starting = !sessionStorage.getItem('tableman.started'); sessionStorage.setItem('tableman.started', '1'); } catch { /* private mode */ }
   const params = new URLSearchParams(location.search);
   const screen = deviceScreen();
+  // A device kept on one screen fills the whole screen at the first touch: browsers allow it only
+  // after one (the end of a touch, not its start). An app added to the home screen may already open
+  // full screen (web.rs, display).
+  if (screen && document.documentElement.requestFullscreen) {
+    window.addEventListener('pointerup', () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    }, {once: true});
+  }
   if (!starting || !screen || location.hash || [...params.keys()].join() !== 'owner') return;
   if (SCREEN_PAGES[screen]) history.replaceState(null, '', `${base}${SCREEN_PAGES[screen]}`);
   else history.replaceState(null, '', `${base}?owner=1#${screen}`);

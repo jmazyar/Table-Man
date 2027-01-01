@@ -322,7 +322,7 @@ pub async fn request(st: &St, slug: &str, body: BookingRequest) -> ApiResult {
         &format!("New reservation request: {} guests, {date}", booking.party),
         format!(
             "{} asked for a table for {} on {date}.\nContact: {}\n{note}Status: {status}\n\nReview it in your dashboard: {}/?owner=1#reservations",
-            booking.name, booking.party, booking.contact, crate::util::link_base(&st.cfg)
+            booking.name, booking.party, booking.contact, link_base(&st.cfg)
         ),
     );
     if looks_like_email(&booking.contact) {
@@ -336,7 +336,7 @@ pub async fn request(st: &St, slug: &str, body: BookingRequest) -> ApiResult {
         st.mailer.send(
             &booking.contact,
             &subject,
-            format!("Hello {},\n\n{message}\n\nView or cancel your reservation: {}", booking.name, manage_link(&crate::util::link_base(&st.cfg), slug, &token)),
+            format!("Hello {},\n\n{message}\n\nView or cancel your reservation: {}", booking.name, manage_link(&link_base(&st.cfg), slug, &token)),
         );
     }
     Ok(Json(json!({"id": id, "status": status, "token": token})))
@@ -490,7 +490,7 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
         "cancelled" => format!("Your reservation at {name} for {date} has been cancelled."),
         _ => return ok(),
     };
-    let link = manage_link(&crate::util::link_base(&st.cfg), &row.text("slug")?, &row.text("public_token")?);
+    let link = manage_link(&link_base(&st.cfg), &row.text("slug")?, &row.text("public_token")?);
     st.mailer.send(&contact, &format!("Reservation {status}: {name}"), format!("Hello {},\n\n{message}\n\nDetails: {link}", row.text("guest_name")?));
     ok()
 }
@@ -641,9 +641,9 @@ async fn new_calendar_link(State(st): State<St>, user: AuthUser) -> ApiResult {
 }
 
 fn calendar_view(st: &St, slug: &str, token: &str) -> Value {
-    let online = crate::tunnel::address();
-    let base = online.clone().or_else(|| st.cfg.network_url()).unwrap_or_else(|| st.cfg.public_url.clone());
-    json!({"url": format!("{}/api/public/{slug}/calendar/{token}.ics", base.trim_end_matches('/')), "online": online.is_some()})
+    // Reachable from the internet (as Google Calendar needs) with PUBLIC_URL or the online link.
+    let online = st.cfg.public_url_set || crate::tunnel::address().is_some();
+    json!({"url": format!("{}/api/public/{slug}/calendar/{token}.ics", link_base(&st.cfg)), "online": online})
 }
 
 /// Text in a calendar field: backslashes, commas, semicolons and line breaks escaped.

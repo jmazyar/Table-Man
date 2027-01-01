@@ -363,7 +363,6 @@ pub async fn is_on(c: &mut Conn, owner: i64, id: &str) -> Result<bool, ApiError>
 }
 
 /// Refuses a request for an add-on that is off.
-#[allow(dead_code)] // for the routes of the service add-ons
 pub async fn require(c: &mut Conn, owner: i64, id: &str) -> Result<(), ApiError> {
     if is_on(c, owner, id).await? {
         return Ok(());

@@ -9,10 +9,10 @@ description: Your options for letting guests order, book and pay, from the table
 
 While TableMan runs, everyone on your Wi-Fi can use it straight away:
 
-- **Guests** scan the QR code on their table with the phone camera. They see the menu, order, call staff and, if you connected Stripe, pay online.
+- **Guests** scan the QR code on their table with the phone camera. They see the menu, order, call staff and, if you connected a payment account, pay online.
 - **Staff** scan the code in the TableMan window once, sign in and add TableMan to the home screen. They take orders, see the kitchen board and settle bills.
 
-Nothing goes over the internet for this, and service keeps going if the internet is down. Only paying online needs the internet, because the payment page comes from Stripe. If guests use a separate guest Wi-Fi, check that it reaches the TableMan computer (see [Guest Wi-Fi](install.md#guest-wi-fi)).
+Nothing goes over the internet for this, and service keeps going if the internet is down. Only paying online and card readers need the internet, because the payment goes through your payment provider. If guests use a separate guest Wi-Fi, check that it reaches the TableMan computer (see [Guest Wi-Fi](install.md#guest-wi-fi)).
 
 ## From anywhere: your options
 
@@ -26,7 +26,7 @@ Guests at home or on mobile data cannot reach the computer in your restaurant. T
 | [Rented server](#rented-server) | About €5 a month, plus a domain | An afternoon, with some technical help | Fixed |
 | [Other services](#other-services) | Paid plans | Varies | Varies |
 
-In every option your data stays where TableMan runs, and guests pay through your own Stripe account (see [Online payments](guide.md#online-payments)).
+In every option your data stays where TableMan runs, and guests pay through your own payment account (see [Online payments](guide.md#online-payments)).
 
 ## Go online button
 
@@ -57,7 +57,7 @@ The same tunnel with a free Cloudflare account and your own domain name gives an
 4. Add a **public hostname**, for example the subdomain `order` on `your-restaurant.com`, with service type **HTTP** and URL `127.0.0.1:8080` (or the port you set for TableMan).
 5. In the TableMan window, click **Own address…**, choose **Cloudflare tunnel**, paste the token, then enter the address, such as `order.your-restaurant.com`.
 
-TableMan goes online at your address. To use it in printed table codes and emails too, start TableMan with `PUBLIC_URL=https://order.your-restaurant.com` (see [Settings](install.md#settings)) and print the codes again.
+TableMan goes online at your address, and emails link to it. To use it in printed table codes too, start TableMan with `PUBLIC_URL=https://order.your-restaurant.com` (see [Settings](install.md#settings)) and print the codes again.
 
 Keep the token private: anyone who has it can connect a computer to your address. If it leaks, delete the tunnel in Cloudflare and create a new one. To go back to free quick links, click **Own address…**, choose **Cloudflare tunnel** and leave the token empty.
 
@@ -94,6 +94,7 @@ These also give a public address, but each has a catch for a restaurant:
 Going online makes the whole of TableMan reachable, including the staff sign-in:
 
 - Use strong passwords for every team account, and remove accounts of people who have left (**More → Team**).
+- Create your restaurant before going online. After that, nobody can create another restaurant through the online address: new ones come only from your own network (see `OPEN_REGISTRATION` under [Settings](install.md#settings)).
 - Save a backup (**More → Backup**) and keep copies away from the computer.
 - Keep the computer on during opening hours, with sleep turned off.
-- Try the whole path once on your phone, on mobile data: open the menu, order, pay with a Stripe test card and see the order reach the kitchen.
+- Try the whole path once on your phone, on mobile data: open the menu, order, pay with a test payment (such as a Stripe test key and card) and see the order reach the kitchen.

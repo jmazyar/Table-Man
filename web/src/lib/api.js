@@ -1,6 +1,6 @@
 import {reportConnection} from './connection';
 
-const TOKEN_KEY = 'tablelane_token';
+const TOKEN_KEY = 'tableman_token';
 
 // The online demo answers API requests in the browser instead of calling a server.
 const demo = import.meta.env.VITE_DEMO ? import('./demo/index.js') : null;

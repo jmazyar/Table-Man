@@ -22,7 +22,7 @@ flowchart LR
 
 ## Data folder and configuration
 
-All settings come from environment variables (listed under Configuration in the README); none are required.
+All settings come from environment variables (listed under [Settings](install.md#settings) in the install guide); none are required.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
@@ -53,23 +53,7 @@ Backing up TableMan with SQLite means copying the data folder while the program 
 | `mdns.rs` | Announces `tableman.local` (multicast DNS) so devices can use a name instead of a number, and finds other TableMans on the network (`find`). |
 | `remote.rs` | A computer using another computer's TableMan (`desktop` feature): at the first start, with no data yet, it looks on the network and asks; its small window opens the other computer's screens in the browser and follows it to a new address. The choice and the screen opened at start are in `this-computer.txt` in the data folder. Also fills the panel's Screens menu. |
 | `db.rs` | Connecting, migrations, the `Sql` query builder and turning rows into JSON. |
-| `migrations/schema.sql` | The database schema, written once for both SQLite and PostgreSQL. The `migrations/` folder holds it and the numbered changes after it. |
-| `migrations/migration-2.sql` | Adds the `ordering_enabled` and `reservations_enabled` switches to restaurants. |
-| `migrations/migration-3.sql` | Adds `payment_accounts` and `payments` for online payments. |
-| `migrations/migration-4.sql` | Card reader payments: what they pay for, the reader and the provider's message, and the SumUp merchant code. |
-| `migrations/migration-5.sql` | The restaurant's address, phone, kind of food and Search Console code, for Google; sandbox PayPal accounts; checkout screen payments (method, code, receipt token), the methods left off the screen and the receipt printer. |
-| `migrations/migration-6.sql` | Split bills (the paid part of each order and each payment's split), menu languages and translations, the walk-in waitlist and day closes. |
-| `migrations/migration-7.sql` | Bank details for transfer codes, the tax rate included in prices (per restaurant and per order), tips on payments, the kitchen printer and the bookings calendar token. |
-| `migrations/migration-8.sql` | The guest page layout. |
-| `migrations/migration-9.sql` | Whether tax is added on top of menu prices. With it, each dish on an order carries its price with tax and its menu price (`net`). |
-| `migrations/migration-10.sql` | Marks payments that need a refund (`attention`, `refund`, `resolved_at`) and keeps the setup checklist with the restaurant (`owners.setup_done`). |
-| `migrations/migration-11.sql` | The `addons` table: add-ons a restaurant turned on or off, with a connected service's settings and keys (see `addons.rs`, `services.rs`); where an order or booking came from outside. |
-| `migrations/migration-12.sql` | A courier booked for an own delivery order: the courier service, its delivery id, status and tracking page (see `couriers.rs`). |
-| `migrations/migration-13.sql` | The brand kit: the restaurant's own main colour, light or dark pages, and its logo. |
-| `migrations/migration-14.sql` | The code a device makes for each order it sends (`orders.request_id`), so an order sent again after a dropped connection is not made twice. |
-| `migrations/migration-15.sql` | What kind of place the restaurant is (`owners.shop_kind`). |
-| `migrations/migration-16.sql` | Kiosk and self-checkout: each order's number for the day (`daily_number`), menu item barcodes and the kiosk settings (`owners.kiosk_settings`). |
-| `migrations/migration-17.sql` | Indexes for the payments of a restaurant by status and its orders by payment time (the checks every device makes, and the day report). |
+| `migrations/schema.sql` | The starting database schema, written once for both SQLite and PostgreSQL. Later schema changes go next to it as `migration-2.sql`, `migration-3.sql` and so on. |
 | `error.rs` | Error responses (`{"detail": ...}`) and the JSON body and path extractors. |
 | `util.rs` | Times, tokens, input rules, the rate limiter, photo checks and the mailer (the account from `install.rs`, or the `MAIL_` settings, which take its place). |
 | `auth.rs` | Registration, sign-in, password change and reset, tokens, and the `AuthUser` extractor that checks the signed-in person on every request. |
@@ -191,7 +175,7 @@ The dashboard polls active orders and open requests every 10 seconds. New ones r
 
 The Tables tab shows each table's status (available, occupied, reserved, cleaning), active orders, open requests, unpaid total and any confirmed booking in the next three hours. Opening a table shows its open bill. Settling records the payment method on every unpaid order, completes orders that were ready, closes the table's requests and marks the table for cleaning. Single orders can also be marked paid or unpaid on the Orders tab.
 
-Settling a table records how it was paid. Card readers, the checkout screen and online payments charge through the restaurant's own provider accounts; see [Paying online](#paying-online), [Card readers](#card-readers) and [Checkout screen](#checkout-screen).
+Settling a table records how it was paid. Card readers, the checkout screen and online payments charge through the restaurant's own provider accounts; see [Online payments](guide.md#online-payments), [Card readers](guide.md#card-readers) and [Checkout screen](guide.md#checkout-screen).
 
 ## Reservations
 
@@ -247,7 +231,7 @@ The same SQL runs on both databases, so the schema keeps to what both support: t
 
 ### Migrations
 
-Migrations are numbered SQL files listed in `MIGRATIONS` in `db.rs`; they are in `src/migrations/`: `schema.sql` is the first, then `migration-2.sql`, `migration-3.sql` and so on. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. A schema change goes in a new file with the next number; never edit one that has already been applied. Back up the data folder (or run `pg_dump`) before upgrading. PostgreSQL databases from the earlier Java version of TableMan are not converted: the program refuses to start against one.
+Migrations are numbered SQL files in `src/migrations/`, listed in `MIGRATIONS` in `db.rs`. `schema.sql` is version 1, the starting schema with every table and index. Each later schema change goes in a new file with the next number (`migration-2.sql`, then `migration-3.sql` and so on), added at the end of `MIGRATIONS`; never edit a file that has already been applied, because databases that have it will not run it again. At startup the program applies, in one transaction, every migration newer than the version recorded in the `tableman_schema` table. Back up the data folder (or run `pg_dump`) before upgrading.
 
 ## Security measures
 

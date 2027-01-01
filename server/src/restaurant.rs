@@ -88,7 +88,7 @@ async fn me(State(st): State<St>, user: AuthUser) -> ApiResult {
     // The person who set TableMan up: they set its email account and backup folder.
     object.insert("installation_owner".into(), json!(crate::install::is_installer(&st, &mut c, user).await?));
     object.insert("addons".into(), json!(crate::addons::enabled(&mut c, user.restaurant_id).await?));
-    // Only for the dashboard: guests have no use for it. Empty for restaurants set up before it was asked.
+    // Only for the dashboard: guests have no use for it. Empty until the quick start asks.
     object.insert("shop_kind".into(), json!(row.text_opt("shop_kind")?));
     match user.staff_id {
         Some(staff_id) => {
@@ -412,7 +412,6 @@ async fn delete_logo(State(st): State<St>, user: AuthUser) -> ApiResult {
     ok()
 }
 
-/// The address that staff devices and guests' phones use to reach this server.
 /// Addresses for other devices, and which signed-in devices reached TableMan recently.
 async fn network(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, user: AuthUser) -> ApiResult {
     let mut devices = Vec::new();

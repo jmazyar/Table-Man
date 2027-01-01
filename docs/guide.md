@@ -23,7 +23,7 @@ The quick start can be opened again from the checklist. Alongside it is a **Read
 In more detail, do these once, in order:
 
 1. **More → Settings → Restaurant.** Your restaurant's name, number of tables, country, currency and how guests pay (cash, card in person). Add your Google review link if you want guests to see a "Review us on Google" button.
-2. **More → Add-ons.** Turn on what you offer (see [Add-ons](#add-ons)): ordering from guests' phones, online bookings, your own delivery, the waitlist, the checkout screen and payment services. Turn off what you don't; guests then just see your menu, or no booking form.
+2. **More → Add-ons.** Turn on what you offer (see [Add-ons](#add-ons)): ordering from guests' phones, online bookings, your own delivery, the waitlist, the self-order kiosk, the checkout screen and payment services. Turn off what you don't; guests then just see your menu, or no booking form.
 3. **More → Settings → Opening hours and reservations.** Your time zone (click **Use this device**), how long a table is kept per booking (for example 90 minutes), and how many seats you give to reservations. Add opening hours for each day, or use **Copy Monday to every day**. Tick automatic confirmation if bookings that fit should be confirmed without you checking them.
 4. **Menu.** Add your dishes with a category (such as Starters, Mains, Drinks), price, description, allergens and an optional photo. Use the arrows to set the order guests see.
 5. **Brand kit** (More → Brand kit). Set it once and every page follows: the guest page, ordering, bookings and waitlist, receipts, the checkout screen, printed QR codes, the buttons on staff screens and the icons on phones and tablets. Tap a starting point (**Pizzeria**, **Café**, **Sushi & ramen**, **Fine dining** and more) to fill everything in, then adjust. Upload your **logo**: TableMan offers its main colours to pick with a tap, and makes the tab and home screen icons from it. Choose **your own colour** (TableMan makes every shade from it and keeps text readable), with light or dark pages or pages that follow the guest's phone, or one of the colour styles below. Four **recommended designs** come first (Fresh and simple, Printed menu, Photos first, Bold and dark); the full choice of 20 colour styles and 5 page looks is under **More designs**. The preview beside the settings shows the guest page, a receipt, the checkout screen and a table card before you save, with your own dishes, prices, welcome message, logo, title photo, address and phone number (change those under Settings). **Save brand kit file** puts it all in one file, to load at another restaurant of yours or on a new computer. Kitchen and floor status colours (new, late, paid) stay the same, so service stays easy to read.
@@ -52,7 +52,7 @@ Tables, the kitchen, orders, the menu, your team, reports and backups are always
 
 | Group | Add-ons |
 | --- | --- |
-| For your guests | Ordering from guests' phones, online bookings, your own delivery, the waitlist |
+| For your guests | Ordering from guests' phones, online bookings, your own delivery, the waitlist, the self-order kiosk (with the self-checkout) |
 | Taking payment | The checkout screen, tips, and payment services: Stripe, Mollie, PayPal, Razorpay, Mercado Pago, Paystack and SumUp card readers |
 | Delivery apps | Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and more through HubRise; Wolt, Uber Eats, Lieferando, foodora, Deliveroo and more through Mergeport; iFood |
 | Couriers | DoorDash Drive, Stuart: a courier for your own delivery orders |
@@ -91,7 +91,7 @@ Apps that only send orders to one fixed internet address of the software maker (
 
 ### Screens
 
-The dashboard starts with **What are you working on?**: one large button for each screen, **Serving** (the tables), **Kitchen**, **Orders**, **Bookings**, the **Waitlist**, the **Kitchen display** and the **Checkout screen**, each showing what is waiting there. Everything else (menu, settings, reports, team, backups) is under **More**. On any screen, **Screens** at the top leads back.
+The dashboard starts with **What are you working on?**: one large button for each screen, **Serving** (the tables), **Kitchen**, **Orders**, **Bookings**, **Waitlist**, **Kitchen display**, **Checkout screen**, **Self-order kiosk** and **Self-checkout**, each showing what is waiting there. Screens of add-ons that are turned off are left out. Everything else (menu, settings, reports, team, backups) is under **More**. On any screen, **Screens** at the top leads back.
 
 **Today**, at the top of the start page, shows what needs doing: new orders waiting for the kitchen, orders ready to serve, tables that asked for something or still have an open bill, and the next bookings of the day. Tap a line to go straight to that screen; when nothing needs doing it says "Nothing waiting right now." Beside it you see whether this device reaches TableMan. If it says **Cannot reach TableMan**, check the Wi-Fi and that the TableMan computer is on.
 
@@ -153,7 +153,7 @@ When a dish runs out, open **Menu** and click **Mark sold out**. Guests can no l
 
 From your restaurant link (without a table), guests choose **eat in**, **takeaway** or, if enabled, **delivery** with their contact details.
 
-Guests normally pay at the table or counter, and staff record the payment. If the owner has connected Stripe, Mollie or PayPal (below), guests can also choose **Pay online now**. At the counter, guests can also pay by themselves on the [checkout screen](#checkout-screen).
+Guests normally pay at the table or counter, and staff record the payment. If the owner has connected a payment account (below), guests can also choose **Pay online now**. At the counter, guests can also pay by themselves on the [checkout screen](#checkout-screen).
 
 ## Online payments
 
@@ -206,7 +206,7 @@ A touch screen at the counter where guests pay by themselves, like a supermarket
 3. They choose a way to pay, and pay:
    - **Card**: the amount goes to the card reader (see [Card readers](#card-readers)); they tap, insert or swipe the card, phone or watch.
    - **WeChat Pay**, **PayNow · PayLah!**: a code on the screen, which they scan with WeChat, PayLah! or their bank's app.
-   - **Alipay**, **GrabPay**, **iDEAL**, **Bancontact**, **TWINT**, **Klarna**, **PayPal**, **UPI** (Razorpay), **Mercado Pago**, **card, bank or mobile money** (Paystack), **Card on your phone**: a code that opens the payment page on their phone. After paying, the phone shows their receipt.
+   - **Alipay**, **GrabPay**, **iDEAL**, **Bancontact**, **TWINT**, **Klarna**, **PayPal**, **UPI** (Razorpay), **Mercado Pago**, **Card, bank or mobile money** (Paystack), **Card on your phone**: a code that opens the payment page on their phone. After paying, the phone shows their receipt.
    - **Bank transfer**, **PayNow**, **UPI**, **Pix**, **PromptPay**: a code for your own bank account (see below); they scan it with their banking app, and staff tap **Staff: payment received** once the money shows in your banking app.
    - **Cash**: they pay at the counter, and a member of staff taps **Staff: cash received** and enters their password. Settling the table on another tablet works too.
 4. The screen shows **Paid. Thank you!** with the receipt: **Print receipt**, or scan the code for the receipt on the phone.
@@ -265,7 +265,7 @@ Each order gets a short number, which starts again at 1 every day. Staff see it 
 
 Under **More → Self-order kiosk** you choose the ways to pay, whether guests can eat in, take away or both, and whether the number is printed. A bank transfer at the kiosk still needs a member of staff to tap **Staff: payment received** once the money arrives, so it suits a kiosk near the counter.
 
-The kiosk is for strangers: after a minute without a touch it asks **Are you still there?**, and if nobody answers it starts over and drops the unfinished order. To leave it, tap **Staff** and enter your password. To open it by itself on that tablet every time, keep the tablet on the **Self-order kiosk** screen (see [Screens](#screens)), or add it to the home screen; it then opens full screen.
+The kiosk is for strangers: after a minute without a touch it asks **Are you still there?**, and if nobody answers it starts over and drops the unfinished order. To leave it, tap **Staff** and enter your password. To open it by itself on that tablet every time, keep the tablet on the **Self-order kiosk** screen (see [Screens](#screens)), or add it to the home screen. On a computer, choose it under **Screens → Open when TableMan starts** in the TableMan window and tick **Full screen** (see [More than one computer](install.md#more-than-one-computer)).
 
 ## Self-checkout
 
@@ -275,7 +275,7 @@ The same screen for shops and counters where guests take items themselves, like 
 - An unknown code shows a clear message. Each item can be added again, taken down or removed.
 - They pay as at the kiosk (card, phone or at the counter), and get a receipt: printed on the receipt printer when one is set up, or scanned to their phone.
 
-Orders from the self-checkout are takeaway and count as done once paid, so they do not go to the kitchen.
+Orders from the self-checkout are takeaway and never go to the kitchen. One paid at the counter waits under **Orders** as Ready and Unpaid, with its number, until you take the payment; then it is done.
 
 ## Waitlist
 
@@ -319,7 +319,7 @@ Click **Export orders (CSV)** to download every order in the range as a spreadsh
 - Sales by way of payment: cash, card, bank transfer, online and app payments, other, and paid orders without a recorded method. Split bills count each share under its own method.
 - Tips taken at the checkout screen, and the tax included in the day's takings, when a tax rate is set.
 - Bills still open, and the best-selling dishes of the day.
-- **Expected cash**: the cash taken that day.
+- **Cash expected in the till**: the cash taken that day.
 
 Count the cash in the drawer (minus the float you started with), enter it under **Cash counted** with a note if needed, and tap **Close the day**. The report shows the difference, and who closed the day. **Save the new count** replaces it. **Print or save as PDF** prints the day report through the tablet's print dialog; **Print on the receipt printer** appears when one is set under **Checkout screen**.
 
@@ -362,7 +362,7 @@ Save, then **Send a test email**: it says what went wrong if the email does not 
 
 ## Your account
 
-Under **More → Account**, change your password. Changing it signs you out on every other device. The owner can also delete the restaurant and all its data there (**Delete account**). This cannot be undone, so save a backup first (**More → Backup**).
+Under **More → Account**, change your password. Changing it signs you out on every other device. Otherwise a sign-in lasts a year on each device, so kitchen displays, checkout screens and kiosks stay signed in; **Sign out** at the top ends it at once. The owner can also delete the restaurant and all its data there (**Delete account**). This cannot be undone, so save a backup first (**More → Backup**).
 
 ## Backup
 
@@ -372,12 +372,12 @@ TableMan also saves a copy of the database every day on its own computer, in the
 
 ## Tips for tablets
 
-- Add TableMan to the tablet's home screen so it opens full screen.
+- Add TableMan to the tablet's home screen so it opens with one tap: full screen on iPhone and iPad, and on Android through the online link (see below).
 - **Keep this device on the screen I choose next**, under **Screens**, keeps a tablet or phone on one screen: for example the kitchen display at the pass, **Bookings** at the front desk, or the checkout screen at the counter. Every device can use the same TableMan icon, and each opens where it is used.
 - Each screen can also be its own app icon. Open the screen you want, such as **Kitchen**, **Bookings**, the kitchen display or the checkout screen, then add it to the home screen: the icon is named after it (for example "TableMan kitchen") and always opens straight to it. Add as many as you like, one per screen.
   - **iPhone and iPad:** in Safari, tap Share, then **Add to Home Screen**.
   - **Android and computers:** in Chrome or Edge, open the menu and choose **Add to home screen** or **Install**. On the restaurant's own network this makes a shortcut; through the online link (https) it installs as a full app with its own window.
-- **Computers as screens:** a second computer, such as the till, does not need a restaurant of its own: start TableMan on it and choose **Use** when it finds the TableMan already running. Its window then opens the other computer's screens, and can open one by itself at every start. See [More than one computer](install.md#more-than-one-computer).
+- **Computers as screens:** a second computer, such as the till, does not need a restaurant of its own: start TableMan on it and choose **Use** (with the other computer's name) when it finds the TableMan already running. Its window then opens the other computer's screens, and can open one by itself at every start. See [More than one computer](install.md#more-than-one-computer).
 - **Android tablets as screens:** install the TableMan Android app on the extra tablet too, and at first start choose **Show a screen from TableMan**. It finds TableMan on the Wi-Fi by itself (or type the address shown on the TableMan tablet or window) and shows it full screen, with the screen kept on, no browser bar and no internet needed. **Keep this device on the screen I choose next**, under **Screens**, then picks the screen. Back, at the start, offers to choose another TableMan. Printing and saved files (reports, backups) work from there too; files go to **Downloads**. The tablet that runs TableMan can switch with **Use this tablet as a screen instead**, and a screen tablet with **Run TableMan on this tablet instead**.
 - Give each staff member their own account. Signing out on a shared tablet takes one tap.
 - Keep the tablet charging at the counter, and set its screen to stay on longer during service.

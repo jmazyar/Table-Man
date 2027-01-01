@@ -21,7 +21,7 @@ Download the file for the computer, or Android tablet, that will run TableMan. O
 
 <p class="buttons"><a class="button" href="#download" data-download>Download TableMan</a></p>
 
-Or choose it yourself. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest).
+Or choose it yourself. The links always give the newest TableMan.
 
 | Computer or tablet | File |
 | --- | --- |
@@ -72,20 +72,20 @@ The TableMan window shows that TableMan is running, the address and QR code for 
 
 Click **Open dashboard** to run your restaurant. The dashboard opens in your browser, on this computer or any other device.
 
-**Screens** next to it opens any screen straight away in the browser: Serving, Kitchen, Orders, Bookings, the Waitlist, the Kitchen display or the Checkout screen. **Screens → Turn screens on or off** leads to the add-ons in the dashboard, where you choose which ones your restaurant uses, and **Screens → Open when TableMan starts** picks one to open by itself every time, such as Serving on the computer at the bar. Tick **Full screen** in the same list for a screen guests use, such as the self-order kiosk or the checkout screen: it then opens without the browser bar, filling the screen, in Microsoft Edge (part of Windows) or Google Chrome. Sign in there once; it remembers the sign-in in the data folder. Alt+F4 (Cmd+Q on a Mac) closes it.
+**Screens** next to it opens any screen straight away in the browser: the Dashboard, Serving, Kitchen, Orders, Bookings, Waitlist, Kitchen display, Checkout screen, Self-order kiosk or Self-checkout. **Screens → Turn screens on or off…** leads to the add-ons in the dashboard, where you choose which ones your restaurant uses, and **Screens → Open when TableMan starts** picks one to open by itself every time, such as Serving on the computer at the bar. Tick **Full screen** in the same list for a screen guests use, such as the self-order kiosk or the checkout screen: it then opens without the browser bar, filling the screen, in Microsoft Edge (part of Windows), Google Chrome or Chromium; without one of them it opens in the usual browser. Sign in there once: the sign-in is kept in the data folder and lasts a year. Alt+F4 (Cmd+Q on a Mac) closes it.
 
 ### More than one computer
 
 Run TableMan on one computer only: it holds the restaurant. Other computers, such as the till where guests pay or a screen in the kitchen, use that one. Download the same program on them and start it. When it finds TableMan running on the network, it asks:
 
-- **Use** it: this computer keeps no restaurant of its own. Its TableMan window shows the screens of the other computer, each opening in the browser here: for example **Serving** to take payments at the till, or the **Checkout screen** for guests to pay by themselves. **Open when TableMan starts** picks the screen to open every morning, with **Full screen** beside it for a screen guests use; tick **Start TableMan when this computer starts** too, and the till is ready when it is switched on. If the other computer gets a new address from the router, TableMan finds it again by itself; **Find again** looks for it at once.
+- **Use** (followed by the other computer's name): this computer keeps no restaurant of its own. Its TableMan window shows the screens of the other computer, each opening in the browser here: for example **Serving** to take payments at the till, or the **Checkout screen** for guests to pay by themselves. **Open when TableMan starts** picks the screen to open every morning, with **Full screen** beside it for a screen guests use; tick **Start TableMan when this computer starts** too, and the till is ready when it is switched on. If the other computer gets a new address from the router, TableMan finds it again by itself; **Find again** looks for it at once.
 - **Run a separate one here**: a new, empty restaurant on this computer, for example for a second restaurant.
 
 The question comes only the first time, and only when nothing is in the data folder yet. A computer that runs TableMan can change later under **Screens → Use another TableMan on the network**, and one that uses another with **Run TableMan here instead**; the choice is kept in `this-computer.txt` in the data folder. Both computers must be on the same network, and the computer that holds the restaurant must be on while the other one is used.
 
 ## 3. Create your restaurant
 
-Click **Open dashboard** in the TableMan window, or go to **[http://localhost:8080](http://localhost:8080)** in a browser on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account.
+Click **Open dashboard** in the TableMan window, or go to **[http://localhost:8080](http://localhost:8080)** in a browser on the same computer. Click **Create your restaurant** and enter your restaurant's name, your email and a password. This is the owner account. Once TableMan has a restaurant, more can be created only from a device on the restaurant's own network, not through the online link (see `OPEN_REGISTRATION` under [Settings](#settings)).
 
 Then follow the **Ready for service** checklist under **More** in the dashboard. It starts with **Settings**, where you set the number of tables, your currency, opening hours and seats for reservations. The [user guide](guide.md) explains each screen.
 
@@ -103,7 +103,7 @@ To check a device, look at **Connected devices** on **More → Links & QR**: eac
 
 Tips:
 
-- **Add it to the home screen.** In Safari use Share → **Add to Home Screen**; in Chrome use the menu → **Install app** or **Add to Home screen**. TableMan then opens full screen like an app.
+- **Add it to the home screen.** In Safari use Share → **Add to Home Screen**; in Chrome use the menu → **Install app** or **Add to Home screen**. TableMan then opens with one tap; [Tips for tablets](guide.md#tips-for-tablets) explains when it opens full screen.
 - **Kitchen screen:** open `http://192.168.1.20:8080/?kitchen=1` on the kitchen's tablet or screen for the full-screen kitchen board.
 - **Keep the address fixed.** Routers can give the computer a new number address after a restart, which breaks printed QR codes and Android home-screen icons. (`tableman.local` keeps working.) In your router's settings, look for "DHCP reservation" or "static lease" and reserve the current address for this computer. Your internet provider's support can help with this.
 
@@ -118,7 +118,7 @@ Guests' phones must reach the TableMan computer to order. Many routers keep gues
 ## Every day
 
 - **Start TableMan before service** and leave its window open (minimised is fine). To start it automatically, tick **Start TableMan when this computer starts** in its window.
-- **Stop it** by closing its window (the server-only Linux program: press Ctrl+C).
+- **Stop it** by closing its window and choosing **Close TableMan** (the server-only Linux program: press Ctrl+C).
 - **Keep the computer awake** during service: turn off sleep in its power settings.
 
 ## Back up your data
@@ -127,11 +127,9 @@ TableMan copies its database every day into the **`backups`** folder inside the 
 
 In the dashboard, open **More → Backup** and click **Save backup**. You get one file with your settings, menu and photos, team, orders and bookings. Save one every week and keep a copy away from the computer, such as on a USB stick or in cloud storage. On a new computer, start TableMan, create a restaurant, then use **Restore a backup** on the same page. The file works with SQLite and PostgreSQL, so it also moves a restaurant from one to the other. Only the owner can save and restore backups.
 
-You can also copy the data folder itself. Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`. **Open data folder** in the TableMan window opens it.
+You can also copy the data folder itself. Everything TableMan stores, including menu photos, is in the **`tableman-data`** folder next to the program, for example `Documents\TableMan\tableman-data`; **Data folder** in the TableMan window opens it. Stop TableMan, copy the whole folder to a USB stick or cloud drive, and start it again. To restore, stop TableMan, put the copied folder back next to the program and start TableMan. To move TableMan to another computer, copy the program together with its `tableman-data` folder.
 
 To go back to a daily copy, close TableMan, replace `tableman.db` in the data folder with a file from `backups` (renamed to `tableman.db`), and start TableMan again.
-
-To back up, stop TableMan and copy the whole folder to a USB stick or cloud drive. Do this weekly, and before every update. To restore, stop TableMan, put the copied folder back next to the program and start TableMan. To move TableMan to another computer, copy the program together with its `tableman-data` folder.
 
 If the program is in a place it cannot write to, such as Program Files, TableMan does not move its data elsewhere by itself. It says so when it starts and lets you choose a folder for the data; it then asks again at every start, so it is better to move the program to a folder you can write to, such as your Desktop, Documents or a USB stick. The server-only program asks in the terminal instead, or stops with a message when there is none; set `DATA_DIR` to choose the folder for a service.
 
@@ -139,11 +137,11 @@ The folder also holds `secret.key`, which keeps everyone signed in. Treat backup
 
 ## Update TableMan
 
-There is only one download, always the newest TableMan, with no version numbers. **Check for updates** at the bottom of the TableMan window tells you whether a newer one is out; when one is, the button changes to **Get the new one** and opens the download page, which also lists what changed. TableMan never updates itself.
+There is only one download, always the newest TableMan. **Check for updates** at the bottom of the TableMan window tells you whether a newer one is out; when one is, the button changes to **Get the new one** and opens the download page, which also lists what changed. TableMan never updates itself.
 
 1. Save a backup (**More → Backup**), or copy the data folder.
 2. Stop TableMan.
-3. Download the new file from the [latest release](https://github.com/jmazyar/Table-Man/releases/latest) and put it in place of the old one, in the same folder as `tableman-data`.
+3. Download the new file (the links under [Download](#download)) and put it in place of the old one, in the same folder as `tableman-data`.
 4. Start TableMan. Your data is kept and updated automatically.
 
 ## Settings
@@ -171,15 +169,17 @@ export PUBLIC_URL=http://192.168.1.20:8080
 | Setting | What it does |
 | --- | --- |
 | `PORT` | The port in the address (default `8080`). Change it if another program already uses 8080. |
-| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Leave it out to use this computer's network address, found automatically. |
+| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails, such as your own address online. Leave it out and QR codes use this computer's network address, found automatically, while emails link to the online link when TableMan is online (otherwise to the network address). |
 | `LOCAL_NAME` | The network name, default `tableman` for `http://tableman.local:8080`. Give each copy its own name if two run on one network, such as `cafe-rosa`. `off` turns it off. |
 | `WINDOW` | Set to `off` to run without the TableMan window, as a background server. |
 | `OPEN_BROWSER` | Server-only program: set to `false` to stop it opening the browser when started by hand. |
 | `DATA_DIR` | A different data folder, for example on another drive. |
 | `DATABASE_URL` | Use PostgreSQL instead of the built-in database (see below). |
+| `JWT_SECRET` | Rarely needed: a fixed secret of at least 32 characters for sign-ins, instead of the `secret.key` TableMan creates in the data folder. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your email provider's SMTP settings, for password resets and reservation emails. |
-| `RATE_LIMIT_PER_MINUTE` | How often sign-in and guest forms can be sent from one device per minute (default 30). |
-| `TRUST_PROXY` | Set to `true` only when TableMan runs behind a web server such as Caddy or nginx. |
+| `RATE_LIMIT_PER_MINUTE` | How often sign-in, new restaurant and password reset forms can be sent from one device per minute (default 30; guest orders and bookings get four times this). |
+| `OPEN_REGISTRATION` | Set to `true` to let anyone who reaches TableMan, also through the online link, create a new restaurant on it. Without it, once there is a restaurant, new ones can be created only from the restaurant's own network. |
+| `TRUST_PROXY` | Set to `true` when TableMan runs behind a web server such as Caddy or nginx on the same computer, and only then. Without it, every visitor looks like this computer: the sign-in limits then count everyone together, and visitors from the internet count as being on the restaurant's own network, so they could create new restaurants. |
 | `TUNNEL` | `quick` goes online with a free Cloudflare quick link at start, also without the window; `off` keeps it off. Without it, TableMan does what the window's **Go online** switch was last set to. |
 
 ### Email
@@ -225,7 +225,7 @@ bookings.your-restaurant.com {
 }
 ```
 
-Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true`, use strong passwords, and set up daily backups. The in-page QR scanner on guests' phones also needs HTTPS.
+Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true` (without it, TableMan sees every visitor as coming from the server itself, so sign-in limits and the new-restaurant rule below do not work), use strong passwords, and set up daily backups. The in-page QR scanner on guests' phones also needs HTTPS. Create your restaurant right after starting TableMan: the first restaurant can be created from anywhere, but after that new ones only from the server's own network, unless `OPEN_REGISTRATION=true` is set.
 
 ## Troubleshooting
 
@@ -237,7 +237,8 @@ Then set `PUBLIC_URL=https://bookings.your-restaurant.com` and `TRUST_PROXY=true
 | `tableman.local` doesn't open | The device may not support `.local` names (common on Android), or another TableMan already uses the name. Use the number address or QR code, or set a different `LOCAL_NAME`. |
 | The window says "No network address found" | The computer is not connected to a network. Connect it to your Wi-Fi or router and start TableMan again. |
 | QR codes stopped working | The computer's address changed. Reserve its address in the router, then print the codes again. |
-| Forgot a password | Click **Forgot password** on the sign-in page. Without email settings, the reset link is written to `tableman.log` in the data folder. The owner can also set a new password for team members under **More → Team**. |
+| "A new restaurant can be created only on the restaurant's own network" | TableMan already has a restaurant, and this device reaches it through the online link. Create the new restaurant from a device on the restaurant's Wi-Fi, or set `OPEN_REGISTRATION=true`. |
+| Forgot a password | Click **Forgot your password?** on the sign-in page. Without email settings, the reset link is written to `tableman.log` in the data folder. The owner can also set a new password for team members under **More → Team**. |
 | "This page can't be reached" on the computer itself | Check that the TableMan window is open (Linux: that the terminal says it is running). |
 | TableMan says the port is already in use | TableMan is probably already open: look for its window or its icon in the taskbar or Dock. Otherwise set `PORT` to another number. |
 | Something else went wrong | Look at `tableman.log` in the data folder: TableMan writes what it does and any errors there. |

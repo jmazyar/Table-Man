@@ -73,7 +73,7 @@ pub fn money(cents: i64) -> String {
     format!("{sign}{}.{:02}", cents.unsigned_abs() / 100, cents.unsigned_abs() % 100)
 }
 
-/// Text length as browsers and the previous server counted it (UTF-16 code units).
+/// Text length as browsers count it (UTF-16 code units), so limits match the web forms.
 pub fn len16(value: &str) -> usize {
     value.encode_utf16().count()
 }
@@ -255,8 +255,7 @@ impl Devices {
         seen.insert((restaurant, ip), Seen { at: now, agent: agent.chars().take(300).collect(), staff_id });
     }
 
-    /// Every restaurant's devices seen in the last 15 minutes, for the control panel.
-    #[allow(dead_code)]
+    /// Every restaurant's devices seen in the last 15 minutes, for the status screen (status.rs).
     pub fn all(&self) -> Vec<(i64, IpAddr, Seen)> {
         let now = now_ms();
         let seen = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

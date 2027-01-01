@@ -3,7 +3,8 @@ import {createRoot} from 'react-dom/client';
 import App from './App';
 import {session} from './lib/api';
 import {openDeviceScreen} from './lib/screen';
-// The main styles, in this order: later parts override earlier ones.
+// The main styles, in this order: later parts override earlier ones. They are imported only here: a
+// component importing one too would load it before App's other styles and change that order.
 import './styles/base.css';
 import './styles/landing.css';
 import './styles/dashboard.css';
@@ -25,7 +26,9 @@ const AREA_NAMES = {floor: 'Tables', kitchen: 'Kitchen', orders: 'Orders', reser
 function installFor() {
   const params = new URLSearchParams(location.search);
   const area = params.has('owner') && AREA_NAMES[location.hash.slice(1)];
+  const kiosk = params.get('kiosk');
   const name = params.has('kitchen') ? 'TableMan kitchen display' : params.has('checkout') ? 'TableMan checkout'
+    : kiosk ? (kiosk === 'scan' ? 'TableMan self-checkout' : 'TableMan kiosk')
     : area ? `TableMan ${area.toLowerCase()}` : null;
   if (name || params.has('owner')) document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', name || 'TableMan');
   if (import.meta.env.VITE_DEMO) return;

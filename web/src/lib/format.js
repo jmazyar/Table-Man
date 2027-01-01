@@ -6,9 +6,17 @@ export const wholeUnits = currency => ['IDR', 'VND'].includes(currency);
 /** Attributes of a price field in the currency: up to 100 million units for IDR and VND. */
 export const priceInput = currency => wholeUnits(currency) ? {max: '100000000', step: '1'} : {max: '100000', step: '0.01'};
 
-export const money = (value, currency) =>
-  new Intl.NumberFormat(undefined, {style: 'currency', currency: currency || 'EUR', ...(wholeUnits(currency) ? {maximumFractionDigits: 0} : {})})
-    .format((Number(value) || 0) / 100);
+// Making a number format is slow next to using one, and long lists show many prices: one per currency.
+const formats = new Map();
+export function money(value, currency) {
+  const code = currency || 'EUR';
+  let format = formats.get(code);
+  if (!format) {
+    format = new Intl.NumberFormat(undefined, {style: 'currency', currency: code, ...(wholeUnits(code) ? {maximumFractionDigits: 0} : {})});
+    formats.set(code, format);
+  }
+  return format.format((Number(value) || 0) / 100);
+}
 
 export const dateTime = value => new Date(value).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 export const time = value => new Date(value).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'});

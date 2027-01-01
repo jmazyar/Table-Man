@@ -23,6 +23,7 @@ description: Menus, table orders, reservations and team tools for small restaura
 - **Guest ordering.** Print a QR code for each table. Guests scan it, browse the menu with photos and allergens in their own language, order, follow their order and call for water, help or the bill.
 - **Takeaway and delivery.** The same guest page takes takeaway orders and, if you offer it, your own delivery.
 - **Paying.** Charge the bill on a card reader at the table, or let guests pay online with your own Stripe, Mollie, PayPal or local provider account. A checkout screen at the counter lets guests check their bill, split it in equal shares, by dish or by who had what, with shared dishes divided, add a tip, and pay by card, WeChat Pay, Alipay, PayNow, other local methods or cash, with a printed receipt. Bank transfer codes (SEPA GiroCode, Swiss QR-bill, PayNow, UPI, Pix, PromptPay, VietQR, DuitNow, QRIS), on the screen or printed on the bill, take money straight to your account with no payment provider and no provider fees; your bank's usual charges still apply.
+- **Self-order kiosk and self-checkout.** A tablet where guests order and pay by themselves, like in fast-food restaurants, and get a short order number on the screen and the receipt printer. Or they scan items' barcodes, pay and take their receipt.
 - **Reservations.** Set opening hours and seats. Guests see free times and book; you confirm, seat or decline them. Guests get emails, from a free Gmail or Brevo account, and can cancel online. Bookings also show in your Google, Apple or Outlook calendar.
 - **Waitlist.** When every table is taken, walk-ins join a waitlist from a QR code at the door and their phone tells them when their table is ready.
 - **Menu.** Categories, prices, photos, allergens, a quick "sold out" switch for the evening, and a paper menu to print or save as PDF.
@@ -33,7 +34,7 @@ description: Menus, table orders, reservations and team tools for small restaura
 
 ## How it fits in your restaurant
 
-TableMan is one program. Start it on a computer that stays on during service, such as an office PC or a laptop at the counter. Tablets, phones and the kitchen screen on the same Wi-Fi open it in their browser, with nothing to install on them. Guests' phones use the same Wi-Fi to order from the table, or, once you turn on the online link, order and book from anywhere.
+TableMan is one program. Start it on a computer that stays on during service, such as an office PC or a laptop at the counter. Tablets, phones and the kitchen screen on the same Wi-Fi open it in their browser, with nothing to install on them. Another computer, such as the till, can use the same TableMan and open its screen by itself, full screen, every time it starts. Guests' phones use the same Wi-Fi to order from the table, or, once you turn on the online link, order and book from anywhere.
 
 There is no subscription and no cloud account. Everything is saved in a folder on that computer, which you can back up by copying it.
 
@@ -55,4 +56,4 @@ Choose how your guest page looks: five layouts, each with any of 20 colour style
 
 ## What it does not do
 
-TableMan does not hold your money: payments go to your own card reader and payment provider accounts or straight to your bank account, and cash is recorded by staff. It does not send orders to delivery platforms, send text messages, or notify you while the dashboard is closed. Read [How it works](ARCHITECTURE.md) for the technical details.
+TableMan does not hold your money: payments go to your own card reader and payment provider accounts or straight to your bank account, and cash is recorded by staff. It does not send text messages or notify you while the dashboard is closed. Read [How it works](ARCHITECTURE.md) for the technical details.

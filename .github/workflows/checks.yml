@@ -567,8 +567,6 @@ jobs:
     timeout-minutes: 50
     env:
       CARGO_TERM_COLOR: never
-      # The commit a published program was built from, compared by "Check for updates"; empty otherwise.
-      TABLEMAN_BUILD: ${{ needs.version.result == 'success' && github.sha || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -714,12 +712,12 @@ jobs:
           # does the new one take the name "latest". Downloads follow GitHub's latest release
           # throughout.
           passing="publishing-$GITHUB_RUN_ID"
-          gh release delete latest-draft --yes --cleanup-tag 2>/dev/null || true
           gh release create "$passing" files/* --draft --target "$SHA" --title "TableMan" --notes-file notes.md
           id="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.draft and .tag_name == \"$passing\")][0].id")"
           gh api -X PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f make_latest=true >/dev/null
-          # Every earlier release goes, including old numbered ones (v0.0.1 and so on).
-          gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' | grep -vx "$passing" | while read -r tag; do
+          # Every earlier release goes, including old numbered ones (v0.0.1 and so on) and drafts
+          # left by a publish that stopped halfway.
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' | grep -vx "$passing" | while read -r tag; do
             gh release delete "$tag" --cleanup-tag --yes || true
           done
           # A tag left without its release would hold the new release on the old commit.

@@ -103,6 +103,8 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
         return Err(bad("Invalid status"));
     }
     let owner = user.restaurant_id;
+    // One change at a time, so two staff calling the same party send the guest one email.
+    let _guard = st.lock.lock().await;
     let mut c = st.db.acquire().await?;
     let row = sqlx::query(
         "SELECT w.guest_name,w.contact,w.public_token,w.status,o.name,o.slug,o.tables_count FROM waitlist w JOIN owners o ON o.id=w.owner_id \
@@ -125,12 +127,12 @@ async fn update(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(body):
     if status == "called" {
         sql.push(", called_at=").arg(now);
     }
-    sql.push(" WHERE id=").arg(id);
+    sql.push(" WHERE id=").arg(id).push(" AND owner_id=").arg(owner);
     sql.query().execute(&mut *c).await?;
     if status == "called" && row.text("status")? != "called" {
         if let Some(contact) = row.text_opt("contact")?.filter(|contact| looks_like_email(contact)) {
             let name = row.text("name")?;
-            let link = format!("{}/r/{}?wait={}#wait", crate::util::link_base(&st.cfg), row.text("slug")?, row.text("public_token")?);
+            let link = format!("{}/r/{}?wait={}#wait", link_base(&st.cfg), row.text("slug")?, row.text("public_token")?);
             st.mailer.send(
                 &contact,
                 &format!("Your table at {name} is ready"),

@@ -539,7 +539,7 @@ async fn sweep(st: &St) -> Result<(), ApiError> {
         }
     }
     let mut c = st.db.acquire().await?;
-    sqlx::query("UPDATE orders SET status='cancelled', updated_at=$1 WHERE status='awaiting_payment' AND created_at < $2")
+    sqlx::query("UPDATE orders SET status='cancelled', updated_at=$1 WHERE status='awaiting_payment' AND payment_status='unpaid' AND created_at < $2")
         .bind(now)
         .bind(now - PAY_WITHIN_MS)
         .execute(&mut *c)

@@ -52,7 +52,8 @@ impl StatusBody {
     }
 }
 
-/// Places an order. Prices come from the menu, never from the request. `source` is "guest" or "staff".
+/// Places an order. Prices come from the menu, never from the request. `source` is "guest" or
+/// "staff" ("kiosk" or "self_checkout" through `create_as`).
 pub async fn create(st: &St, restaurant_id: i64, order: OrderRequest, source: &str) -> ApiResult {
     create_as(st, restaurant_id, order, source, None).await
 }
@@ -454,6 +455,15 @@ async fn set_payment(State(st): State<St>, user: AuthUser, P(id): P<i64>, Body(b
         .arg(now);
     if let Some(method) = &body.payment_method {
         sql.push(", payment_method=").arg(method);
+    }
+    if status == "paid" {
+        // An order waiting for its payment (online or at the kiosk) that staff settle by hand goes
+        // on as if paid there, instead of staying hidden and being cancelled as unpaid.
+        // Self-checkout goods waiting at the counter are done once paid.
+        sql.push(
+            ", status=CASE WHEN status='ready' AND source='self_checkout' THEN 'completed' \
+             WHEN status<>'awaiting_payment' THEN status WHEN source='self_checkout' THEN 'completed' ELSE 'new' END",
+        );
     }
     sql.push(" WHERE id=").arg(id).push(" AND owner_id=").arg(user.restaurant_id);
     let mut c = st.db.acquire().await?;

@@ -636,7 +636,7 @@ pub fn run(started: mpsc::Receiver<Result<Ready, String>>) -> Result<(), FltkErr
     Ok(())
 }
 
-/// Sets or removes the owner's own domain for the tunnel (see "Going online" in the guide).
+/// Sets or removes the owner's own domain for the tunnel (see the guide "Guests outside the restaurant").
 /// A lasting address for guests outside: through a Cloudflare account, or one the restaurant
 /// already set up another way.
 fn ask_own_address(network: Option<String>) {
@@ -678,7 +678,7 @@ fn ask_elsewhere(current: Option<String>, network: Option<String>) {
 fn ask_own_domain(current: Option<String>) {
     let intro = match &current {
         Some(address) => format!("Your own address is {address}.\n\nTo change it, paste a new tunnel token from Cloudflare. Leave it empty to use a free quick link instead."),
-        None => "Use your own address, such as order.your-restaurant.com, with a free Cloudflare account. The guide \"Going online\" on the TableMan website shows how.\n\nPaste the tunnel token from Cloudflare:".to_string(),
+        None => "Use your own address, such as order.your-restaurant.com, with a free Cloudflare account. The guide \"Guests outside the restaurant\" on the TableMan website shows how.\n\nPaste the tunnel token from Cloudflare:".to_string(),
     };
     let Some(token) = dialog::password_default(&intro, "") else { return };
     if token.trim().is_empty() {

@@ -16,16 +16,17 @@ function set(next) {
 /** Called by lib/api.js after every request. */
 export function reportConnection(reached) {
   if (reached) {
-    if (!state.online || Date.now() - state.lastOk > 1000) set({online: true, lastOk: Date.now(), since: null});
+    // Screens re-render only when the connection is lost or back: while it stays up, the time of
+    // the last answer is kept quietly, for the bar to show once it is lost.
+    if (state.online) state.lastOk = Date.now();
+    else set({online: true, lastOk: Date.now(), since: null});
   } else if (state.online) {
     set({...state, online: false, since: Date.now()});
   }
 }
 
-/** The current connection: {online, lastOk (time of the last answer), since (when it was lost, or null)}. */
-export const connection = () => state;
-
-/** The connection, kept up to date in a component. The device's own network going away counts too. */
+/** The connection, kept up to date in a component: {online, lastOk (time of the last answer), since
+ * (when it was lost, or null)}. The device's own network going away counts too. */
 export function useConnection() {
   const [current, setCurrent] = useState(state);
   useEffect(() => {
@@ -38,7 +39,8 @@ export function useConnection() {
   return current;
 }
 
-/** A new code for an order, sent with it so that sending it again cannot make a second order. */
+/** A new code for an order, sent with it so that sending it again cannot make a second order.
+ * Not crypto.randomUUID: it needs a secure address, which a tablet on the Wi-Fi often does not have. */
 export function requestId() {
-  return crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
 }

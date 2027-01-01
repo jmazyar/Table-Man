@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import {ask} from '../components/Ask';
 import {api, send} from '../lib/api';
 import {base, isLocalAddress, money, setShareOrigin, shareBase} from '../lib/format';
-import {usePolling, useResource} from '../lib/hooks';
+import {useFullscreen, usePolling, useResource} from '../lib/hooks';
 import {printReceipt, ReceiptView} from '../guest/Receipt';
 import {useStaffBrand} from '../lib/brand';
 import ConnectionBar from '../components/ConnectionBar';
@@ -108,6 +108,7 @@ export default function CheckoutScreen() {
   const [left, setLeft] = useState(0);
   const [tip, setTip] = useState(0);
   const lastTouch = useRef(Date.now());
+  const screenFill = useFullscreen();
   useStaffBrand(me.data, true);
 
   useEffect(() => {
@@ -256,8 +257,7 @@ export default function CheckoutScreen() {
     <div className="checkout-bar">
       <strong className="checkout-title">{me.data?.logo_url && <img className="brand-logo small" src={me.data.logo_url} alt={me.data.name}/>}Pay here</strong>
       <div>
-        {!document.fullscreenElement && document.documentElement.requestFullscreen &&
-          <button type="button" className="secondary" onClick={() => document.documentElement.requestFullscreen().catch(() => {})}>Full screen</button>}
+        {!screenFill.full && screenFill.possible && <button type="button" className="secondary" onClick={screenFill.enter}>Full screen</button>}
         <button type="button" className="secondary" onClick={leave}>Staff</button>
       </div>
     </div>

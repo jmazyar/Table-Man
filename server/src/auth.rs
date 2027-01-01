@@ -164,21 +164,29 @@ pub async fn verify_password(password: String, hash: Option<String>) -> bool {
 /// take, such as leaving the checkout screen.
 pub async fn confirm_password(st: &St, user: AuthUser, password: &Option<String>) -> Result<(), ApiError> {
     let password = password.clone().unwrap_or_default();
-    let (table, id) = match user.staff_id {
-        None => ("owners", user.restaurant_id),
-        Some(staff_id) => ("staff", staff_id),
-    };
-    let stored: Option<String> = {
-        let mut c = st.db.acquire().await?;
-        let sql = format!("SELECT password FROM {table} WHERE id=$1");
-        let stored = sqlx::query_scalar(&sql).bind(id).fetch_optional(&mut *c).await?;
-        stored
-    };
+    let stored = stored_password(st, user).await?;
     // Not 401, which would sign the screen out.
     if password.is_empty() || !verify_password(password, stored).await {
         return Err(bad("Wrong password."));
     }
     Ok(())
+}
+
+/// The account's table and row: owners for the owner, staff for staff and managers.
+fn account(user: AuthUser) -> (&'static str, i64) {
+    match user.staff_id {
+        None => ("owners", user.restaurant_id),
+        Some(staff_id) => ("staff", staff_id),
+    }
+}
+
+/// The signed-in person's password hash, or None when the account is gone.
+async fn stored_password(st: &St, user: AuthUser) -> Result<Option<String>, ApiError> {
+    let (table, id) = account(user);
+    let mut c = st.db.acquire().await?;
+    let sql = format!("SELECT password FROM {table} WHERE id=$1");
+    let stored: Option<String> = sqlx::query_scalar(&sql).bind(id).fetch_optional(&mut *c).await?;
+    Ok(stored)
 }
 
 /// True when no owner or staff account uses this email.
@@ -240,9 +248,11 @@ async fn register(State(st): State<St>, ConnectInfo(peer): ConnectInfo<SocketAdd
         Ok(row) => {
             let id = row.int("id")?;
             // The first restaurant's owner set TableMan up: they manage its email account and
-            // backup folder (install.rs), even if restaurants are added or removed later.
+            // backup folder (install.rs), even if restaurants are added or removed later. The
+            // restaurant exists now: a settings file that cannot be written (already logged) must
+            // not fail the sign-up, and is_installer finds the first restaurant without it.
             if restaurants == 0 {
-                st.install.change(|settings| settings.installer = Some(id))?;
+                let _ = st.install.change(|settings| settings.installer = Some(id));
             }
             token(&st, id, None, 0)
         }
@@ -293,17 +303,9 @@ async fn change_password(State(st): State<St>, user: AuthUser, Body(change): Bod
     let current = required(&change.current_password, 200)?;
     let next = required(&change.new_password, 200)?;
     check_password(&next)?;
-    let (table, id) = match user.staff_id {
-        None => ("owners", user.restaurant_id),
-        Some(staff_id) => ("staff", staff_id),
-    };
+    let (table, id) = account(user);
     let _guard = st.lock.lock().await;
-    let stored: Option<String> = {
-        let mut c = st.db.acquire().await?;
-        let sql = format!("SELECT password FROM {table} WHERE id=$1");
-        let stored = sqlx::query_scalar(&sql).bind(id).fetch_optional(&mut *c).await?;
-        stored
-    };
+    let stored = stored_password(&st, user).await?;
     if stored.is_none() {
         return Err(not_found("Not found"));
     }
@@ -355,7 +357,7 @@ async fn forgot_password(State(st): State<St>, Body(body): Body<EmailBody>) -> A
             "Someone asked to reset the password for your TableMan account.\n\n\
              Open this link within one hour to choose a new password:\n{}/?reset={reset}\n\n\
              If you did not ask for this, you can ignore this email.",
-            crate::util::link_base(&st.cfg)
+            link_base(&st.cfg)
         ),
     );
     ok()

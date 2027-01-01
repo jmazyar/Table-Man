@@ -108,7 +108,7 @@ impl Config {
             port,
             database_url,
             jwt_secret,
-            // A localhost PUBLIC_URL (as in older .env files) says nothing about the network address.
+            // A localhost PUBLIC_URL says nothing about the network address.
             public_url_set: var("PUBLIC_URL").is_some_and(|url| !is_local_url(&url)),
             public_url: var("PUBLIC_URL").unwrap_or_else(|| format!("http://localhost:{port}")).trim_end_matches('/').to_string(),
             mail_host: var("MAIL_HOST").unwrap_or_default(),
@@ -219,8 +219,8 @@ fn beside_program() -> Option<PathBuf> {
 }
 
 impl Config {
-    /// Where the data folder is, or would be, for showing it when TableMan could not start.
-    #[allow(dead_code)]
+    /// Where the data folder is, or would be, before the settings are loaded (control panel).
+    #[cfg(feature = "desktop")]
     pub fn data_dir_hint() -> Option<PathBuf> {
         var("DATA_DIR").map(PathBuf::from).or_else(|| CHOSEN.get().cloned()).or_else(beside_program)
     }

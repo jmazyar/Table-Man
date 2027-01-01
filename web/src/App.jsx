@@ -24,6 +24,9 @@ import DemoBar from './components/DemoBar';
  *   /?receipt=<token>     a guest's receipt
  *   /                     landing page
  */
+/** The full-screen page the address names, for a signed-in device, or the dashboard. */
+const signedInMode = params => ['kitchen', 'checkout', 'kiosk'].find(key => params.has(key)) || 'dashboard';
+
 export default function App() {
   const params = new URLSearchParams(location.search);
   const slug = slugFromPath(location.pathname) || params.get('restaurant');
@@ -34,10 +37,7 @@ export default function App() {
     const hasToken = Boolean(session.token());
     if (resetToken) return 'reset';
     if (receiptToken) return 'receipt';
-    if (params.has('kitchen') && hasToken) return 'kitchen';
-    if (params.has('checkout') && hasToken) return 'checkout';
-    if (params.has('kiosk') && hasToken) return 'kiosk';
-    if (['owner', 'kitchen', 'checkout', 'kiosk'].some(key => params.has(key))) return hasToken ? 'dashboard' : 'login';
+    if (['owner', 'kitchen', 'checkout', 'kiosk'].some(key => params.has(key))) return hasToken ? signedInMode(params) : 'login';
     return 'landing';
   });
 
@@ -80,7 +80,7 @@ export default function App() {
   else if (mode === 'kitchen') page = <KitchenScreen/>;
   else if (mode === 'dashboard') page = <Dashboard logout={logout} onTokenChange={() => setSignedIn(true)}/>;
   else if (mode === 'landing') page = <Landing open={setMode} signedIn={signedIn} onLogout={logout}/>;
-  else page = <Auth mode={mode} setMode={setMode} onLogin={() => { setSignedIn(true); setMode('dashboard'); }}/>;
+  else page = <Auth mode={mode} setMode={setMode} onLogin={() => { setSignedIn(true); setMode(signedInMode(params)); }}/>;
 
   return <>
     {import.meta.env.VITE_DEMO && <DemoBar/>}

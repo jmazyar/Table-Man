@@ -4,7 +4,7 @@
 //!
 //! They are kept in `settings.json` in the data folder, readable only by the user running
 //! TableMan, as the online link keeps `tunnel.json`. Only the owner of the first restaurant, the
-//! person who set TableMan up, can change them: anyone can register another restaurant.
+//! person who set TableMan up, can change them, also when more restaurants are added later.
 //! MAIL_HOST and the other MAIL_ settings, when given, take the place of the saved email account.
 
 use std::{
@@ -126,10 +126,11 @@ pub async fn is_installer(st: &St, c: &mut Conn, user: AuthUser) -> Result<bool,
     if let Some(installer) = st.install.get().installer {
         return Ok(installer == user.restaurant_id);
     }
-    // Set up before the first restaurant was recorded: that is the one with the lowest id.
+    // Not recorded (settings.json was removed): the first restaurant, the one with the lowest id.
     let first: Option<i64> = sqlx::query_scalar("SELECT MIN(id) FROM owners").fetch_one(&mut *c).await?;
+    // Remembered for next time; if settings.json cannot be written (already logged), asked again.
     if let Some(first) = first {
-        st.install.change(|settings| settings.installer = Some(first))?;
+        let _ = st.install.change(|settings| settings.installer = Some(first));
     }
     Ok(first == Some(user.restaurant_id))
 }

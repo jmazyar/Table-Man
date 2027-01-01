@@ -7,7 +7,7 @@ import {useLive} from './live';
 /** What happened, in a sentence: "Order #42 was paid after it was cancelled". */
 function what(p) {
   const subject = p.order_id ? `Order #${p.order_id}` : p.table_number ? `The bill of table ${p.table_number}` : 'A bill';
-  if (p.reason === 'paid_after_cancel') return `${subject} was paid online after it was cancelled.`;
+  if (p.reason === 'paid_after_cancel') return `${subject} was paid after it was cancelled.`;
   if (p.reason === 'paid_twice') return `${subject} was paid twice.`;
   return `${subject} was paid more than was left to pay.`;
 }

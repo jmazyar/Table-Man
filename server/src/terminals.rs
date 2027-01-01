@@ -681,7 +681,16 @@ async fn record_paid(st: &St, payment: i64, settled_elsewhere: bool) -> Result<(
         let extra = row.int("amount")? - row.int("tip")? - open;
         if extra > 0 && !settled_elsewhere {
             tracing::warn!("Bill payment {payment} paid {extra} for orders that were already paid: refund it to the guest.");
-            let reason = if open == 0 { "paid_twice" } else { "overpaid" };
+            // Nothing left to pay: the orders were paid another way, or cancelled meanwhile (a kiosk
+            // order the guest walked away from, paid late on a page that could not be closed).
+            let reason = if open > 0 {
+                "overpaid"
+            } else {
+                let mut sql = Sql::new("SELECT COUNT(*) AS cancelled_count FROM orders WHERE status='cancelled' AND owner_id=");
+                sql.arg(owner).push(" AND id IN ");
+                sql.ids(&ids);
+                if sql.query().fetch_one(&mut *tx).await?.int("cancelled_count")? > 0 { "paid_after_cancel" } else { "paid_twice" }
+            };
             sqlx::query("UPDATE payments SET attention=$1, refund=$2 WHERE id=$3").bind(reason).bind(extra).bind(payment).execute(&mut *tx).await?;
         }
         let mut sql = Sql::new("UPDATE orders SET payment_status='paid', payment_method=");

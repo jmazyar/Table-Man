@@ -156,10 +156,11 @@ async fn place(State(st): State<St>, user: AuthUser, Body(body): Body<Place>) ->
     }
     let status = match body.pay.as_deref() {
         Some("now") if s.card || s.qr => "awaiting_payment",
-        // Scanned goods are in the guest's hands already: nothing for the kitchen.
+        // Scanned goods are in the guest's hands already: nothing for the kitchen. They wait as
+        // ready in the Orders list until the counter takes the payment.
         Some("counter") if s.counter => {
             if scan {
-                "completed"
+                "ready"
             } else {
                 "new"
             }
@@ -193,7 +194,7 @@ async fn at_counter(State(st): State<St>, user: AuthUser, P(id): P<i64>) -> ApiR
         return Err(bad("This way to pay is not offered here."));
     }
     sqlx::query(
-        "UPDATE orders SET status=CASE WHEN source='self_checkout' THEN 'completed' ELSE 'new' END, updated_at=$1 \
+        "UPDATE orders SET status=CASE WHEN source='self_checkout' THEN 'ready' ELSE 'new' END, updated_at=$1 \
          WHERE id=$2 AND owner_id=$3 AND status='awaiting_payment' AND source IN ('kiosk','self_checkout')",
     )
     .bind(now_ms())

@@ -5,6 +5,8 @@
 export function printOnly(part) {
   const name = `printing-${part}`;
   const done = () => { document.body.classList.remove(name); window.removeEventListener('afterprint', done); };
+  // The Android screen app prints without an afterprint event, so an earlier part may still be marked.
+  [...document.body.classList].filter(other => other.startsWith('printing-')).forEach(other => document.body.classList.remove(other));
   document.body.classList.add(name);
   window.addEventListener('afterprint', done);
   window.print();

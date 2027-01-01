@@ -28,13 +28,14 @@ export const kioskRoutes = [
     const s = kioskView(), scan = Boolean(body.scan);
     const fulfillment = scan ? 'takeaway' : body.fulfillment;
     if (!(fulfillment === 'eat_in' ? s.eat_in : fulfillment === 'takeaway' ? s.takeaway || scan : false)) throw bad('Choose eat here or take away.');
-    const status = body.pay === 'now' && (s.card || s.qr) ? 'awaiting_payment' : body.pay === 'counter' && s.counter ? (scan ? 'completed' : 'new') : null;
+    // Scanned goods paid at the counter wait as ready, so staff see them among the active orders until paid (kiosk.rs).
+    const status = body.pay === 'now' && (s.card || s.qr) ? 'awaiting_payment' : body.pay === 'counter' && s.counter ? (scan ? 'ready' : 'new') : null;
     if (!status) throw bad('This way to pay is not offered here.');
     return placeOrder({items: body.items, fulfillment, request_id: body.request_id}, scan ? 'self_checkout' : 'kiosk', status);
   }],
   ['POST', /^\/kiosk\/orders\/(\d+)\/counter$/, m => {
     const order = db.orders.find(o => o.id === Number(m[1]) && fromKiosk(o));
-    if (order?.status === 'awaiting_payment') Object.assign(order, {status: order.source === 'self_checkout' ? 'completed' : 'new', updated_at: iso(Date.now())});
+    if (order?.status === 'awaiting_payment') Object.assign(order, {status: order.source === 'self_checkout' ? 'ready' : 'new', updated_at: iso(Date.now())});
     const view = kioskOrder(m[1]);
     if (view.status === 'cancelled') throw bad('This order was cancelled. Please order again.');
     return view;

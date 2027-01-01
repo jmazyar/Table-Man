@@ -48,8 +48,8 @@ More in [Screenshots](#screenshots) below. What changed lately: [What's new](CHA
 - Book a table from the available times, see the booking's status and cancel it online.
 
 **For the restaurant**
-- Simple screens for each job: everyone picks what they are working on (Serving, Kitchen, Orders, Bookings, Checkout, Kiosk), a tablet can stay on one screen and show only it, everything else waits under More, and a checklist walks a new restaurant to its first service.
-- More than one computer: a second computer, such as the till where guests pay, finds the TableMan already running on the network and opens its screens, one of them by itself at every start, without a restaurant of its own.
+- Simple screens for each job: everyone picks what they are working on (Serving, Kitchen, Orders, Bookings, Waitlist, the kitchen display, the checkout screen, the self-order kiosk or self-checkout), a tablet can stay on one screen and show only it, everything else waits under More, and a checklist walks a new restaurant to its first service.
+- More than one computer: a second computer, such as the till where guests pay, finds the TableMan already running on the network and opens its screens, one of them by itself and full screen at every start, without a restaurant of its own.
 - Add-ons, turned on during setup or later: guest ordering, online booking, delivery, waitlist, checkout and tips, self-order kiosk, payment services, delivery apps (Uber Eats, Deliveroo, Just Eat and Lieferando, Glovo, Wolt and more through HubRise or Mergeport; iFood), couriers for your own deliveries (DoorDash Drive, Stuart) and booking sites (TheFork, OpenTable, Collins), offered by country. Orders from any other app are typed in with a few taps.
 - Works by touch everywhere: drag kitchen tickets between stages, orders onto a status or Paid, bookings onto a status or a table, and dishes into place on the menu, big buttons on tablets and phones.
 - Tables view with status, waiting table requests, open bills, quick dish search when adding to a bill, and settling the bill by cash, card or other method.
@@ -70,7 +70,7 @@ TableMan is one program. It serves the dashboard and the guest pages, and keeps 
 
 The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers each step in detail, including connecting tablets, printing QR codes, email, backups and updates.
 
-1. Download the program for your computer. The links always give the [latest release](https://github.com/jmazyar/Table-Man/releases/latest); the [website](https://jmazyar.github.io/Table-Man/install.html#download) picks the right one for you.
+1. Download the program for your computer. The links always give the newest TableMan; the [website](https://jmazyar.github.io/Table-Man/install.html#download) picks the right one for you.
 
    | Computer or tablet | File |
    | --- | --- |
@@ -86,37 +86,26 @@ The [install guide](https://jmazyar.github.io/Table-Man/install.html) covers eac
 2. Put it in a folder of its own and start it: nothing is installed, and the data stays in a `tableman-data` folder next to it. Windows and macOS show a one-time warning because the program is not signed; on Linux, mark it as a program first (`chmod +x tableman-linux-x64`, or the arm64 file).
 3. The TableMan window shows that it is running, the address and QR code for tablets and phones, connected devices, and the data folder and daily backups. Click **Open dashboard** and create a restaurant. The dashboard's **More → Links & QR** page shows the address for tablets and phones, such as `http://192.168.1.20:8080`, with a QR code to scan. Devices that support it can also use `http://tableman.local:8080`.
 
-Data is kept in a `tableman-data` folder next to the program, so keep the program in a folder of its own, such as `Documents\TableMan`. Back up by copying that folder while TableMan is stopped. TableMan never puts its data anywhere else on its own: if the program sits somewhere it cannot write, such as Program Files, it says so when it starts and asks you to choose a folder (or to move the program).
+Keep the program in a folder of its own, such as `Documents\TableMan`, and back up by copying that folder while TableMan is stopped (or with **More → Backup** in the dashboard). TableMan never puts its data anywhere else on its own: if the program sits somewhere it cannot write, such as Program Files, it says so when it starts and asks you to choose a folder (or to move the program).
 
 Useful addresses:
 
 - `/?owner=1` opens the dashboard or sign-in.
 - `/?kitchen=1` opens the full-screen kitchen display for a screen in the kitchen.
+- `/?checkout=1`, `/?kiosk=1` and `/?kiosk=scan` open the checkout screen, the self-order kiosk and the self-checkout.
 - `/r/<slug>` is the guest page. The dashboard's **More → Links & QR** page shows the links and prints table QR codes.
 
 Table QR codes and links use the computer's network address (or `PUBLIC_URL` when set), even when the dashboard is opened as `localhost`. The in-page camera scanner needs HTTPS or localhost; phone cameras can scan the printed codes directly.
 
-## Configuration
+A second computer, such as the till, does not need a restaurant of its own: start TableMan on it too and choose to use the one already running. See [More than one computer](https://jmazyar.github.io/Table-Man/install.html#more-than-one-computer).
 
-Every setting is optional. Set them as environment variables before starting the program.
+## Settings
 
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | Port TableMan listens on (default 8080). |
-| `DATABASE_URL` | Empty for SQLite, a single file in the data folder. Set a PostgreSQL address such as `postgres://user:password@host:5432/tableman` for larger setups; the database must be empty the first time. |
-| `DATA_DIR` | Folder for the SQLite database and the sign-in secret. |
-| `JWT_SECRET` | Signs sign-in tokens. Without it, a random secret is created once and kept in the data folder. |
-| `PUBLIC_URL` | The address people use to open TableMan, for QR codes, links and emails. Empty means this computer's network address, found automatically. Set it for a domain name. |
-| `LOCAL_NAME` | Name announced on the network, so devices can open `http://tableman.local:8080` (default `tableman`; `off` to turn it off). |
-| `OPEN_BROWSER` | `false` stops TableMan opening the dashboard in the browser when started from a desktop. |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | SMTP server for email. Without `MAIL_HOST`, emails are written to the program's log, which is where password reset links appear on a local installation. |
-| `RATE_LIMIT_PER_MINUTE` | Sign-in, registration and reset requests per client address per minute (default 30; guest submissions get four times this). |
-| `TRUST_PROXY` | `true` only behind a reverse proxy that sets `X-Real-IP`. |
-| `TUNNEL` | `quick` goes online with a free Cloudflare quick link at start; `off` keeps it off. Otherwise the window's **Go online** switch decides. |
+TableMan needs no settings. The port, the public address, PostgreSQL, email and the other optional settings are set before starting the program and are listed under [Settings](https://jmazyar.github.io/Table-Man/install.html#settings) in the install guide.
 
 ## Scope
 
-Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack, and card readers through Stripe or SumUp. Other payment providers are not connected yet, and provider choices in settings are only a list. SMS and push notifications while the dashboard is closed are not included. Before opening TableMan to the internet, run it behind HTTPS and set up backups.
+Online payments go through Stripe, Mollie, PayPal, Razorpay, Mercado Pago or Paystack, and card readers through Stripe or SumUp; other payment providers are not connected. SMS and push notifications while the dashboard is closed are not included. Before putting TableMan on the internet, read [Before you go online](https://jmazyar.github.io/Table-Man/online.html#before-you-go-online).
 
 ## Screenshots
 
